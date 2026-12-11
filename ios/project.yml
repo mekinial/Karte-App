@@ -27,6 +27,13 @@ targets:
         LSApplicationQueriesSchemes:
           - comgooglemaps
           - waze
+        # Shown when the app asks for location on the convoy screen.
+        NSLocationWhenInUseUsageDescription: Regroup shows your car to the rest of the convoy while you drive together.
+        # Invite links: regroup://meet/<id>. Swap for Universal Links once there is a website.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.example.regroup.invite
+            CFBundleURLSchemes:
+              - regroup
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:

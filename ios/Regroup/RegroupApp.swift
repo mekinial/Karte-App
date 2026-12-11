@@ -1,10 +1,44 @@
+import Shared
 import SwiftUI
 
 @main
 struct RegroupApp: App {
+    @StateObject private var router = Router()
+
+    init() {
+        MeetStore.shared.load(nowEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            NavigationStack(path: $router.path) {
+                MeetListView()
+                    .navigationDestination(for: Screen.self) { route in
+                        switch route {
+                        case .meet(let id): MeetDetailView(meetId: id)
+                        case .convoy: ConvoyView()
+                        }
+                    }
+            }
+            .environmentObject(router)
+            // Invite links look like regroup://meet/<id>.
+            .onOpenURL { url in
+                guard url.scheme == "regroup", url.host == "meet" else { return }
+                let id = url.lastPathComponent
+                if MeetStore.shared.meet(id: id) != nil {
+                    router.path = [.meet(id)]
+                }
+            }
         }
     }
+}
+
+/// The screens the phone can push.
+enum Screen: Hashable {
+    case meet(String)
+    case convoy
+}
+
+final class Router: ObservableObject {
+    @Published var path: [Screen] = []
 }
