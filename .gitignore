@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+
+# Made by XcodeGen from ios/project.yml
+ios/Regroup.xcodeproj/
+ios/Regroup/Info.plist
+ios/Regroup/Regroup.entitlements
+xcuserdata/
