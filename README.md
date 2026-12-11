@@ -73,6 +73,7 @@ Meets, RSVPs and live convoys run on Supabase (`docs/BACKEND.md`). Each phone si
 - Apple and Google sign-in (guest accounts for now)
 - Searching for any place when creating a meet (organisers pick from a short list for now)
 - Road routes from a production routing service (new meets use OSRM's free demo server, see `RoadRoutes.kt`)
+- A production server for turn-by-turn directions (they use FOSSGIS's free Valhalla server for now, see `docs/DESIGN.md`)
 - Location sharing with the screen off
 - A check of OpenFreeMap's terms for an app with many drivers, or self-hosted tiles (see `docs/DESIGN.md`)
 - A designer's pass on the logo (the current one is drawn in code: `docs/brand/make-logo.ps1`)

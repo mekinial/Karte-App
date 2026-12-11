@@ -39,3 +39,25 @@ Notes:
   them above the bottom panel.
 - Other options looked at: Mapbox (needs an account and a key, paid above a free tier), Google Maps
   3D (needs a Google Cloud account with billing), deck.gl (web only).
+
+## Turn-by-turn directions
+
+"Navigate to …" on the convoy screen gives spoken turn-by-turn directions inside Regroup, through
+every stop still ahead to the finish. Waze and Google Maps stay one tap below it.
+
+| | |
+|---|---|
+| Library | [Ferrostar](https://github.com/stadiamaps/ferrostar) 0.47.2 (BSD), core only, on both phones |
+| Routes | Valhalla, at FOSSGIS's free public server (`valhalla1.openstreetmap.de`, no key) |
+| Voice | the phone's own text-to-speech; road names are cut to their first language |
+| Map | our own 3D maps: the directions are a blue line and the camera follows your car |
+
+Notes:
+- 0.47.2 is the newest Ferrostar that suits Kotlin 2.1 and compileSdk 35. Moving to a newer one
+  means Kotlin 2.3, compileSdk 37 and AGP 9 for the Android app.
+- Android pins kotlinx-datetime to `0.7.1-0.6.x-compat`: Ferrostar wants 0.7, Supabase still needs 0.6.
+- The FOSSGIS server is a shared community service for light use. Before launch, run your own
+  Valhalla (free software, needs a server) or use a hosted Valhalla API. Change `VALHALLA_URL` in
+  `TurnByTurn.kt` and `valhallaURL` in `TurnByTurn.swift`.
+- Valhalla also routes motorbikes (`motorcycle`) and bicycles (`bicycle`), if bike meets come later.
+- Directions run only while the convoy screen is open; they stop when you leave it or the convoy ends.
