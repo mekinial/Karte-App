@@ -1,0 +1,85 @@
+package com.example.regroup.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MeetTest {
+    private val here = LatLng(1.30, 103.85)
+    private val there = LatLng(1.40, 103.80)
+
+    private fun meet(maxCars: Int, vararg rsvps: Rsvp) = Meet(
+        id = "m",
+        title = "Test run",
+        organiser = "A",
+        startsAtEpochMs = 0,
+        meetingPoint = Place("Start", here),
+        stops = emptyList(),
+        destination = Place("End", there),
+        maxCars = maxCars,
+        rsvps = rsvps.toList(),
+    )
+
+    private fun going(name: String) = Rsvp(name, "Car", RsvpStatus.GOING)
+
+    @Test
+    fun spotsCountOnlyPeopleGoing() {
+        val m = meet(3, going("A"), Rsvp("B", "Car", RsvpStatus.MAYBE))
+        assertEquals(2, m.spotsLeft)
+        assertFalse(m.isFull)
+    }
+
+    @Test
+    fun aFullMeetRefusesNewDrivers() {
+        val m = meet(1, going("A"))
+        assertTrue(m.isFull)
+        assertFalse(m.canGo("B"))
+        assertFailsWith<IllegalStateException> { m.withRsvp(going("B")) }
+    }
+
+    @Test
+    fun aFullMeetStillTakesMaybesAndKeepsExistingSpots() {
+        val m = meet(1, going("A"))
+        assertTrue(m.canGo("A"))
+        val withMaybe = m.withRsvp(Rsvp("B", "Car", RsvpStatus.MAYBE))
+        assertEquals(1, withMaybe.maybe.size)
+    }
+
+    @Test
+    fun answeringAgainReplacesTheEarlierAnswer() {
+        val m = meet(5, going("A")).withRsvp(Rsvp("a", "Other car", RsvpStatus.NOT_GOING))
+        assertEquals(1, m.rsvps.size)
+        assertEquals(0, m.going.size)
+        assertNull(meet(5).rsvpOf("A"))
+    }
+
+    @Test
+    fun routeRunsThroughTheStopsWhenThereIsNoPath() {
+        val stop = LatLng(1.35, 103.83)
+        val m = meet(5).copy(stops = listOf(Place("Stop", stop)))
+        assertEquals(listOf(here, stop, there), m.route.points)
+    }
+
+    @Test
+    fun headCountUsesTheCheckInRadius() {
+        val nearby = LatLng(here.lat + 0.0005, here.lng) // about 55 m away
+        val farAway = LatLng(here.lat + 0.01, here.lng) // about 1.1 km away
+        val count = CheckIn.headCount(listOf("A", "B", "C"), here, mapOf("A" to nearby, "B" to farAway))
+        assertEquals(listOf("A"), count.arrived)
+        assertEquals(listOf("B", "C"), count.missing)
+        assertEquals("1 of 3 here", count.summary)
+    }
+
+    @Test
+    fun theStoreRefusesASpotWhenFull() {
+        MeetStore.load(0)
+        val full = MeetStore.current().first { it.isFull }
+        assertFalse(MeetStore.rsvp(full.id, going("Newcomer")))
+        val open = MeetStore.current().first { !it.isFull }
+        assertTrue(MeetStore.rsvp(open.id, going("Newcomer")))
+        assertEquals(RsvpStatus.GOING, MeetStore.meet(open.id)?.rsvpOf("Newcomer")?.status)
+    }
+}

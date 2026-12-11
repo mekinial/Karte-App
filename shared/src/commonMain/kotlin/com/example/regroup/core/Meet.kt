@@ -1,0 +1,71 @@
+package com.example.regroup.core
+
+data class Place(val name: String, val location: LatLng)
+
+enum class RsvpStatus { GOING, MAYBE, NOT_GOING }
+
+data class Rsvp(val driver: String, val car: String, val status: RsvpStatus)
+
+/**
+ * A car meet or road trip: where everyone gathers, the stops on the way, where it ends,
+ * and who is coming. The organiser sets a cap on cars.
+ */
+data class Meet(
+    val id: String,
+    val title: String,
+    val organiser: String,
+    val startsAtEpochMs: Long,
+    val meetingPoint: Place,
+    val stops: List<Place>,
+    val destination: Place,
+    val maxCars: Int,
+    val notes: String = "",
+    /** The road's shape, if known. Without it the route runs straight between the places. */
+    val path: List<LatLng> = emptyList(),
+    val rsvps: List<Rsvp> = emptyList(),
+) {
+    val going: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.GOING }
+    val maybe: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.MAYBE }
+    val spotsLeft: Int get() = (maxCars - going.size).coerceAtLeast(0)
+    val isFull: Boolean get() = spotsLeft == 0
+
+    val route: Route
+        get() = Route(path.ifEmpty { listOf(meetingPoint.location) + stops.map { it.location } + destination.location })
+
+    /** Link people tap to open this meet in the app. */
+    val inviteLink: String get() = "regroup://meet/$id"
+
+    fun rsvpOf(driver: String): Rsvp? = rsvps.firstOrNull { it.driver.equals(driver, ignoreCase = true) }
+
+    /** Whether [driver] can say they're going: there's a spot left, or they already have one. */
+    fun canGo(driver: String): Boolean = !isFull || rsvpOf(driver)?.status == RsvpStatus.GOING
+
+    /**
+     * Records [rsvp], replacing that driver's earlier answer.
+     * Saying "going" to a full meet is refused, so the cap holds.
+     */
+    fun withRsvp(rsvp: Rsvp): Meet {
+        if (rsvp.status == RsvpStatus.GOING) check(canGo(rsvp.driver)) { "$title is full" }
+        val others = rsvps.filterNot { it.driver.equals(rsvp.driver, ignoreCase = true) }
+        return copy(rsvps = others + rsvp)
+    }
+}
+
+/** Who has arrived at a place, counted from where each car is. */
+data class HeadCount(val arrived: List<String>, val missing: List<String>) {
+    val total: Int get() = arrived.size + missing.size
+    val summary: String get() = "${arrived.size} of $total here"
+}
+
+object CheckIn {
+    /** A car within this distance of a place counts as there. */
+    const val RADIUS_METERS = 150.0
+
+    fun isAt(place: LatLng, position: LatLng): Boolean = distanceMeters(place, position) <= RADIUS_METERS
+
+    /** [positions] maps each driver to where their car is now. Drivers with no position count as missing. */
+    fun headCount(drivers: List<String>, place: LatLng, positions: Map<String, LatLng>): HeadCount {
+        val (here, notHere) = drivers.partition { driver -> positions[driver]?.let { isAt(place, it) } == true }
+        return HeadCount(here, notHere)
+    }
+}

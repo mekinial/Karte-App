@@ -17,7 +17,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.regroup.core.ConvoySimulator
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.RegroupStatus
-import com.example.regroup.core.formatDistance
 import kotlinx.coroutines.launch
 
 /**
@@ -57,7 +56,7 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
 
         val fuel = Action.Builder()
             .setTitle("Need fuel")
-            .setOnClickListener { ConvoySimulator.sendQuickCall("You", "Need fuel at the next stop") }
+            .setOnClickListener { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Need fuel at the next stop") }
             .build()
 
         // Hands turn-by-turn to the driver's default navigation app (Waze or Google Maps)
@@ -73,14 +72,7 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
             }
             .build()
 
-        val info = when (val s = state.status) {
-            RegroupStatus.Together -> MessageInfo.Builder("Convoy together")
-                .setText("${state.cars.size} cars, no big gaps")
-                .build()
-            is RegroupStatus.Spread -> MessageInfo.Builder("${s.cutOff.size} car(s) cut off")
-                .setText("${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back")
-                .build()
-        }
+        val info = MessageInfo.Builder(state.statusTitle).setText(state.statusDetail).build()
 
         return NavigationTemplate.Builder()
             .setNavigationInfo(info)
@@ -95,7 +87,7 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun statusText(s: ConvoyState): String = when (val st = s.status) {
-        RegroupStatus.Together -> "together"
+        RegroupStatus.Together -> "together:${s.arrived.size}"
         // Rounded to 100 m so the template is not rebuilt every second.
         is RegroupStatus.Spread -> "${st.cutOff.size}:${st.widest.behind.id}:${(st.widest.meters / 100).toInt()}"
     }

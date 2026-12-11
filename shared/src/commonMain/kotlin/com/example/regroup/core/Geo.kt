@@ -21,6 +21,9 @@ fun distanceMeters(a: LatLng, b: LatLng): Double {
     return 2 * earthRadius * asin(sqrt(h))
 }
 
+/** Where a position sits on a route: how far along it, and how far off to the side. */
+data class RoutePosition(val metersAlong: Double, val metersOffRoute: Double)
+
 /** A convoy route as a line of points. Cars are placed on it by distance travelled. */
 class Route(val points: List<LatLng>) {
     init {
@@ -32,6 +35,9 @@ class Route(val points: List<LatLng>) {
 
     val lengthMeters: Double get() = cumulative.last()
 
+    val start: LatLng get() = points.first()
+    val end: LatLng get() = points.last()
+
     /** The point [distance] metres along the route, clamped to the route's ends. */
     fun pointAt(distance: Double): LatLng {
         val d = distance.coerceIn(0.0, lengthMeters)
@@ -41,5 +47,33 @@ class Route(val points: List<LatLng>) {
         val a = points[i]
         val b = points[i + 1]
         return LatLng(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)
+    }
+
+    /**
+     * Snaps a GPS position onto the route: the nearest point on any leg.
+     * Uses a flat-earth approximation per leg, which is accurate over a few kilometres.
+     */
+    fun project(position: LatLng): RoutePosition {
+        var best = RoutePosition(0.0, Double.MAX_VALUE)
+        for (i in 0 until points.size - 1) {
+            val a = points[i]
+            val b = points[i + 1]
+            val metersPerDegLat = 111_320.0
+            val metersPerDegLng = 111_320.0 * cos(toRadians(a.lat))
+            val bx = (b.lng - a.lng) * metersPerDegLng
+            val by = (b.lat - a.lat) * metersPerDegLat
+            val px = (position.lng - a.lng) * metersPerDegLng
+            val py = (position.lat - a.lat) * metersPerDegLat
+            val lengthSquared = bx * bx + by * by
+            val t = if (lengthSquared == 0.0) 0.0 else ((px * bx + py * by) / lengthSquared).coerceIn(0.0, 1.0)
+            val dx = px - bx * t
+            val dy = py - by * t
+            val off = sqrt(dx * dx + dy * dy)
+            if (off < best.metersOffRoute) {
+                val segment = cumulative[i + 1] - cumulative[i]
+                best = RoutePosition(cumulative[i] + segment * t, off)
+            }
+        }
+        return best
     }
 }

@@ -44,8 +44,25 @@ data class ConvoyState(
     val cars: List<Car>,
     val maxGapMeters: Double,
     val messages: List<String> = emptyList(),
+    /** The meet this convoy is for. */
+    val title: String = "Convoy",
+    val destinationName: String = "Destination",
+    /** Your own car, if you are in this convoy. */
+    val myCarId: String? = null,
+    /** True while your car is placed from the phone's GPS rather than simulated. */
+    val myPositionFromGps: Boolean = false,
 ) {
-    val status: RegroupStatus = RegroupDetector.check(cars, maxGapMeters)
+    // Cars that have reached the end are left out of the gap check: they're parked, not cut off.
+    val status: RegroupStatus =
+        RegroupDetector.check(cars.filter { it.metersAlongRoute < route.lengthMeters }, maxGapMeters)
+
+    val arrived: List<Car> get() = cars.filter { it.metersAlongRoute >= route.lengthMeters }
+    val allArrived: Boolean get() = cars.isNotEmpty() && arrived.size == cars.size
+
+    val myCar: Car? get() = cars.firstOrNull { it.id == myCarId }
+
+    /** How far your car is from the destination, or null if you're not in the convoy. */
+    val myRemainingMeters: Double? get() = myCar?.let { (route.lengthMeters - it.metersAlongRoute).coerceAtLeast(0.0) }
 
     // Plain values so the iPhone (Swift) and Android screens show the same words.
     val isTogether: Boolean get() = status is RegroupStatus.Together
@@ -55,13 +72,17 @@ data class ConvoyState(
 
     val statusTitle: String
         get() = when (val s = status) {
-            RegroupStatus.Together -> "Convoy together"
+            RegroupStatus.Together -> if (allArrived) "Everyone's arrived" else "Convoy together"
             is RegroupStatus.Spread -> "${s.cutOff.size} car(s) cut off"
         }
 
     val statusDetail: String
         get() = when (val s = status) {
-            RegroupStatus.Together -> "${cars.size} cars, no big gaps"
+            RegroupStatus.Together -> when {
+                allArrived -> "All ${cars.size} cars at $destinationName"
+                arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
+                else -> "${cars.size} cars, no big gaps"
+            }
             is RegroupStatus.Spread ->
                 "${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} behind ${s.widest.ahead.driver}"
         }
