@@ -2,17 +2,22 @@ import MapKit
 import Shared
 import SwiftUI
 
-/// The convoy screen: map, regroup banner, quick calls and the Waze / Google Maps hand-off.
+/// The convoy screen: gathering head count, map, regroup banner, quick calls,
+/// the Waze / Google Maps hand-off, and End convoy (which switches location off).
 struct ConvoyView: View {
     @ObservedObject private var store = ConvoyStore.shared
     @StateObject private var location = MyLocation()
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     @State private var camera: MapCameraPosition = .automatic
 
     var body: some View {
         let state = store.state
         VStack(spacing: 10) {
             StatusBanner(state: state)
+            if state.amLeader, let prompt = state.leaderPrompt {
+                LeaderPrompt(text: prompt)
+            }
             Text(myLine(state))
                 .font(.caption)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -31,22 +36,35 @@ struct ConvoyView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
-            HStack {
-                Button("Open in Waze") {
-                    openURL(NavigationHandoff.waze(to: state.destination))
+            if state.isEnded {
+                Text("Your location is no longer shared with this convoy.")
+                Button("Back to meets") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+            } else if state.isGathering {
+                HStack {
+                    Button("Set off now") { ConvoySimulator.shared.setOff() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Directions to the start") {
+                        openURL(NavigationHandoff.waze(to: state.route.start))
+                    }
+                    .buttonStyle(.bordered)
                 }
-                Button("Open in Google Maps") {
-                    openGoogleMaps(to: state.destination)
+            } else {
+                HStack {
+                    Button("Waze to \(state.nextTargetName)") { openURL(URL(string: state.wazeUrl)!) }
+                        .lineLimit(1)
+                    Button("Google Maps") { openGoogleMaps(state.googleMapsUrl) }
                 }
-            }
-            .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent)
 
-            HStack {
-                Button("Regroup") { ConvoySimulator.shared.requestRegroup() }
-                Button("Need fuel") { ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: "Need fuel") }
-                Button("Need a stop") { ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: "Need a stop") }
+                HStack {
+                    Button("Regroup") { ConvoySimulator.shared.requestRegroup() }
+                    Button("Fuel") { quickCall("Need fuel") }
+                    Button("Stop") { quickCall("Need a stop") }
+                    Button("Pulled over") { quickCall("Pulled over") }
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
 
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(state.messages.prefix(2)), id: \.self) { message in
@@ -58,18 +76,37 @@ struct ConvoyView: View {
         .padding()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !state.isEnded {
+                Button("End convoy", role: .destructive) { ConvoySimulator.shared.endConvoy() }
+                    .foregroundStyle(.red)
+            }
+        }
         .onAppear {
             camera = followCamera(state)
-            if state.myCarId != nil { location.start() }
+            if state.myCarId != nil && !state.isEnded { location.start() }
         }
         .onDisappear { location.stop() }
+        // Ending the convoy switches location off straight away.
+        .onChange(of: state.isEnded) { _, ended in if ended { location.stop() } }
         // Follow the convoy as it moves, without fighting the driver's own pinch and pan too often.
         .onChange(of: Int(middleMeters(state) / 500)) { camera = followCamera(store.state) }
     }
 
+    private func quickCall(_ text: String) {
+        ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: text)
+    }
+
     private func myLine(_ state: ConvoyState) -> String {
+        if state.isEnded { return "Convoy ended." }
         guard let remaining = state.myRemainingMeters?.doubleValue else {
             return "You're watching this convoy (you haven't said you're going)."
+        }
+        if state.isGathering {
+            if state.checkedInIds.contains(ConvoySimulator.shared.MY_CAR_ID) {
+                return "You're checked in at \(state.meetingPointName)."
+            }
+            return "You'll be checked in when you reach \(state.meetingPointName)."
         }
         let source: String
         if state.myPositionFromGps {
@@ -87,15 +124,18 @@ struct ConvoyView: View {
     private func color(of car: Car, in state: ConvoyState) -> Color {
         if car.id == state.myCarId { return .blue }
         if state.signalLostIds.contains(car.id) { return .gray }
+        if state.isGathering && !state.checkedInIds.contains(car.id) { return .gray }
         return state.cutOffIds.contains(car.id) ? .red : .green
     }
 
-    private func openGoogleMaps(to place: LatLng) {
-        let app = NavigationHandoff.googleMapsApp(to: place)
+    /// The Google Maps app takes the same directions link (with every stop still ahead)
+    /// through its comgooglemapsurl scheme; without the app it opens on the web.
+    private func openGoogleMaps(_ webLink: String) {
+        let app = URL(string: webLink.replacingOccurrences(of: "https://", with: "comgooglemapsurl://"))!
         if UIApplication.shared.canOpenURL(app) {
             openURL(app)
         } else {
-            openURL(NavigationHandoff.googleMapsWeb(to: place))
+            openURL(URL(string: webLink)!)
         }
     }
 
@@ -117,6 +157,7 @@ struct ConvoyView: View {
         CLLocationCoordinate2D(latitude: point.lat, longitude: point.lng)
     }
 }
+}
 
 private struct StatusBanner: View {
     let state: ConvoyState
@@ -129,6 +170,28 @@ private struct StatusBanner: View {
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(state.isTogether ? Color.green : Color.red, in: RoundedRectangle(cornerRadius: 12))
+        .background(background, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var background: Color {
+        if state.isEnded { return .gray }
+        if state.isGathering { return .blue }
+        return state.isTogether ? .green : .red
+    }
+}
+
+/// Shown only to the leader when the convoy splits.
+private struct LeaderPrompt: View {
+    let text: String
+
+    var body: some View {
+        HStack {
+            Text(text).font(.subheadline)
+            Spacer()
+            Button("Regroup") { ConvoySimulator.shared.requestRegroup() }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
     }
 }

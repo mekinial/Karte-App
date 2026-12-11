@@ -89,6 +89,12 @@ struct MeetDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 ShareLink("Invite drivers", item: "Join \"\(meet.title)\" on Regroup: \(meet.inviteLink)")
+            } footer: {
+                Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
+            }
+            Section("Scan to open this meet") {
+                InviteQRView(link: meet.inviteLink)
+                    .frame(maxWidth: .infinity)
             }
         }
         .navigationTitle(meet.title)

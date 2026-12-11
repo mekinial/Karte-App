@@ -26,10 +26,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let template = CPMapTemplate()
         template.leadingNavigationBarButtons = [
             CPBarButton(title: "Regroup") { _ in ConvoySimulator.shared.requestRegroup() },
+            CPBarButton(title: "Pulled over") { _ in
+                ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: "Pulled over")
+            },
         ]
         template.trailingNavigationBarButtons = [
             CPBarButton(title: "Fuel") { _ in
-                ConvoySimulator.shared.sendQuickCall(from: "You", text: "Need fuel at the next stop")
+                ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: "Need fuel at the next stop")
             },
             CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() },
         ]
@@ -77,7 +80,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         let alert = CPNavigationAlert(
             titleVariants: [state.statusTitle],
-            subtitleVariants: [state.statusDetail],
+            // The leader is told what to do; everyone else sees who fell behind.
+            subtitleVariants: [state.amLeader ? (state.leaderPrompt ?? state.statusDetail) : state.statusDetail],
             image: nil,
             primaryAction: regroup,
             secondaryAction: dismiss,
@@ -90,11 +94,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// so the convoy view goes to the background until the driver switches back.
     private func showDirectionsChoice() {
         guard let interfaceController else { return }
-        let place = ConvoySimulator.shared.current().destination
+        // Waze takes one place, so both apps go to the next stop (or the finish if none are left).
+        let place = ConvoySimulator.shared.current().nextTarget
         let close: () -> Void = { interfaceController.dismissTemplate(animated: true, completion: nil) }
 
         let sheet = CPActionSheetTemplate(
-            title: "Get directions with",
+            title: "Directions to \(ConvoySimulator.shared.current().nextTargetName)",
             message: nil,
             actions: [
                 CPAlertAction(title: "Waze", style: .default) { [weak self] _ in

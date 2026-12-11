@@ -52,6 +52,15 @@
    (SDK Tools), turn on developer mode in the Android Auto app, start the head unit
    server, then run `desktop-head-unit` from the SDK's `extras/google/auto` folder.
 
+## Convoy flow (v1)
+
+- **Gathering:** a convoy started from a meet waits at the meeting point and counts cars in ("4 of 6 here"). Your phone checks you in when GPS puts you within 150 m. It sets off when everyone is there, or when someone taps Set off now.
+- **Regroup rule:** the convoy splits when a gap is over 600 m or would take over 90 s to close. The leader gets a "slow down or pull over" prompt on the phone, and a heads-up on Android Auto and CarPlay.
+- **Quick calls:** Need fuel, Need a stop, Pulled over (phone and car screens).
+- **Hand-off:** Waze goes to the next stop (it takes one place). Google Maps goes through every stop still ahead, then the finish.
+- **End convoy** stops the convoy and switches location off. The meet page says when location is shared.
+- **QR code** on the meet page opens the meet when scanned.
+
 ## Not in it yet
 
 - The backend itself: accounts, saved meets, and other people's cars live (`docs/BACKEND.md`)

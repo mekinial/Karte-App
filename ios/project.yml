@@ -26,6 +26,7 @@ targets:
         # Lets the app check whether Waze or Google Maps is installed.
         LSApplicationQueriesSchemes:
           - comgooglemaps
+          - comgooglemapsurl
           - waze
         # Shown when the app asks for location on the convoy screen.
         NSLocationWhenInUseUsageDescription: Regroup shows your car to the rest of the convoy while you drive together.
