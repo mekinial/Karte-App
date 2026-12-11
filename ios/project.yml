@@ -62,3 +62,19 @@ targets:
         embed: false
       - sdk: CarPlay.framework
       - sdk: MapKit.framework
+    # Runs the screenshot test with the app (Product > Test in Xcode, or the GitHub build).
+    scheme:
+      testTargets:
+        - RegroupUITests
+  RegroupUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - RegroupUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.regroup.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: Regroup

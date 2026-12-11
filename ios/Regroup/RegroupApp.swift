@@ -9,7 +9,10 @@ struct RegroupApp: App {
     init() {
         MeetStore.shared.load(nowEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
         // Signs in as a guest the first time, then loads shared meets.
-        MeetStore.shared.connect()
+        // The screenshot tests run with practice meets only, so they never make accounts in the real backend.
+        if ProcessInfo.processInfo.environment["REGROUP_PRACTICE_ONLY"] != "1" {
+            MeetStore.shared.connect()
+        }
         UNUserNotificationCenter.current().delegate = ReminderTapHandler.shared
     }
 

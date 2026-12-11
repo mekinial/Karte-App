@@ -1,0 +1,73 @@
+name: iPhone
+
+# Mac build minutes count ten times against the free allowance, so this runs only when the
+# iPhone app or the shared code changes. Start it by hand from the Actions tab any time.
+on:
+  push:
+    paths:
+      - "ios/**"
+      - "shared/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - ".github/workflows/iphone.yml"
+  workflow_dispatch:
+
+jobs:
+  ios:
+    name: iPhone and CarPlay
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Test the shared convoy code on the iPhone simulator
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :shared:iosSimulatorArm64Test
+
+      - name: Build the shared code for the iPhone app
+        run: ./gradlew --no-daemon :shared:assembleSharedDebugXCFramework
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Start an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -m1 -E "^ +iPhone 1[5-9]" | grep -oE '[0-9A-F-]{36}')
+          echo "Using simulator $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID"
+          # Answer the location question up front, as a driver would.
+          xcrun simctl privacy "$UDID" grant location com.example.regroup || true
+          xcrun simctl location "$UDID" set 1.2834,103.8607 || true
+
+      - name: Build the app and walk through its screens
+        run: |
+          cd ios
+          xcodebuild test \
+            -project Regroup.xcodeproj \
+            -scheme Regroup \
+            -destination "id=$UDID" \
+            -resultBundlePath ../Screenshots.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Save the screenshots
+        if: always()
+        run: |
+          mkdir -p screenshots
+          xcrun xcresulttool export attachments --path Screenshots.xcresult --output-path screenshots || true
+          xcrun simctl io "$UDID" screenshot screenshots/zz-last-screen.png || true
+          ls -la screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-screenshots
+          path: screenshots

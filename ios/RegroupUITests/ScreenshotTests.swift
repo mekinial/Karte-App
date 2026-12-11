@@ -1,0 +1,66 @@
+import XCTest
+
+/// Walks through the main iPhone screens with the practice meets and saves a screenshot of each.
+/// GitHub's Mac build runs it and uploads the pictures, so the app can be checked without a Mac.
+final class ScreenshotTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true // keep taking pictures even if one step goes wrong
+        app = XCUIApplication()
+        app.launchEnvironment["REGROUP_PRACTICE_ONLY"] = "1"
+        // Answers "Allow" to location or notification prompts if they appear.
+        addUIInterruptionMonitor(withDescription: "Permission prompts") { alert in
+            for label in ["Allow While Using App", "Allow Once", "Allow"] where alert.buttons[label].exists {
+                alert.buttons[label].tap()
+                return true
+            }
+            return false
+        }
+    }
+
+    func testMainScreens() {
+        app.launch()
+        snap("01 Meet list")
+
+        app.staticTexts["Sunday sunrise run"].firstMatch.tap()
+        sleep(1)
+        snap("02 Meet page")
+        app.swipeUp()
+        snap("03 Meet page, lower")
+
+        let start = app.buttons["Start convoy"].firstMatch
+        if !start.isHittable { app.swipeUp() }
+        start.tap()
+        sleep(3)
+        app.tap() // lets the permission monitor answer a prompt, if one is showing
+        snap("04 Convoy, gathering")
+
+        let setOff = app.buttons["Set off now"].firstMatch
+        if setOff.waitForExistence(timeout: 3) {
+            setOff.tap()
+            sleep(8)
+            snap("05 Convoy, driving")
+            app.swipeUp()
+            snap("06 Convoy, buttons")
+        }
+
+        app.navigationBars.buttons.firstMatch.tap() // back to the meet page
+        sleep(1)
+        app.navigationBars.buttons.firstMatch.tap() // back to the list
+        sleep(1)
+        let newMeet = app.buttons["New meet"].firstMatch
+        if newMeet.waitForExistence(timeout: 3) {
+            newMeet.tap()
+            sleep(1)
+            snap("07 New meet")
+        }
+    }
+
+    private func snap(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}
