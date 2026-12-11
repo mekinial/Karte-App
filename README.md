@@ -75,4 +75,4 @@ Meets, RSVPs and live convoys run on Supabase (`docs/BACKEND.md`). Each phone si
 - Road routes from a production routing service (new meets use OSRM's free demo server, see `RoadRoutes.kt`)
 - Location sharing with the screen off
 - Map tiles allowed in a released Android app (see `docs/BACKEND.md`)
-- iPhone app icon (Android has a placeholder)
+- A real app icon (both apps have the same placeholder: three cars on a road)

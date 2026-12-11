@@ -10,6 +10,8 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Placeholder icon (three cars on a road), the same as Android's. Replace with the real one.
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
   Regroup:
     type: application
