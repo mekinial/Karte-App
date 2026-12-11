@@ -69,8 +69,7 @@ while that convoy is live and they are going to its meet. A stranger's messages 
 3. **Invite links over https** (`https://<your-domain>/m/<id>`) with Universal Links and App Links, so
    invites work before the app is installed.
 4. **Location with the screen off**: a foreground service on Android, background location mode on iPhone.
-5. **Live RSVP updates**: the meet page reloads when opened and on pull-to-refresh; listening to
-   `rsvps` changes would update it instantly.
+5. Done: meets and answers update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security).
 6. **Map tiles**: the Android map uses OpenStreetMap's public tiles, fine for development but not for
    a released app. Switch to a tile provider with a free tier (MapTiler, Stadia) or Google Maps' SDK.
 7. Names are matched by display name inside a meet; two drivers with the same name in one meet would clash.

@@ -12,12 +12,19 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.broadcast
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.Instant
 import kotlinx.serialization.SerialName
@@ -123,6 +130,19 @@ class Cloud(private val client: SupabaseClient) {
     /** Ends the convoy for everyone (organiser, or whoever started it). */
     suspend fun endConvoy(convoyId: String) {
         client.postgrest.rpc("end_convoy", buildJsonObject { put("p_convoy_id", convoyId) })
+    }
+
+    /**
+     * Emits whenever any meet or answer changes, so lists can reload straight away.
+     * Collecting it keeps one realtime channel open; stopping the collection closes it.
+     */
+    fun meetChanges(): Flow<Unit> = channelFlow {
+        val channel = client.channel("meet-changes")
+        val meets = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meets" }
+        val rsvps = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "rsvps" }
+        launch { merge(meets, rsvps).collect { send(Unit) } }
+        channel.subscribe()
+        awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
     }
 
     /** Joins a convoy's private channel. Only drivers going to the meet are let in. */

@@ -2,7 +2,11 @@ package com.example.regroup.core
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +45,7 @@ object MeetStore {
     val meets: StateFlow<List<Meet>> = _meets
     private val loaded = MutableStateFlow(false)
     private val connecting = MutableStateFlow(false)
+    private var listening: Job? = null
     private const val FIRST_RETRY_MS = 5_000L
     private const val MAX_RETRY_MS = 60_000L
     private var retryDelayMs = FIRST_RETRY_MS / 2
@@ -76,6 +81,7 @@ object MeetStore {
                 } else {
                     _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
                     refreshNow()
+                    listenForChanges(c)
                 }
             } catch (e: Throwable) {
                 _account.update { it.copy(online = false, notice = "Offline: showing practice meets only") }
@@ -100,8 +106,28 @@ object MeetStore {
                 c.saveProfile(profile)
                 _account.update { it.copy(online = true, needsProfile = false, notice = null) }
                 refreshNow()
+                listenForChanges(c)
             } catch (e: Throwable) {
                 _account.update { it.copy(notice = "Couldn't save your name: ${e.message}") }
+            }
+        }
+    }
+
+    /** Reloads the list whenever anyone changes a meet or an answer. Reconnects by itself. */
+    @OptIn(FlowPreview::class)
+    private fun listenForChanges(c: Cloud) {
+        if (listening?.isActive == true) return
+        listening = sharedScope.launch {
+            while (isActive) {
+                try {
+                    c.meetChanges().debounce(800).collect { refreshNow() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Dropped connection: wait a little, catch up, and listen again.
+                }
+                delay(10_000)
+                refreshNow()
             }
         }
     }
