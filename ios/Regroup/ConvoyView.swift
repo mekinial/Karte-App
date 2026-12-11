@@ -134,10 +134,14 @@ struct ConvoyView: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             action()
         } label: {
-            Text(title).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 40)
         }
         .buttonStyle(.bordered)
-        .controlSize(.large)
+        .controlSize(.regular)
     }
 
     private func myLine(_ state: ConvoyState) -> String {

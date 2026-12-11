@@ -44,11 +44,22 @@ private struct AccountRow: View {
     let onEdit: () -> Void
 
     var body: some View {
-        HStack {
+        HStack(spacing: 12) {
+            Initials(name: account.me.name, size: 40)
+                .overlay(alignment: .bottomTrailing) {
+                    // Online dot: green when meets are shared, grey while connecting or offline.
+                    Circle()
+                        .fill(account.online ? Brand.together : Brand.ended)
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 2))
+                }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Driving as \(account.me.name) · \(account.me.car.isEmpty ? "no car set" : account.me.car)")
-                    .font(.subheadline)
-                Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Color.red)
+                Text(account.me.name).font(.subheadline.weight(.semibold))
+                Text(account.me.car.isEmpty ? "no car set" : account.me.car)
+                    .font(.caption).foregroundStyle(.secondary)
+                if let status {
+                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Color.red)
+                }
             }
             Spacer()
             Button("Change", action: onEdit).buttonStyle(.borderless)
@@ -58,9 +69,10 @@ private struct AccountRow: View {
         }
     }
 
-    private var status: String {
+    /// Words only when something needs saying: the green dot already says "online".
+    private var status: String? {
         if let notice = account.notice { return notice }
-        if account.online { return "Online: meets are shared with other drivers" }
+        if account.online { return nil }
         if account.needsProfile { return "Add your name to see and share meets" }
         return "Connecting…"
     }
