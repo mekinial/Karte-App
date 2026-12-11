@@ -67,7 +67,13 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     if (editing || account.needsProfile) ProfileDialog(account) { editing = false }
     Scaffold(
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = onCreate) { Text("New meet") } },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onCreate,
+                icon = { Text("+", style = MaterialTheme.typography.headlineSmall) },
+                text = { Text("New meet") },
+            )
+        },
     ) { padding ->
         // Pull down to refresh, as on iPhone (meets also update live while online).
         var refreshing by remember { mutableStateOf(false) }
