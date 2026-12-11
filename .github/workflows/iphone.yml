@@ -12,10 +12,17 @@ on:
       - ".github/workflows/iphone.yml"
   workflow_dispatch:
 
+# A newer push cancels an older run still going, so Mac minutes aren't spent twice.
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios:
     name: iPhone and CarPlay
     runs-on: macos-15
+    permissions:
+      contents: write # to publish the screenshots to the screenshots branch
     steps:
       - uses: actions/checkout@v4
 
@@ -64,6 +71,14 @@ jobs:
           mkdir -p screenshots
           xcrun xcresulttool export attachments --path Screenshots.xcresult --output-path screenshots || true
           xcrun simctl io "$UDID" screenshot screenshots/zz-last-screen.png || true
+          # Give each picture its test name ("01 Meet list.png") instead of an id.
+          if [ -f screenshots/manifest.json ]; then
+            jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' screenshots/manifest.json |
+            while IFS=$'\t' read -r file name; do
+              clean=$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-F-]{36}//')
+              mv "screenshots/$file" "screenshots/$clean" || true
+            done
+          fi
           ls -la screenshots
 
       - uses: actions/upload-artifact@v4
@@ -71,3 +86,22 @@ jobs:
         with:
           name: iphone-screenshots
           path: screenshots
+
+      # Puts the latest pictures on the "screenshots" branch, to look at on GitHub (phone or computer).
+      - name: Publish the screenshots to the screenshots branch
+        if: always() && github.ref == 'refs/heads/master'
+        run: |
+          cd screenshots
+          rm -f manifest.json
+          {
+            echo "# iPhone screenshots"
+            echo
+            echo "From commit ${GITHUB_SHA::7}, run $GITHUB_RUN_NUMBER. Made by the iPhone build on GitHub's Mac."
+            echo
+            for f in *.png; do echo "### ${f%.png}"; echo; echo "<img src=\"$(echo "$f" | sed 's/ /%20/g')\" width=\"320\">"; echo; done
+          } > README.md
+          git init -q
+          git checkout -q -b screenshots
+          git add .
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "iPhone screenshots from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screenshots
