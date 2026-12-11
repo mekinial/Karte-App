@@ -79,6 +79,6 @@ Supabase CLI), then turn on anonymous sign-ins (below).
    invites work before the app is installed.
 4. **Location with the screen off**: a foreground service on Android, background location mode on iPhone.
 5. Done: meets and answers update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security).
-6. **Map tiles**: the Android map uses OpenStreetMap's public tiles, fine for development but not for
-   a released app. Switch to a tile provider with a free tier (MapTiler, Stadia) or Google Maps' SDK.
+6. Done: the Android map is MapLibre drawing OpenFreeMap tiles (free, no key). Before launch, check
+   OpenFreeMap's terms for the expected number of drivers, or host the tiles yourself. See docs/DESIGN.md.
 7. Done: answers on shared meets match by account, so two drivers with the same name don't clash.
