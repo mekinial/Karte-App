@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +30,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Draws behind the status and navigation bars, with their icons readable in light and dark.
+        enableEdgeToEdge()
         // The OpenStreetMap tile servers block apps that don't identify themselves clearly.
         // Change this to the real app name and contact before release.
         Configuration.getInstance().userAgentValue = "RegroupDev/0.1 (osmdroid; development build)"
@@ -38,7 +41,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { MeetStore.meets.collect { MeetReminders.sync(applicationContext) } }
         openFromLink(intent)
         setContent {
-            MaterialTheme {
+            RegroupTheme {
                 RegroupApp(screen) { screen = it }
             }
         }

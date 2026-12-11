@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only shows while the app starts; the screens use RegroupTheme (Theme.kt). -->
+    <style name="Theme.Regroup" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F7F4</item>
+    </style>
+</resources>

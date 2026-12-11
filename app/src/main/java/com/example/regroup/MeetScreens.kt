@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,17 +76,7 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
                 AccountBar(account) { editing = true }
             }
             items(meets, key = { it.id }) { meet ->
-                Card(Modifier.fillMaxWidth().clickable { onOpen(meet.id) }) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(meet.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text(whenText(meet), style = MaterialTheme.typography.bodyMedium)
-                        Text("From ${meet.meetingPoint.name} to ${meet.destination.name}", style = MaterialTheme.typography.bodySmall)
-                        val spots = if (meet.isFull) "Full" else "${meet.spotsLeft} spots left"
-                        val mine = MeetStore.myRsvp(meet)?.status?.let { " · You: ${label(it)}" }.orEmpty()
-                        val practice = if (meet.demo) " · practice" else ""
-                        Text("${meet.going.size} going · $spots$mine$practice", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
+                MeetCard(meet) { onOpen(meet.id) }
             }
         }
     }
@@ -226,6 +217,41 @@ private fun MissingMeet(online: Boolean, onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("‹ All meets") }
             Text(if (online) "This meet isn't listed. It may have been cancelled." else "Loading this meet…")
             if (online) OutlinedButton(onClick = { MeetStore.refresh() }) { Text("Try again") }
+        }
+    }
+}
+
+@Composable
+private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
+    val mine = MeetStore.myRsvp(meet)?.status
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            DateBlock(meet)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(meet.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                Text(
+                    "${timeText(meet)} · ${meet.meetingPoint.name} → ${meet.destination.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    val s = signals
+                    when (mine) {
+                        RsvpStatus.GOING -> Pill("You're going", s.together, s.onSignal)
+                        RsvpStatus.MAYBE -> Pill("Maybe", s.warningSurface, s.onWarningSurface)
+                        else -> {}
+                    }
+                    if (meet.isFull) Pill("Full", s.cutOff.copy(alpha = 0.15f), s.cutOff)
+                    else Pill("${meet.going.size}/${meet.maxCars} cars", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (meet.demo) Pill("Practice", Color.Transparent, MaterialTheme.colorScheme.onSurfaceVariant, outlined = true)
+                }
+            }
         }
     }
 }
