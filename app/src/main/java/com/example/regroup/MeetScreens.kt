@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -58,6 +59,7 @@ import java.util.Date
 private fun whenText(meet: Meet): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(meet.startsAtEpochMs))
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class) // PullToRefreshBox
 @Composable
 fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
@@ -67,19 +69,34 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
     Scaffold(
         floatingActionButton = { ExtendedFloatingActionButton(onClick = onCreate) { Text("New meet") } },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        // Pull down to refresh, as on iPhone (meets also update live while online).
+        var refreshing by remember { mutableStateOf(false) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                MeetStore.refresh()
+                scope.launch { kotlinx.coroutines.delay(900); refreshing = false }
+            },
+            modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Upcoming meets", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 12.dp).weight(1f))
-                    if (account.online) TextButton(onClick = { MeetStore.refresh() }) { Text("Refresh") }
+            LazyColumn(
+                Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
+            ) {
+                item {
+                    Text(
+                        "Upcoming meets",
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 12.dp),
+                    )
+                    AccountBar(account) { editing = true }
                 }
-                AccountBar(account) { editing = true }
-            }
-            items(meets, key = { it.id }) { meet ->
-                MeetCard(meet) { onOpen(meet.id) }
+                items(meets, key = { it.id }) { meet ->
+                    MeetCard(meet) { onOpen(meet.id) }
+                }
             }
         }
     }
