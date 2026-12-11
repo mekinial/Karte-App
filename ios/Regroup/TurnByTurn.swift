@@ -152,7 +152,11 @@ final class TurnByTurn: ObservableObject {
             let progress = state.currentProgress
             let me = state.preferredUserLocation
             var next = Guidance(active: true, muted: guidance.muted)
-            next.instruction = TurnByTurnText.shared.clean(text: text)
+            next.instruction = primary == nil && state.currentStep == nil ? text : TurnByTurnText.shared.instruction(
+                type: primary.flatMap { $0.maneuverType }.map { String(describing: $0) },
+                modifier: primary.flatMap { $0.maneuverModifier }.map { String(describing: $0) },
+                road: text
+            )
             next.then = state.currentVisualInstruction?.secondaryContent.map { TurnByTurnText.shared.clean(text: $0.text) }
             next.symbol = symbol(primary?.maneuverType, primary?.maneuverModifier)
             if let progress {

@@ -125,9 +125,7 @@ struct ConvoyView: View {
                 HStack {
                     Button { ConvoySession.shared.setOff() } label: { Text("Set off now").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
-                    if nav.guidance.active {
-                        Button("End directions") { nav.stop() }.buttonStyle(.bordered)
-                    } else {
+                    if !nav.guidance.active {
                         Button("Directions") { nav.start(targets: state.navigationTargets) }.buttonStyle(.bordered)
                     }
                 }
@@ -136,15 +134,9 @@ struct ConvoyView: View {
                     openURL(NavigationHandoff.googleMapsWeb(to: state.route.start))
                 }
             } else {
-                // In-app turn-by-turn first; Waze and Google Maps stay one tap away.
-                if nav.guidance.active {
-                    HStack {
-                        Button { nav.stop() } label: { Text("End directions").frame(maxWidth: .infinity) }
-                        Button(nav.guidance.muted ? "Sound on" : "Mute") { nav.toggleMute() }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                } else {
+                // In-app turn-by-turn first (its controls are on the directions card); Waze and
+                // Google Maps stay one tap away.
+                if !nav.guidance.active {
                     Button { nav.start(targets: state.navigationTargets) } label: {
                         Text("Navigate to \(state.nextTargetName)").lineLimit(1).frame(maxWidth: .infinity)
                     }
@@ -196,7 +188,7 @@ struct ConvoyView: View {
     private func myLine(_ state: ConvoyState) -> String {
         if state.isEnded { return "Convoy ended." }
         guard let remaining = state.myRemainingMeters?.doubleValue else {
-            return "You're watching this convoy (you haven't said you're going)."
+            return "Watching only: you haven't said you're going."
         }
         if state.isGathering {
             if let mine = state.myCarId, state.checkedInIds.contains(mine) {
@@ -273,13 +265,13 @@ struct ConvoyView: View {
 
 private struct StatusBanner: View {
     let state: ConvoyState
-    /// One line, under the directions card, so the map stays visible.
+    /// Under the directions card: just the headline ("1 car cut off"), so it fits and the map stays visible.
     var compact = false
 
     var body: some View {
         Group {
             if compact {
-                Text("\(state.statusTitle) · \(state.statusDetail)").font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(state.statusTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.statusTitle).font(.title3.bold())
@@ -336,7 +328,7 @@ private struct DirectionsCard: View {
                         .foregroundStyle(Color(red: 0.36, green: 0.84, blue: 0.54))
                         .frame(width: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        if !guidance.arrived {
+                        if !guidance.arrived && !guidance.distanceToTurn.isEmpty {
                             Text(guidance.distanceToTurn).font(.title2.bold())
                         }
                         Text(guidance.instruction).font(.headline).lineLimit(2)
@@ -346,6 +338,12 @@ private struct DirectionsCard: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    // The directions controls live on the directions, as in other sat-navs, leaving the
+                    // bottom panel for the convoy.
+                    VStack(spacing: 8) {
+                        cardPill(guidance.muted ? "Sound on" : "Mute") { TurnByTurn.shared.toggleMute() }
+                        cardPill("End") { TurnByTurn.shared.stop() }
+                    }
                 }
             }
         }
@@ -356,4 +354,18 @@ private struct DirectionsCard: View {
         .background(Color(red: 0.067, green: 0.078, blue: 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
     }
+}
+
+/// A small button on the dark directions card.
+private func cardPill(_ title: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .frame(minWidth: 72, minHeight: 44)
+            .padding(.horizontal, 4)
+            .background(.white.opacity(0.14), in: Capsule())
+    }
+    .buttonStyle(.plain)
+    .foregroundStyle(.white)
 }

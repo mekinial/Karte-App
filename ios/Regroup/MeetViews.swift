@@ -252,15 +252,24 @@ struct MeetDetailView: View {
         }
     }
 
+    /// Your answer is filled in its colour with a tick; the others are outlined in green so they still
+    /// read as buttons you can tap (grey made them look switched off).
+    @ViewBuilder
     private func answerButton(_ title: String, _ status: RsvpStatus, _ mine: RsvpStatus?, _ meet: Meet) -> some View {
-        Button(title) {
+        let action: () -> Void = {
             let ok = MeetStore.shared.rsvp(meetId: meet.id, rsvp: Rsvp(driver: me, car: MeetStore.shared.myCar(), status: status, userId: ""))
             if !ok { fullAlert = true }
             if ok && status == .going { MeetReminders.askIfNeeded() }
         }
-        .buttonStyle(.bordered)
-        .frame(maxWidth: .infinity)
-        .tint(mine == status ? answerColor(status) : .gray)
+        if mine == status {
+            Button(action: action) { Text("✓ \(title)").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30) }
+                .buttonStyle(.borderedProminent)
+                .tint(answerColor(status))
+        } else {
+            Button(action: action) { Text(title).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30) }
+                .buttonStyle(.bordered)
+                .tint(Brand.together)
+        }
     }
 
     /// Each answer keeps its meaning's colour: green going, amber maybe, grey can't.

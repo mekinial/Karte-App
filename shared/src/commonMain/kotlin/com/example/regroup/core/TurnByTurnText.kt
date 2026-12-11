@@ -11,6 +11,42 @@ object TurnByTurnText {
     fun clean(text: String): String =
         text.replace(Regex(";[^;.]*"), "").replace(Regex("\\s+"), " ").replace(" .", ".").trim()
 
+    /**
+     * The line to show for the next turn: a short action, then the road, such as
+     * "Turn left onto Raffles Avenue" or "U-turn onto Sheares Avenue". Routes give the road name
+     * alone, which doesn't say what to do. [type] and [modifier] are Ferrostar's maneuver names
+     * from either phone ("TURN" or "turn", "SLIGHT_LEFT" or "slightLeft").
+     */
+    fun instruction(type: String?, modifier: String?, road: String): String {
+        val t = type?.replace("_", "")?.lowercase()
+        val m = modifier?.replace("_", "")?.lowercase()
+        val side = when (m) {
+            "left", "sharpleft" -> "left"
+            "right", "sharpright" -> "right"
+            "slightleft" -> "slight left"
+            "slightright" -> "slight right"
+            else -> null
+        }
+        val name = clean(road)
+        val action = when {
+            t == "arrive" -> return "Arrive at $name"
+            t == "depart" -> return "Head off on $name"
+            m == "uturn" -> "U-turn"
+            t in setOf("roundabout", "rotary", "roundaboutturn", "exitroundabout", "exitrotary") -> "At the roundabout, take"
+            t == "merge" -> if (side == null) "Merge" else "Merge $side"
+            t == "onramp" -> "Take the ramp"
+            t == "offramp" -> if (side == null) "Take the exit" else "Take the exit on the ${side.removePrefix("slight ")}"
+            t == "fork" -> if (side == null) "Keep ahead" else "Keep ${side.removePrefix("slight ")}"
+            t == "newname" || t == "continue" || m == "straight" || side == null -> "Continue"
+            side.startsWith("slight") -> "Bear ${side.removePrefix("slight ")}"
+            else -> "Turn $side"
+        }
+        if (name.isBlank()) return action
+        // A road name that already reads as an instruction (Valhalla sometimes sends one) stays as it is.
+        if (name.split(" ").first() in setOf("Turn", "Keep", "Take", "Bear", "Continue", "Head", "Make", "Enter", "Exit", "Merge", "Arrive", "You")) return name
+        return if (action == "At the roundabout, take") "$action $name" else "$action onto $name"
+    }
+
     /** "350 m" (to the nearest 10 m, or 50 m further out), then "1.2 km". */
     fun distance(meters: Double): String = when {
         meters < 100 -> "${(meters / 10).roundToInt() * 10} m"

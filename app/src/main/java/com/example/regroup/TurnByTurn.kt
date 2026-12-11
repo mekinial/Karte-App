@@ -193,7 +193,9 @@ object TurnByTurn {
                 val visual = trip.visualInstruction
                 val primary = visual?.primaryContent
                 val step = trip.remainingSteps.firstOrNull()
-                val instruction = TurnByTurnText.clean(primary?.text ?: step?.instruction ?: "Follow the route")
+                val road = primary?.text ?: step?.instruction
+                val instruction = if (road == null) "Follow the route" else
+                    TurnByTurnText.instruction(primary?.maneuverType?.name, primary?.maneuverModifier?.name, road)
                 val snapped = trip.snappedUserLocation
                 Guidance(
                     active = true,
