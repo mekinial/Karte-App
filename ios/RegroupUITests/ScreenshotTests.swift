@@ -23,7 +23,7 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
         snap("01 Meet list")
 
-        app.staticTexts["Sunday sunrise run"].firstMatch.tap()
+        app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
         sleep(1)
         snap("02 Meet page")
         app.swipeUp()

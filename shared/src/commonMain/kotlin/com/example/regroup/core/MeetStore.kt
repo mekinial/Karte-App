@@ -358,7 +358,7 @@ object SampleMeets {
     fun sundayRun(startsAt: Long) = Meet(
         demo = true,
         id = "sunday-run",
-        title = "Sunday sunrise run",
+        title = "Sunrise run to Woodlands",
         organiser = "Aisha",
         startsAtEpochMs = startsAt,
         meetingPoint = Place("Marina Bay car park", sundayRunPath.first()),

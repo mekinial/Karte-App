@@ -55,7 +55,7 @@ private const val CARS_SOURCE = "regroup-cars"
 fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier, topPx: Int = 0, bottomPx: Int = 0) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
-    val holder = remember { MapHolder() }
+    val holder = remember { MapHolder(dark) }
     val view = remember {
         MapView(context).apply {
             onCreate(null)
@@ -90,7 +90,7 @@ fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier, topPx: Int = 0,
     })
 }
 
-private class MapHolder {
+private class MapHolder(private val dark: Boolean) {
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
@@ -173,8 +173,8 @@ private class MapHolder {
                 PropertyFactory.textFont(arrayOf("Noto Sans Bold")), // a font OpenFreeMap serves
                 PropertyFactory.textSize(12f),
                 PropertyFactory.textOffset(arrayOf(0f, 1.6f)),
-                PropertyFactory.textColor("#111417"),
-                PropertyFactory.textHaloColor("#FFFFFF"),
+                PropertyFactory.textColor(if (dark) "#F2F4F2" else "#111417"),
+                PropertyFactory.textHaloColor(if (dark) "#111417" else "#FFFFFF"),
                 PropertyFactory.textHaloWidth(1.6f),
                 PropertyFactory.textAllowOverlap(false),
             ),
