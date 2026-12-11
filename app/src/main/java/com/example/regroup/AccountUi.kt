@@ -19,6 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.regroup.core.Account
@@ -29,19 +33,37 @@ import com.example.regroup.core.MeetStore
 fun AccountBar(account: Account, onEdit: () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        ) {
+            Box {
+                Initials(account.me.name, size = 40)
+                // Online dot: green when meets are shared, grey while connecting or offline.
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (account.online) signals.together else signals.ended),
+                )
+            }
             Column(Modifier.weight(1f)) {
                 val car = account.me.car.ifBlank { "no car set" }
-                Text("Driving as ${account.me.name} · $car", style = MaterialTheme.typography.bodyMedium)
+                Text(account.me.name, style = MaterialTheme.typography.titleSmall)
+                Text(car, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The green dot already says "online"; words only when something needs saying.
                 val status = when {
                     account.notice != null -> account.notice!!
-                    account.online -> "Online: meets are shared with other drivers"
+                    account.online -> null
                     account.needsProfile -> "Add your name to see and share meets"
                     else -> "Connecting…"
                 }
-                Text(status, style = MaterialTheme.typography.bodySmall, color = if (account.notice != null) MaterialTheme.colorScheme.error else Color.Unspecified)
+                if (status != null) {
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = if (account.notice != null) MaterialTheme.colorScheme.error else Color.Unspecified)
+                }
             }
             TextButton(onClick = onEdit) { Text("Change") }
             if (account.notice != null && !account.online) TextButton(onClick = { MeetStore.connect() }) { Text("Retry") }
