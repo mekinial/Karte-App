@@ -138,6 +138,12 @@ class Cloud(private val client: SupabaseClient) {
         client.postgrest.rpc("start_convoy", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<String>()
 
     /** Ends the convoy for everyone (organiser, or whoever started it). */
+    /** Deletes this account and everything it owns, then forgets it on this phone. */
+    suspend fun deleteMyAccount() {
+        client.postgrest.rpc("delete_my_account")
+        runCatching { client.auth.clearSession() }
+    }
+
     suspend fun endConvoy(convoyId: String) {
         client.postgrest.rpc("end_convoy", buildJsonObject { put("p_convoy_id", convoyId) })
     }

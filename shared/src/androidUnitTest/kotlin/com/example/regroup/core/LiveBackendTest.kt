@@ -83,6 +83,10 @@ class LiveBackendTest {
         a.stop(); b.stop()
         leader.deleteMeet(id)
         assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")
+        // The test drivers delete their own accounts, as "Delete my data" does in the apps.
+        follower.deleteMyAccount()
+        outsider.deleteMyAccount()
+        leader.deleteMyAccount()
         scope.cancel()
     }
 

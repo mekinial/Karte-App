@@ -60,6 +60,7 @@
 - **Hand-off:** Waze goes to the next stop (it takes one place). Google Maps goes through every stop still ahead, then the finish.
 - **End convoy** stops the convoy and switches location off. The meet page says when location is shared.
 - **QR code** on the meet page opens the meet when scanned.
+- **Organisers** can edit a meet's time, car limit and notes, or cancel it.
 - **Reminders** an hour before meets you're going to, set on the phone itself (no push service). Changing your answer or a cancelled meet removes them.
 
 ## Backend (live)

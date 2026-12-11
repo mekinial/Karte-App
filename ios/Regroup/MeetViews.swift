@@ -82,6 +82,7 @@ private struct ProfileSheet: View {
     let onDone: () -> Void
     @State private var name = ""
     @State private var car = ""
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack {
@@ -90,6 +91,20 @@ private struct ProfileSheet: View {
                     TextField("Name", text: $name)
                     TextField("Car (optional)", text: $car)
                 }
+                if account.online && !account.needsProfile {
+                    Section {
+                        Button("Delete my data", role: .destructive) { confirmingDelete = true }
+                    }
+                }
+            }
+            .confirmationDialog("Delete your data?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    MeetStore.shared.deleteMyData { _ in }
+                    onDone()
+                }
+                Button("Keep it", role: .cancel) {}
+            } message: {
+                Text("This deletes your name and car, your answers, and the meets you organise (for everyone going). It can't be undone.")
             }
             .navigationTitle("Your name and car")
             .navigationBarTitleDisplayMode(.inline)

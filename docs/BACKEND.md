@@ -35,6 +35,7 @@ Everyone signed in can read meets, RSVPs and names, so an invite link opens for 
 - `rsvp(meet, status, car)`: locks the meet row, so two people can't both take the last spot. Returns false when full.
 - `start_convoy(meet)`: only for drivers who are going. One live convoy per meet.
 - `end_convoy(convoy)`: the organiser or whoever started it. Ends it for everyone.
+- `delete_my_account()`: "Delete my data" in the apps. Deletes the account; its profile, the meets it organises and its answers go with it.
 - `private.can_use_convoy_channel(topic)`: used by the Realtime policies below; not callable through the API.
 
 **Realtime.** `realtime.messages` policies let a signed-in user send and receive on `convoy:<id>` only

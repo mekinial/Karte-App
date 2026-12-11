@@ -62,6 +62,24 @@ fun ProfileDialog(account: Account, onDone: () -> Unit) {
                 Text("Other drivers in your meets see these.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(car, { car = it.take(60) }, label = { Text("Car (optional)") }, singleLine = true)
+                if (account.online && !account.needsProfile) {
+                    var confirming by remember { mutableStateOf(false) }
+                    TextButton(onClick = { confirming = true }) { Text("Delete my data", color = androidx.compose.ui.graphics.Color(0xFFC62828)) }
+                    if (confirming) {
+                        AlertDialog(
+                            onDismissRequest = { confirming = false },
+                            title = { Text("Delete your data?") },
+                            text = {
+                                Text(
+                                    "This deletes your name and car, your answers, and the meets you organise " +
+                                        "(for everyone going). It can't be undone.",
+                                )
+                            },
+                            confirmButton = { TextButton(onClick = { MeetStore.deleteMyData(); confirming = false; onDone() }) { Text("Delete") } },
+                            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep it") } },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {

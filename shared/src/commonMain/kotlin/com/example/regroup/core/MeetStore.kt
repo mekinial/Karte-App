@@ -114,6 +114,35 @@ object MeetStore {
         }
     }
 
+    /**
+     * Deletes your account from the backend: your name and car, the meets you organise (for
+     * everyone) and your answers. This phone keeps only the practice meets. Retry starts a new,
+     * empty guest account. The result shows in the account notice; [onDone] (on a background
+     * thread) gets null when it worked, or the reason it didn't.
+     */
+    fun deleteMyData(onDone: (String?) -> Unit = {}) {
+        val c = cloud ?: return onDone("Not connected")
+        sharedScope.launch {
+            try {
+                if (ConvoySession.isLive) ConvoySession.endConvoy()
+                listening?.cancel()
+                listening = null
+                c.deleteMyAccount()
+                connecting.value = false // so Retry signs in again as a new guest
+                _meets.update { list -> list.filter { it.demo } }
+                _account.value = Account(
+                    me = Profile(ConvoySimulator.ME, ""),
+                    online = false,
+                    notice = "Your data was deleted. Tap Retry to start again as a new driver.",
+                )
+                onDone(null)
+            } catch (e: Throwable) {
+                _account.update { it.copy(notice = "Couldn't delete your data: ${plain(e)}") }
+                onDone(plain(e))
+            }
+        }
+    }
+
     /** Reloads the list whenever anyone changes a meet or an answer. Reconnects by itself. */
     @OptIn(FlowPreview::class)
     private fun listenForChanges(c: Cloud) {
