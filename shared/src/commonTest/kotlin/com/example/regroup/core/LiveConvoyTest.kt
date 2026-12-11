@@ -50,7 +50,7 @@ class LiveConvoyTest {
         val state = live.state.value
         assertEquals(setOf("b"), state.signalLostIds)
         assertTrue(state.isTogether)
-        assertEquals("1 car(s) lost signal", state.statusDetail)
+        assertEquals("1 car lost signal", state.statusDetail)
     }
 
     @Test

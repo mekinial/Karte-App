@@ -72,7 +72,7 @@ object ConvoySimulator {
         _state.update { s ->
             if (!s.isGathering) return@update s
             val missing = s.cars.size - s.checkedInIds.size
-            val note = if (missing == 0) "Everyone's here, setting off" else "Setting off without $missing car(s)"
+            val note = if (missing == 0) "Everyone's here, setting off" else "Setting off without ${cars(missing)}"
             departed(s).copy(messages = (listOf(note) + s.messages).take(5))
         }
     }

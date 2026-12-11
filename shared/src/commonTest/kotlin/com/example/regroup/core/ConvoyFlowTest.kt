@@ -34,7 +34,7 @@ class ConvoyFlowTest {
         assertNull(together.leaderPrompt)
         assertTrue(together.amLeader)
         val split = together.copy(cars = listOf(car("a", 3000.0), car("b", 700.0)))
-        assertEquals("Slow down or pull over: 1 car(s) fell behind, b is 2.3 km back", split.leaderPrompt)
+        assertEquals("Slow down or pull over: 1 car fell behind, b is 2.3 km back", split.leaderPrompt)
     }
 
     @Test

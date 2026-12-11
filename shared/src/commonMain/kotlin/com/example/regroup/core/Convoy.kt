@@ -127,7 +127,7 @@ data class ConvoyState(
             ConvoyPhase.ENDED -> "Convoy ended"
             ConvoyPhase.DRIVING -> when (val s = status) {
                 RegroupStatus.Together -> if (allArrived) "Everyone's arrived" else "Convoy together"
-                is RegroupStatus.Spread -> "${s.cutOff.size} car(s) cut off"
+                is RegroupStatus.Spread -> "${cars(s.cutOff.size)} cut off"
             }
         }
 
@@ -139,7 +139,7 @@ data class ConvoyState(
                 RegroupStatus.Together -> when {
                     allArrived -> "All ${cars.size} cars at $destinationName"
                     arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
-                    signalLostIds.isNotEmpty() -> "${signalLostIds.size} car(s) lost signal"
+                    signalLostIds.isNotEmpty() -> "${cars(signalLostIds.size)} lost signal"
                     else -> "${cars.size} cars, no big gaps"
                 }
                 is RegroupStatus.Spread ->
@@ -150,7 +150,7 @@ data class ConvoyState(
     /** What the leader should do right now, or null when nothing is needed (or the leader is the one behind). */
     val leaderPrompt: String?
         get() = (status as? RegroupStatus.Spread)?.takeIf { s -> s.cutOff.none { it.id == leaderCarId } }?.let { s ->
-            "Slow down or pull over: ${s.cutOff.size} car(s) fell behind, ${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back"
+            "Slow down or pull over: ${cars(s.cutOff.size)} fell behind, ${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back"
         }
 
     /**
@@ -228,3 +228,6 @@ fun formatGap(gap: Gap): String {
     val time = if (s < 60) "${s.roundToInt()} s" else "${(s / 60).roundToInt()} min"
     return "${formatDistance(gap.meters)} (about $time)"
 }
+
+/** "1 car", "3 cars". */
+internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"
