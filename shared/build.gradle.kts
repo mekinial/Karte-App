@@ -35,6 +35,7 @@ kotlin {
             implementation(libs.supabase.realtime)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.ktor.client.core)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

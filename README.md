@@ -69,7 +69,7 @@ Meets, RSVPs and live convoys run on Supabase (`docs/BACKEND.md`). Each phone si
 
 - Apple and Google sign-in (guest accounts for now)
 - Searching for any place when creating a meet (organisers pick from a short list for now)
-- Road routes between places (a new meet runs in a straight line between its places)
+- Road routes from a production routing service (new meets use OSRM's free demo server, see `RoadRoutes.kt`)
 - Location sharing with the screen off
 - Map tiles allowed in a released Android app (see `docs/BACKEND.md`)
 - iPhone app icon (Android has a placeholder)

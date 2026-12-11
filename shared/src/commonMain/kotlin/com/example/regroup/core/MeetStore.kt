@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlin.random.Random
 
@@ -207,10 +208,16 @@ object MeetStore {
             demo = !online,
         )
         _meets.update { list -> (list + meet).sortedBy { it.startsAtEpochMs } }
-        if (online) {
-            sharedScope.launch {
+        // Apps (which have called connect) look up the road route; tests stay offline.
+        if (c == null) return meet
+        sharedScope.launch {
+            val places = listOf(meet.meetingPoint.location) + meet.stops.map { it.location } + meet.destination.location
+            val path = withTimeoutOrNull(8_000) { RoadRoutes.fetch(places) }
+            val routed = if (path != null) meet.copy(path = path) else meet
+            if (path != null) _meets.update { list -> list.map { if (it.id == meet.id) it.copy(path = path) else it } }
+            if (online) {
                 try {
-                    c!!.createMeet(meet)
+                    c.createMeet(routed)
                 } catch (e: Throwable) {
                     _account.update { it.copy(notice = "Couldn't save ${meet.title}: ${e.message}") }
                 }
