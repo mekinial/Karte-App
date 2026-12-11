@@ -1,54 +1,76 @@
-# Backend plan
+# Backend
 
-The apps work today with no server: meets are sample data in `MeetStore`, and the other cars in a
-convoy are simulated by `ConvoySimulator`. This note is what has to exist before real people can drive together.
+The apps use **Supabase** (project "Karte", region ap-northeast-2, Seoul). Meets and RSVPs live in
+Postgres; a live convoy runs over a private Realtime channel. Positions are never stored.
 
-## What's already built for it
+Without a connection the apps still work: the three sample meets are marked "practice", and their
+convoys are simulated (`ConvoySimulator`). The apps retry the connection by themselves.
 
-- `ConvoyBackend` (shared/.../LiveConvoy.kt): the four calls a convoy needs. Publish my position,
-  receive everyone's positions, send a message, receive messages.
-- `LiveConvoy`: turns the stream of positions into the same `ConvoyState` the screens already
-  draw. It snaps GPS onto the route and marks a phone that has been quiet for 45 seconds as
-  "lost signal", so a tunnel doesn't set off a false regroup alert.
-- `InMemoryConvoyBackend`: a stand-in that the tests use to run several phones against each other.
+## How a phone connects
 
-The step that's left is to write one class that implements `ConvoyBackend` against a real service. Then
-the apps should create a `LiveConvoy` instead of calling `ConvoySimulator.startConvoy`.
+1. At launch `MeetStore.connect()` signs in as a **guest** (Supabase anonymous sign-in). The session
+   is kept on the phone, so the same account comes back next launch.
+2. The first time, the app asks for a name and car (`profiles`). Until then nothing is shared.
+3. Meets from a day ago onwards load from `meets`, with organiser and RSVPs in one query.
+4. Answers go through `rsvp()`; new meets are inserted directly (the organiser is added as going by a trigger).
+5. **Start convoy** reloads the meet's answers, calls `start_convoy()` (it starts the meet's convoy, or
+   returns the one already running), then joins the private channel `convoy:<id>`. `LiveConvoy` builds
+   the same `ConvoyState` the practice convoy uses, so every screen (phone, Android Auto, CarPlay)
+   works the same way.
 
-## Suggested service: Supabase
+Code: `shared/.../core/Cloud.kt` (client), `LiveConvoy.kt`, `ConvoySession.kt` (live or practice), `MeetStore.kt`.
 
-Supabase fits this well (Postgres + auth + realtime in one place, with a free tier for testing).
-Firebase would also work. The shape of the data is the same either way.
+## Database
 
-**Tables (Postgres)**
-
-| Table | Columns | Notes |
+| Table | What's in it | Who can change it |
 |---|---|---|
-| `profiles` | id (auth user), display_name, car | One per account |
-| `meets` | id, title, organiser_id, starts_at, meeting_point, stops (json), destination, path (json), max_cars, notes, visibility | `visibility`: invite-only or club |
-| `rsvps` | meet_id, user_id, status, car, updated_at | Unique per (meet, user). The car cap is enforced in a database function, not only in the app |
-| `convoys` | id, meet_id, started_at, ended_at | One live drive per meet |
+| `profiles` | id (account), display_name, car | You, your own row |
+| `meets` | id (slug + 4 random letters), title, organiser_id, starts_at, meeting_point, stops, destination, path, max_cars, notes | The organiser |
+| `rsvps` | meet_id, user_id, status, car | Only through `rsvp()` (you can delete your own) |
+| `convoys` | id, meet_id, started_by, started_at, ended_at | Only through `start_convoy()` / `end_convoy()` |
 
-**Live positions: Realtime "broadcast", not tables.** Positions change every 2 seconds and
-only matter while the drive is on, so send them over a broadcast channel named `convoy:<id>`.
-Writing them to a table would add cost and keep a location history nobody needs.
-Keep only the end-of-drive summary, if anything.
+Everyone signed in can read meets, RSVPs and names, so an invite link opens for anyone with the app.
 
-**Rules (row-level security)**
-- Only people with an RSVP of "going" can join a convoy's channel.
-- Only the organiser can edit or cancel a meet.
-- Positions are never stored. Say so in the privacy policy and in the App Store and Google Play privacy labels.
+**Functions**
+- `rsvp(meet, status, car)`: locks the meet row, so two people can't both take the last spot. Returns false when full.
+- `start_convoy(meet)`: only for drivers who are going. One live convoy per meet.
+- `end_convoy(convoy)`: the organiser or whoever started it. Ends it for everyone.
+- `private.can_use_convoy_channel(topic)`: used by the Realtime policies below; not callable through the API.
 
-**Accounts:** Sign in with Apple is required on iPhone if any other social login is offered.
-Use Apple and Google sign-in, plus email codes as a fallback.
+**Realtime.** `realtime.messages` policies let a signed-in user send and receive on `convoy:<id>` only
+while that convoy is live and they are going to its meet. A stranger's messages are dropped
+(tested: a fake "end" from an account that isn't going never arrives).
 
-## Before turning it on
+**Messages on the channel**
+- `position`: carId, driver, lat, lng, speedKmh, at. Sent every GPS fix (about every 2 s).
+- `message`: from, text, at, kind. `chat` for quick calls; `set_off` leaves the meeting point; `end` (from the organiser) ends it for everyone.
 
-1. Create the project. This needs your account, so I haven't done it.
-2. Replace `regroup://meet/<id>` with real links (`https://<your-domain>/m/<id>`) and set up
-   Universal Links (iPhone) and App Links (Android), so invites work even before the app is installed.
-3. Keep sharing location with the screen off: a foreground service on Android, and the background
-   location mode on iPhone. Both stores review this closely, so the reason has to be clear in the app.
-4. Map tiles: the Android phone map uses OpenStreetMap's free public tiles. That's fine for
-   development but not allowed for a released app. Before release, switch to a tile provider
-   (MapTiler, Stadia or similar, which have free tiers) or to Google Maps' SDK. The iPhone uses Apple Maps, which is free.
+## Tests
+
+- `LiveBackendTest` runs two guest "phones" through a real convoy: both counted at the meeting point,
+  the split, a quick call, the organiser ending it, then it deletes its meet. It needs the internet,
+  so it runs only with `REGROUP_LIVE_TEST=1`:
+  `REGROUP_LIVE_TEST=1 ./gradlew :shared:testDebugUnitTest`
+- To check the rules by hand, sign up a guest with `POST /auth/v1/signup` and call the REST API with
+  its token. A second "driver" can join a convoy from the command line through the Realtime REST
+  endpoint `POST /realtime/v1/api/broadcast` with `"private": true`.
+
+## Settings changed in the dashboard
+
+- Authentication, Sign In / Providers: **Allow anonymous sign-ins** is on.
+
+## Still to do
+
+1. **Real sign-in.** Sign in with Apple (required on iPhone once any other social login exists) and
+   Google, linked to the guest account so nobody loses their meets. Needs an Apple Developer account
+   and a Google Cloud OAuth client.
+2. **Abuse limits** before release: turn on CAPTCHA for guest sign-ups (the dashboard recommends it),
+   and consider rate limits on creating meets.
+3. **Invite links over https** (`https://<your-domain>/m/<id>`) with Universal Links and App Links, so
+   invites work before the app is installed.
+4. **Location with the screen off**: a foreground service on Android, background location mode on iPhone.
+5. **Live RSVP updates**: the meet page reloads when opened and on pull-to-refresh; listening to
+   `rsvps` changes would update it instantly.
+6. **Map tiles**: the Android map uses OpenStreetMap's public tiles, fine for development but not for
+   a released app. Switch to a tile provider with a free tier (MapTiler, Stadia) or Google Maps' SDK.
+7. Names are matched by display name inside a meet; two drivers with the same name in one meet would clash.

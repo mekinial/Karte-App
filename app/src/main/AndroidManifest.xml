@@ -6,6 +6,10 @@
     <!-- Your own car on the convoy map. Asked for only when you open a convoy you are in. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Keeps sharing your location with the convoy with the screen off, until you end it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Android Auto: navigation apps draw their own map on the car screen -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
@@ -39,6 +43,11 @@
                 <data android:scheme="regroup" android:host="meet" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".LocationShareService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".car.RegroupCarAppService"

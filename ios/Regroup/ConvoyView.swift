@@ -6,7 +6,7 @@ import SwiftUI
 /// the Waze / Google Maps hand-off, and End convoy (which switches location off).
 struct ConvoyView: View {
     @ObservedObject private var store = ConvoyStore.shared
-    @StateObject private var location = MyLocation()
+    @ObservedObject private var location = MyLocation.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var camera: MapCameraPosition = .automatic
@@ -86,7 +86,7 @@ struct ConvoyView: View {
             camera = followCamera(state)
             if state.myCarId != nil && !state.isEnded { location.start() }
         }
-        .onDisappear { location.stop() }
+        // Sharing carries on after this screen closes, until the convoy ends (see MyLocation).
         // Ending the convoy switches location off straight away.
         .onChange(of: state.isEnded) { _, ended in if ended { location.stop() } }
         // Follow the convoy as it moves, without fighting the driver's own pinch and pan too often.

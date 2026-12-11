@@ -61,9 +61,13 @@
 - **End convoy** stops the convoy and switches location off. The meet page says when location is shared.
 - **QR code** on the meet page opens the meet when scanned.
 
+## Backend (live)
+
+Meets, RSVPs and live convoys run on Supabase (`docs/BACKEND.md`). Each phone signs in as a guest and asks for a name and car the first time. Meets you create are shared with everyone using the app, and **Start convoy** on a shared meet joins a live convoy with the other drivers who are going. The three sample meets stay as **practice** meets with a simulated convoy, and are all you see offline.
+
 ## Not in it yet
 
-- The backend itself: accounts, saved meets, and other people's cars live (`docs/BACKEND.md`)
+- Apple and Google sign-in (guest accounts for now)
 - Searching for any place when creating a meet (organisers pick from a short list for now)
 - Road routes between places (a new meet runs in a straight line between its places)
 - Location sharing with the screen off
