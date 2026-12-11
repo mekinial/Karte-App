@@ -1,6 +1,5 @@
 package com.example.regroup
 
-import android.graphics.drawable.GradientDrawable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -31,11 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.formatDistance
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,7 +52,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
             StatusBanner(state)
             state.myPrompt?.let { LeaderPrompt(it) }
             Text(myLine(state, gps), style = MaterialTheme.typography.bodySmall)
-            ConvoyMap(state, Modifier.weight(1f).fillMaxWidth().clipToBounds())
+            RoadMap3D(state, Modifier.weight(1f).fillMaxWidth().clipToBounds())
 
             when {
                 state.isEnded -> {
@@ -142,65 +136,3 @@ private fun LeaderPrompt(text: String) {
     }
 }
 
-@Composable
-private fun ConvoyMap(state: ConvoyState, modifier: Modifier) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            MapView(ctx).apply {
-                setTileSource(TileSourceFactory.MAPNIK)
-                setMultiTouchControls(true)
-                controller.setZoom(14.5)
-            }
-        },
-        update = { map ->
-            map.overlays.clear()
-            map.overlays.add(
-                Polyline().apply {
-                    setPoints(state.route.points.map { GeoPoint(it.lat, it.lng) })
-                    outlinePaint.color = android.graphics.Color.rgb(66, 133, 244)
-                    outlinePaint.strokeWidth = 10f
-                },
-            )
-            val cutOff = state.cutOffIds
-            state.carsInOrder.forEach { car ->
-                val p = state.route.pointAt(car.metersAlongRoute)
-                val color = when {
-                    car.id == state.myCarId -> BLUE
-                    car.id in state.signalLostIds -> GREY
-                    state.isGathering && car.id !in state.checkedInIds -> GREY
-                    car.id in cutOff -> RED
-                    else -> GREEN
-                }
-                map.overlays.add(
-                    Marker(map).apply {
-                        position = GeoPoint(p.lat, p.lng)
-                        title = car.driver
-                        icon = carDot(color)
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    },
-                )
-            }
-            // Follow the middle of the convoy.
-            state.carsInOrder.getOrNull(state.cars.size / 2)?.let { middle ->
-                val c = state.route.pointAt(middle.metersAlongRoute)
-                map.controller.setCenter(GeoPoint(c.lat, c.lng))
-            }
-            map.invalidate()
-        },
-        onRelease = { it.onDetach() },
-    )
-}
-
-private const val GREEN = 0xFF2E7D32.toInt()
-private const val RED = 0xFFC62828.toInt()
-private const val BLUE = 0xFF1565C0.toInt()
-private const val GREY = 0xFF9E9E9E.toInt()
-
-/** A round dot with a white ring, so cars are easy to tell apart from the route line. */
-private fun carDot(color: Int) = GradientDrawable().apply {
-    shape = GradientDrawable.OVAL
-    setColor(color)
-    setStroke(6, android.graphics.Color.WHITE)
-    setSize(48, 48)
-}

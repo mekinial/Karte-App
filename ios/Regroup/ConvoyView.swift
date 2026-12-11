@@ -23,8 +23,11 @@ struct ConvoyView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Map(position: $camera) {
+                // A dark casing under a bright line, so the route reads over 3D buildings.
                 MapPolyline(coordinates: state.route.points.map(coordinate))
-                    .stroke(.blue, lineWidth: 4)
+                    .stroke(Color(red: 0.04, green: 0.24, blue: 0.12).opacity(0.6), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: state.route.points.map(coordinate))
+                    .stroke(Color(red: 0.17, green: 0.83, blue: 0.43), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                 ForEach(state.cars, id: \.id) { car in
                     Annotation(car.driver, coordinate: position(of: car, in: state)) {
                         Circle()
@@ -34,7 +37,10 @@ struct ConvoyView: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            // Apple's own 3D map: real buildings and terrain where Apple has them, free with MapKit.
+            .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: true))
+            .mapControls { MapCompass(); MapPitchToggle() }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
 
             if state.isEnded {
                 Text("Your location is no longer shared with this convoy.")
@@ -96,7 +102,9 @@ struct ConvoyView: View {
             if carId != nil && !state.isEnded { location.start() }
         }
         // Follow the convoy as it moves, without fighting the driver's own pinch and pan too often.
-        .onChange(of: Int(middleMeters(state) / 500)) { camera = followCamera(store.state) }
+        .onChange(of: Int(middleMeters(state) / 150)) {
+            withAnimation(.easeInOut(duration: 0.9)) { camera = followCamera(store.state) }
+        }
     }
 
     private func quickCall(_ text: String) {
@@ -150,9 +158,26 @@ struct ConvoyView: View {
         return cars.isEmpty ? 0 : cars[cars.count / 2].metersAlongRoute
     }
 
+    /// Tilted 3D view behind the middle of the convoy, facing the way it drives.
     private func followCamera(_ state: ConvoyState) -> MapCameraPosition {
-        let center = coordinate(state.route.pointAt(distance: middleMeters(state)))
-        return .region(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)))
+        let m = middleMeters(state)
+        let at = state.route.pointAt(distance: m)
+        let ahead = state.route.pointAt(distance: m + 120)
+        let gathering = state.isGathering
+        return .camera(MapCamera(
+            centerCoordinate: coordinate(at),
+            distance: gathering ? 900 : 1400,
+            heading: gathering ? 0 : bearing(from: at, to: ahead),
+            pitch: gathering ? 45 : 60
+        ))
+    }
+
+    private func bearing(from a: LatLng, to b: LatLng) -> Double {
+        let lat1 = a.lat * .pi / 180, lat2 = b.lat * .pi / 180
+        let dLng = (b.lng - a.lng) * .pi / 180
+        let y = sin(dLng) * cos(lat2)
+        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
+        return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
     }
 
     private func position(of car: Car, in state: ConvoyState) -> CLLocationCoordinate2D {

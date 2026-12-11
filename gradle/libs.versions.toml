@@ -6,7 +6,7 @@ activityCompose = "1.9.3"
 lifecycle = "2.8.7"
 carApp = "1.4.0"
 coroutines = "1.9.0"
-osmdroid = "6.1.20"
+maplibre = "11.8.0"
 zxing = "3.5.3"
 supabase = "3.0.3"
 ktor = "3.0.2"
@@ -26,7 +26,8 @@ androidx-car-app-projected = { group = "androidx.car.app", name = "app-projected
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-coroutines-android ={ group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
-osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
+# Vulkan build: the OpenGL build crashed in the emulator; Vulkan runs on Android 8+ phones with Vulkan 1.0 (nearly all).
+maplibre-android = { group = "org.maplibre.gl", name = "android-sdk-vulkan", version.ref = "maplibre" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 supabase-bom = { group = "io.github.jan-tennert.supabase", name = "bom", version.ref = "supabase" }

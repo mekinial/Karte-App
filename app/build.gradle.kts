@@ -45,8 +45,8 @@ dependencies {
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.car.app.projected)
 
-    // OpenStreetMap tiles for the phone map: no API key needed for a prototype
-    implementation(libs.osmdroid)
+    // 3D road map (MapLibre, open source) drawing OpenFreeMap tiles: free, no account or key
+    implementation(libs.maplibre.android)
     // Draws the invite QR code (encoder only, no camera).
     implementation(libs.zxing.core)
 }

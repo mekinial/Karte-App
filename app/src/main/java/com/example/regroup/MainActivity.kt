@@ -15,7 +15,6 @@ import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.MeetStore
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.osmdroid.config.Configuration
 
 /** Which screen the phone shows. Kept as simple state; a handful of screens don't need a navigation library. */
 sealed interface PhoneScreen {
@@ -34,7 +33,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // The OpenStreetMap tile servers block apps that don't identify themselves clearly.
         // Change this to the real app name and contact before release.
-        Configuration.getInstance().userAgentValue = "RegroupDev/0.1 (osmdroid; development build)"
+        // Sets up the 3D map library once, before any map is shown.
+        org.maplibre.android.MapLibre.getInstance(this)
         MeetStore.load(System.currentTimeMillis())
         MeetStore.connect() // signs in as a guest the first time, then loads shared meets
         // Keeps this phone's meet reminders in step with your answers.
