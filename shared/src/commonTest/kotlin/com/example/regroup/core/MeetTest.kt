@@ -134,4 +134,11 @@ class MeetTest {
         assertEquals("Supra", meet.rsvpOf("Alex", "u2")?.car)
         assertEquals(1, meet.maybe.size)
     }
+
+    @Test
+    fun errorsAreShortAndPlain() {
+        val e = RuntimeException("Request failed\nhttp 400 {\"message\":\"You can create up to 10 meets a day\",\"code\":\"P0001\"}")
+        assertEquals("You can create up to 10 meets a day", plain(e))
+        assertEquals("no connection", plain(RuntimeException("Unable to resolve host xyz")))
+    }
 }

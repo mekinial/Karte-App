@@ -55,6 +55,14 @@ while that convoy is live and they are going to its meet. A stranger's messages 
   its token. A second "driver" can join a convoy from the command line through the Realtime REST
   endpoint `POST /realtime/v1/api/broadcast` with `"private": true`.
 
+## Database changes
+
+Every change is in `supabase/migrations/`, in order, as applied to the project. To rebuild the
+backend in a new Supabase project, run them in order (SQL editor, or `supabase db push` with the
+Supabase CLI), then turn on anonymous sign-ins (below).
+
+**Limits:** one account can create 10 meets a day and have 20 upcoming meets (`limit_new_meets`).
+
 ## Settings changed in the dashboard
 
 - Authentication, Sign In / Providers: **Allow anonymous sign-ins** is on.

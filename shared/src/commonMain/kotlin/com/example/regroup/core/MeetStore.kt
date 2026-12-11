@@ -109,7 +109,7 @@ object MeetStore {
                 refreshNow()
                 listenForChanges(c)
             } catch (e: Throwable) {
-                _account.update { it.copy(notice = "Couldn't save your name: ${e.message}") }
+                _account.update { it.copy(notice = "Couldn't save your name: ${plain(e)}") }
             }
         }
     }
@@ -145,7 +145,7 @@ object MeetStore {
             val fromBackend = c.meets(Clock.System.now().toEpochMilliseconds())
             _meets.update { list -> (fromBackend + list.filter { it.demo }).sortedBy { it.startsAtEpochMs } }
         } catch (e: Throwable) {
-            _account.update { it.copy(notice = "Couldn't load meets: ${e.message}") }
+            _account.update { it.copy(notice = "Couldn't load meets: ${plain(e)}") }
         }
     }
 
@@ -167,7 +167,7 @@ object MeetStore {
                         _account.update { it.copy(notice = "${meet.title} filled up before your answer arrived") }
                     }
                 } catch (e: Throwable) {
-                    _account.update { it.copy(notice = "Couldn't send your answer: ${e.message}") }
+                    _account.update { it.copy(notice = "Couldn't send your answer: ${plain(e)}") }
                 }
                 refreshNow()
             }
@@ -219,7 +219,7 @@ object MeetStore {
                 try {
                     c.createMeet(routed)
                 } catch (e: Throwable) {
-                    _account.update { it.copy(notice = "Couldn't save ${meet.title}: ${e.message}") }
+                    _account.update { it.copy(notice = "Couldn't save ${meet.title}: ${plain(e)}") }
                 }
                 refreshNow()
             }
@@ -250,7 +250,7 @@ object MeetStore {
                 try {
                     c.deleteMeet(meetId)
                 } catch (e: Throwable) {
-                    _account.update { it.copy(notice = "Couldn't cancel ${meet.title}: ${e.message}") }
+                    _account.update { it.copy(notice = "Couldn't cancel ${meet.title}: ${plain(e)}") }
                 }
                 refreshNow()
             }
@@ -395,4 +395,14 @@ object KnownPlaces {
         Place("Kranji countryside", LatLng(1.4300, 103.7200)),
         Place("Desaru Coast", LatLng(1.5530, 104.2600)),
     )
+}
+
+/** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
+internal fun plain(e: Throwable): String {
+    val text = e.message.orEmpty()
+    Regex("You can [^\"\n]*").find(text)?.let { return it.value }
+    if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
+        return "no connection"
+    }
+    return text.lineSequence().firstOrNull()?.take(120) ?: "unknown error"
 }
