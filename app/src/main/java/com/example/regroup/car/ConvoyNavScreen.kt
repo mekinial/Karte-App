@@ -116,8 +116,8 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun statusText(s: ConvoyState): String = when (val st = s.status) {
-        RegroupStatus.Together -> "${s.phase}:${s.checkedInIds.size}:${s.arrived.size}"
+        RegroupStatus.Together -> "${s.phase}:${s.amLeader}:${s.checkedInIds.size}:${s.arrived.size}"
         // Rounded to 100 m so the template is not rebuilt every second.
-        is RegroupStatus.Spread -> "${st.cutOff.size}:${st.widest.behind.id}:${(st.widest.meters / 100).toInt()}"
+        is RegroupStatus.Spread -> "${s.phase}:${s.amLeader}:${st.cutOff.size}:${st.widest.behind.id}:${(st.widest.meters / 100).toInt()}"
     }
 }

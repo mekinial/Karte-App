@@ -54,10 +54,13 @@ class LiveBackendTest {
         val convoyId = leader.startConvoy(id)
         assertEquals(convoyId, follower.startConvoy(id), "the second driver joins the same convoy")
 
+        val followerChannel = follower.joinConvoy(convoyId)
         val a = LiveConvoy(convoyId, meet, leader.joinConvoy(convoyId), scope, clock, myCarId = leader.userId,
-            myName = "Leader", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING)
-        val b = LiveConvoy(convoyId, meet, follower.joinConvoy(convoyId), scope, clock, myCarId = follower.userId,
-            myName = "Follower", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING)
+            myName = "Leader", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
+            endInBackend = { leader.endConvoy(convoyId) }, isEndedInBackend = { leader.convoyEnded(convoyId) })
+        val b = LiveConvoy(convoyId, meet, followerChannel, scope, clock, myCarId = follower.userId,
+            myName = "Follower", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
+            endInBackend = { follower.endConvoy(convoyId) }, isEndedInBackend = { follower.convoyEnded(convoyId) })
         a.start(); b.start()
         delay(500)
 
@@ -75,9 +78,14 @@ class LiveBackendTest {
         b.sendQuickCall("Pulled over")
         waitFor { a.state.value.messages.any { it.endsWith("Pulled over") } }
 
+        // A driver who isn't the organiser sends a fake "end": nobody believes it.
+        followerChannel.send(convoyId, ConvoyMessage("Follower", "Ended the convoy", clock(), ConvoyMessage.END))
+        delay(3_000)
+        assertFalse(a.state.value.isEnded, "a fake end from another driver is ignored")
+        assertFalse(b.state.value.isEnded)
+
         // The leader ends it for everyone.
         a.end()
-        leader.endConvoy(convoyId)
         waitFor { b.state.value.isEnded }
 
         a.stop(); b.stop()

@@ -88,7 +88,13 @@ struct ConvoyView: View {
         }
         // Sharing carries on after this screen closes, until the convoy ends (see MyLocation).
         // Ending the convoy switches location off straight away.
-        .onChange(of: state.isEnded) { _, ended in if ended { location.stop() } }
+        .onChange(of: state.isEnded) { _, ended in
+            if ended { location.stop() } else if state.myCarId != nil { location.start() }
+        }
+        // A live convoy knows which car is yours only once it has joined, a moment after this screen opens.
+        .onChange(of: state.myCarId) { _, carId in
+            if carId != nil && !state.isEnded { location.start() }
+        }
         // Follow the convoy as it moves, without fighting the driver's own pinch and pan too often.
         .onChange(of: Int(middleMeters(state) / 500)) { camera = followCamera(store.state) }
     }

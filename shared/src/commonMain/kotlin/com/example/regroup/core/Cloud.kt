@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
+import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -138,6 +140,15 @@ class Cloud(private val client: SupabaseClient) {
         client.postgrest.rpc("start_convoy", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<String>()
 
     /** Ends the convoy for everyone (organiser, or whoever started it). */
+    /** Whether the backend counts this convoy as over (ended, or forgotten for 12 hours). */
+    suspend fun convoyEnded(convoyId: String): Boolean {
+        val row = client.from("convoys").select(Columns.list("ended_at", "started_at")) {
+            filter { eq("id", convoyId) }
+        }.decodeSingleOrNull<ConvoyRow>() ?: return true
+        if (row.endedAt != null) return true
+        return Clock.System.now() - Instant.parse(row.startedAt) > 12.hours
+    }
+
     /** Deletes this account and everything it owns, then forgets it on this phone. */
     suspend fun deleteMyAccount() {
         client.postgrest.rpc("delete_my_account")
@@ -327,6 +338,12 @@ internal data class MeetRow(
         rsvps = rsvps.map { Rsvp(it.profiles?.displayName ?: "Driver", it.car, rsvpStatus(it.status), it.userId) },
     )
 }
+
+@Serializable
+internal data class ConvoyRow(
+    @SerialName("ended_at") val endedAt: String? = null,
+    @SerialName("started_at") val startedAt: String,
+)
 
 @Serializable
 internal data class MeetChangesRow(

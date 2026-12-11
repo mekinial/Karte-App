@@ -79,6 +79,7 @@ object MeetStore {
                 val profile = c.myProfile()
                 if (profile == null) {
                     _account.update { it.copy(needsProfile = true, notice = null) }
+                    connecting.value = false // Retry works if saving the name then fails
                 } else {
                     _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
                     refreshNow()

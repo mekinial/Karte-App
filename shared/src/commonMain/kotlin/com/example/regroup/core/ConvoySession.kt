@@ -1,5 +1,6 @@
 package com.example.regroup.core
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -7,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlin.concurrent.Volatile
 
@@ -28,6 +30,8 @@ object ConvoySession {
     @Volatile private var following: Job? = null
     @Volatile private var ticker: Job? = null
     private val started = MutableStateFlow(false)
+    /** Counts Start and End taps, so a slow join that was replaced or cancelled is thrown away. */
+    private val attempt = MutableStateFlow(0)
 
     /** True while showing a convoy with real drivers. */
     val isLive: Boolean get() = mode != Mode.DEMO
@@ -47,6 +51,8 @@ object ConvoySession {
     /** Starts (or joins) [meet]'s convoy, live when the meet is from the backend. */
     fun startConvoy(meet: Meet) {
         started.value = true
+        val mine = attempt.value + 1
+        attempt.value = mine
         leaveLive()
         val cloud = MeetStore.cloud
         if (meet.demo || cloud == null || !MeetStore.account.value.online) {
@@ -75,24 +81,30 @@ object ConvoySession {
                     leaderCarId = latest.organiserId.ifEmpty { null },
                     startPhase = ConvoyPhase.GATHERING,
                     maxGapSeconds = 90.0,
+                    endInBackend = { cloud.endConvoy(id) },
+                    isEndedInBackend = { cloud.convoyEnded(id) },
                 )
-                if (mode != Mode.CONNECTING) { // the driver left while it was connecting
-                    backend.leave()
-                    return@launch
-                }
-                live = convoy
-                liveId = id
-                channel = backend
-                mode = Mode.LIVE
-                convoy.start()
-                follow(convoy.state)
-                ticker = sharedScope.launch {
-                    while (isActive) {
-                        delay(5_000)
-                        convoy.refresh()
+                // Installed on the main thread, where Start and End taps run, so they can't interleave.
+                val kept = withContext(Dispatchers.Main) {
+                    // Gone stale: the driver left, or started another convoy, while this one connected.
+                    if (mine != attempt.value || mode != Mode.CONNECTING) return@withContext false
+                    live = convoy
+                    liveId = id
+                    channel = backend
+                    convoy.start()
+                    follow(convoy.state)
+                    ticker = sharedScope.launch {
+                        while (isActive) {
+                            delay(5_000)
+                            convoy.refresh()
+                        }
                     }
+                    mode = Mode.LIVE
+                    true
                 }
+                if (!kept) runCatching { backend.leave() }
             } catch (e: Throwable) {
+                if (mine != attempt.value) return@launch
                 mode = Mode.DEMO
                 _state.value = placeholder(meet, ConvoyPhase.ENDED, "Couldn't join the live convoy: ${e.message ?: "no connection"}")
             }
@@ -127,8 +139,8 @@ object ConvoySession {
             val id = liveId
             val backend = channel
             sharedScope.launch {
-                if (forEveryone && id != null) runCatching { MeetStore.cloud?.endConvoy(id) }
-                delay(1_000) // let the End message go out before leaving the channel
+                // The leader's LiveConvoy ends it in the backend, then tells everyone; give that time to go out.
+                delay(if (forEveryone) 3_000 else 500)
                 convoy.stop()
                 runCatching { backend?.leave() }
             }
@@ -141,6 +153,7 @@ object ConvoySession {
             following?.cancel()
             _state.value = convoy.state.value
         } else if (mode == Mode.CONNECTING) {
+            attempt.value = attempt.value + 1 // the join still under way is dropped when it finishes
             mode = Mode.DEMO
             _state.value = _state.value.copy(phase = ConvoyPhase.ENDED)
         } else {

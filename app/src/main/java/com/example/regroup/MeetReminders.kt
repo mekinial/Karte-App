@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Reminders
 
 /**
@@ -25,6 +26,8 @@ object MeetReminders {
     private const val KEY_IDS = "ids"
 
     fun sync(context: Context, nowEpochMs: Long = System.currentTimeMillis()) {
+        // Offline, the list holds only practice meets; syncing then would cancel shared meets' reminders.
+        if (!MeetStore.account.value.online) return
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val due = Reminders.dueNow(nowEpochMs)

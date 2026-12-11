@@ -87,6 +87,16 @@ class LiveConvoy(
     private val leaderCarId: String? = null,
     startPhase: ConvoyPhase = ConvoyPhase.DRIVING,
     maxGapSeconds: Double? = null,
+    /**
+     * Ends the convoy in the backend (only the organiser or starter may). When set, the leader's
+     * End is broadcast only after this succeeds, and [isEndedInBackend] is how others check it.
+     */
+    private val endInBackend: (suspend () -> Unit)? = null,
+    /**
+     * Whether the backend says the convoy has ended. When set, an "end" message is believed only
+     * if this confirms it, so another driver in the channel can't end the convoy for everyone.
+     */
+    private val isEndedInBackend: (suspend () -> Boolean)? = null,
 ) {
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -165,7 +175,13 @@ class LiveConvoy(
      */
     fun end(): Boolean {
         val forEveryone = myCarId != null && myCarId == leaderCarId
-        if (forEveryone) send("Ended the convoy", ConvoyMessage.END)
+        if (forEveryone) {
+            scope.launch {
+                val end = endInBackend
+                if (end != null && runCatching { end() }.isFailure) return@launch
+                backend.send(convoyId, ConvoyMessage(myName, "Ended the convoy", clock(), ConvoyMessage.END))
+            }
+        }
         _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false) }
         return forEveryone
     }
@@ -175,6 +191,15 @@ class LiveConvoy(
     }
 
     private fun onMessage(m: ConvoyMessage) {
+        val check = isEndedInBackend
+        if (m.kind == ConvoyMessage.END && check != null) {
+            scope.launch { if (runCatching { check() }.getOrDefault(false)) apply(m) }
+            return
+        }
+        apply(m)
+    }
+
+    private fun apply(m: ConvoyMessage) {
         _state.update { s ->
             val withNote = s.copy(messages = (listOf("${m.from}: ${m.text}") + s.messages).take(5))
             when (m.kind) {
