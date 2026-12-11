@@ -108,6 +108,16 @@ class Cloud(private val client: SupabaseClient) {
     }
 
     /** Deletes a meet you organise (its RSVPs and convoys go with it). */
+    suspend fun updateMeet(meet: Meet) {
+        client.from("meets").update(
+            MeetChangesRow(
+                startsAt = Instant.fromEpochMilliseconds(meet.startsAtEpochMs).toString(),
+                maxCars = meet.maxCars,
+                notes = meet.notes,
+            ),
+        ) { filter { eq("id", meet.id) } }
+    }
+
     suspend fun deleteMeet(meetId: String) {
         client.from("meets").delete { filter { eq("id", meetId) } }
     }
@@ -311,6 +321,13 @@ internal data class MeetRow(
         rsvps = rsvps.map { Rsvp(it.profiles?.displayName ?: "Driver", it.car, rsvpStatus(it.status), it.userId) },
     )
 }
+
+@Serializable
+internal data class MeetChangesRow(
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("max_cars") val maxCars: Int,
+    val notes: String,
+)
 
 @Serializable
 internal data class NewMeetRow(

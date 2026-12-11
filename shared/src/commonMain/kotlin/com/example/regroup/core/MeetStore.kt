@@ -239,6 +239,36 @@ object MeetStore {
     fun isMine(meet: Meet): Boolean =
         if (meet.demo) meet.organiser == myName() else meet.organiserId.isNotEmpty() && meet.organiserId == cloud?.userId
 
+    /**
+     * What's wrong with changing [meet] to these values, in words for the organiser; empty when
+     * the change is fine. The car limit can't drop below the drivers already going.
+     */
+    fun editProblems(meet: Meet, startsAtEpochMs: Long, maxCars: Int, nowEpochMs: Long): List<String> = buildList {
+        if (startsAtEpochMs <= nowEpochMs) add("Pick a time in the future")
+        if (maxCars !in MeetDraft.MIN_CARS..MeetDraft.MAX_CARS) add("Allow between ${MeetDraft.MIN_CARS} and ${MeetDraft.MAX_CARS} cars")
+        if (maxCars < meet.going.size) add("${meet.going.size} drivers are already going")
+    }
+
+    /** Changes the time, car limit or notes of a meet you organise. Returns false if it can't. */
+    fun edit(meetId: String, startsAtEpochMs: Long, maxCars: Int, notes: String, nowEpochMs: Long): Boolean {
+        val meet = meet(meetId) ?: return false
+        if (!isMine(meet) || editProblems(meet, startsAtEpochMs, maxCars, nowEpochMs).isNotEmpty()) return false
+        val changed = meet.copy(startsAtEpochMs = startsAtEpochMs, maxCars = maxCars, notes = notes.trim().take(500))
+        _meets.update { list -> list.map { if (it.id == meetId) changed else it }.sortedBy { it.startsAtEpochMs } }
+        val c = cloud
+        if (!meet.demo && c != null) {
+            sharedScope.launch {
+                try {
+                    c.updateMeet(changed)
+                } catch (e: Throwable) {
+                    _account.update { it.copy(notice = "Couldn't save changes to ${meet.title}: ${plain(e)}") }
+                }
+                refreshNow()
+            }
+        }
+        return true
+    }
+
     /** Cancels a meet you organise: it disappears for everyone, with its answers. */
     fun cancel(meetId: String) {
         val meet = meet(meetId) ?: return

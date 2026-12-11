@@ -176,6 +176,9 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             if (MeetStore.isMine(meet)) {
+                var editing by remember { mutableStateOf(false) }
+                TextButton(onClick = { editing = true }) { Text("Edit time, cars or notes") }
+                if (editing) EditMeetDialog(meet) { editing = false }
                 var confirming by remember { mutableStateOf(false) }
                 TextButton(onClick = { confirming = true }) { Text("Cancel this meet", color = androidx.compose.ui.graphics.Color(0xFFC62828)) }
                 if (confirming) {

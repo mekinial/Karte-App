@@ -122,6 +122,7 @@ struct MeetDetailView: View {
     @Environment(\.openURL) private var openURL
     @State private var fullAlert = false
     @State private var confirmingCancel = false
+    @State private var editing = false
 
     var body: some View {
         Group {
@@ -190,6 +191,7 @@ struct MeetDetailView: View {
             }
             if MeetStore.shared.isMine(meet: meet) {
                 Section {
+                    Button("Edit time, cars or notes") { editing = true }
                     Button("Cancel this meet", role: .destructive) { confirmingCancel = true }
                 }
             }
@@ -200,6 +202,7 @@ struct MeetDetailView: View {
         }
         .navigationTitle(meet.title)
         .alert("This meet is full", isPresented: $fullAlert) {}
+        .sheet(isPresented: $editing) { EditMeetView(meet: meet) }
         .confirmationDialog("Cancel \(meet.title)?", isPresented: $confirmingCancel, titleVisibility: .visible) {
             Button("Cancel meet", role: .destructive) {
                 MeetStore.shared.cancel(meetId: meet.id)

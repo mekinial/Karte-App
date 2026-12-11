@@ -141,4 +141,19 @@ class MeetTest {
         assertEquals("You can create up to 10 meets a day", plain(e))
         assertEquals("no connection", plain(RuntimeException("Unable to resolve host xyz")))
     }
+
+    @Test
+    fun organisersCanMoveAMeetButNotBelowTheCarsGoing() {
+        MeetStore.load(0)
+        val meet = MeetStore.create(draft("Edit me"), MeetStore.myName(), "My car", nowEpochMs = 0)!!
+        MeetStore.rsvp(meet.id, going("Friend"))
+        val later = meet.startsAtEpochMs + 3_600_000
+        assertFalse(MeetStore.edit(meet.id, later, maxCars = 1, notes = "", nowEpochMs = 0))
+        assertTrue(MeetStore.edit(meet.id, later, maxCars = 2, notes = "  Bring snacks ", nowEpochMs = 0))
+        val edited = MeetStore.meet(meet.id)!!
+        assertEquals(later, edited.startsAtEpochMs)
+        assertEquals("Bring snacks", edited.notes)
+        val someoneElses = MeetStore.current().first { it.organiser != MeetStore.myName() }
+        assertFalse(MeetStore.edit(someoneElses.id, later, 10, "", nowEpochMs = 0))
+    }
 }
