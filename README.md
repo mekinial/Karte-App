@@ -61,6 +61,7 @@
 - **End convoy** stops the convoy and switches location off. The meet page says when location is shared.
 - **QR code** on the meet page opens the meet when scanned.
 - **Organisers** can edit a meet's time, car limit and notes, or cancel it.
+- **Add to calendar** from the meet page (the phone's own calendar screen; no calendar permission).
 - **Reminders** an hour before meets you're going to, set on the phone itself (no push service). Changing your answer or a cancelled meet removes them.
 
 ## Backend (live)

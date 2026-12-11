@@ -41,6 +41,14 @@ data class Meet(
     val routeSummary: String
         get() = if (path.isNotEmpty()) formatDistance(route.lengthMeters) else "about ${formatDistance(route.lengthMeters)} (straight line)"
 
+    /** A rough finish time for calendars: the route at 50 km/h plus 30 minutes at the start, at least 1 hour. */
+    val estimatedEndEpochMs: Long
+        get() = startsAtEpochMs + maxOf(60 * 60_000L, (route.lengthMeters / 50_000.0 * 3_600_000).toLong() + 30 * 60_000L)
+
+    /** What a calendar entry for this meet says. */
+    val calendarNotes: String
+        get() = listOf(notes, "Open in Regroup: $inviteLink").filter { it.isNotBlank() }.joinToString("\n\n")
+
     /** Link people tap to open this meet in the app. */
     val inviteLink: String get() = "regroup://meet/$id"
 

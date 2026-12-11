@@ -2,6 +2,7 @@ package com.example.regroup
 
 import android.Manifest
 import android.content.Intent
+import android.provider.CalendarContract
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -126,6 +127,17 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             TextButton(onClick = onBack) { Text("‹ All meets") }
             Text(meet.title, style = MaterialTheme.typography.headlineSmall)
             Text("${whenText(meet)} · organised by ${meet.organiser}")
+            TextButton(onClick = {
+                // The phone's calendar app adds it; Regroup needs no calendar permission.
+                val add = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE, meet.title)
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, meet.startsAtEpochMs)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, meet.estimatedEndEpochMs)
+                    .putExtra(CalendarContract.Events.EVENT_LOCATION, meet.meetingPoint.name)
+                    .putExtra(CalendarContract.Events.DESCRIPTION, meet.calendarNotes)
+                runCatching { context.startActivity(add) }
+                    .onFailure { Toast.makeText(context, "No calendar app found", Toast.LENGTH_SHORT).show() }
+            }) { Text("Add to calendar") }
             if (meet.notes.isNotBlank()) Text(meet.notes, style = MaterialTheme.typography.bodyMedium)
             if (meet.demo) Text("Practice meet: only on this phone, and its convoy is simulated.", style = MaterialTheme.typography.bodySmall)
 

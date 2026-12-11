@@ -138,6 +138,7 @@ struct MeetDetailView: View {
     @State private var fullAlert = false
     @State private var confirmingCancel = false
     @State private var editing = false
+    @State private var addingToCalendar = false
 
     var body: some View {
         Group {
@@ -160,6 +161,7 @@ struct MeetDetailView: View {
         return List {
             Section {
                 Text("\(whenText(meet)) · organised by \(meet.organiser)")
+                Button("Add to calendar") { addingToCalendar = true }
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
                 if meet.demo {
                     Text("Practice meet: only on this phone, and its convoy is simulated.")
@@ -218,6 +220,7 @@ struct MeetDetailView: View {
         .navigationTitle(meet.title)
         .alert("This meet is full", isPresented: $fullAlert) {}
         .sheet(isPresented: $editing) { EditMeetView(meet: meet) }
+        .sheet(isPresented: $addingToCalendar) { AddToCalendarView(meet: meet).ignoresSafeArea() }
         .confirmationDialog("Cancel \(meet.title)?", isPresented: $confirmingCancel, titleVisibility: .visible) {
             Button("Cancel meet", role: .destructive) {
                 MeetStore.shared.cancel(meetId: meet.id)
