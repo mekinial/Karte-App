@@ -86,6 +86,7 @@ struct ConvoyView: View {
 
     private func color(of car: Car, in state: ConvoyState) -> Color {
         if car.id == state.myCarId { return .blue }
+        if state.signalLostIds.contains(car.id) { return .gray }
         return state.cutOffIds.contains(car.id) ? .red : .green
     }
 

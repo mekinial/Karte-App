@@ -7,23 +7,29 @@
 
 | Folder | What it is | Built with |
 | --- | --- | --- |
-| `shared/` | Convoy logic used by both apps: route maths, the regroup check, the fake convoy | Kotlin Multiplatform |
+| `shared/` | Logic used by both apps: meets and RSVPs, route maths, the regroup check, the live and fake convoys | Kotlin Multiplatform |
 | `ios/` | iPhone app (SwiftUI) and CarPlay screen | Swift, Xcode (Mac only) |
 | `app/` | Android app (Jetpack Compose) and Android Auto screen | Kotlin, Android Studio |
 | `.github/workflows/build.yml` | Builds and tests both apps on GitHub on every push | GitHub Actions |
 
 ## What's in it
 
-- **Phone screens:** a map of the convoy, a green or red banner saying whether the convoy
-  is together, buttons for Regroup, Need fuel, Need a stop, **Open in Waze** and
-  **Open in Google Maps**.
+- **Meets:** a list of upcoming meets, and a page for each with the route, who is going, a
+  car cap, RSVP (Going / Maybe / Can't make it), Waze or Google Maps to the meeting point,
+  and an Invite button that shares a `regroup://meet/<id>` link that opens the meet.
+- **Convoy screen:** a map of the convoy (your car in blue, cut-off cars in red, cars that
+  lost signal in grey), a green or red banner saying whether the convoy is together, how far
+  you are from the finish, buttons for Regroup, Need fuel, Need a stop, **Open in Waze** and
+  **Open in Google Maps**. Your own car follows the phone's GPS when you are on the route.
+- **Arrival:** cars that reach the finish are counted as arrived, not cut off.
+- **Live convoy, ready for a backend** (`shared/.../LiveConvoy.kt`): see `docs/BACKEND.md`.
 - **Car screens (CarPlay and Android Auto):** the convoy drawn on the dashboard (leader at
   the top, cut-off cars in red), the regroup status, and Regroup, Fuel and **Maps** buttons.
   Maps hands the drive to Waze or Google Maps. CarPlay also pops up an alert when the
   convoy splits.
 - **Regroup check** (`shared/.../Convoy.kt`): the convoy counts as split when any car is
   more than 600 m behind the car in front. Tests are in `shared/src/commonTest`.
-- **Fake convoy** (`shared/.../ConvoySimulator.kt`): five cars drive a demo route in
+- **Fake convoy** (`shared/.../ConvoySimulator.kt`): the cars of whoever is going drive the meet route in
   Singapore at 4x speed; one gets stuck at lights every two minutes.
 
 ## Run the iPhone and CarPlay app (needs a Mac)
@@ -47,6 +53,8 @@
 
 ## Not in it yet
 
-- Real locations and a backend (one live channel per convoy)
-- Accounts, meet pages, RSVPs, check-in
+- The backend itself: accounts, saved meets, and other people's cars live (`docs/BACKEND.md`)
+- Creating a meet in the app (the sample meets are fixed for now)
+- Location sharing with the screen off
+- Map tiles allowed in a released Android app (see `docs/BACKEND.md`)
 - App icons

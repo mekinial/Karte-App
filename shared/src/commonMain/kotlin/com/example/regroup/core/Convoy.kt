@@ -51,10 +51,14 @@ data class ConvoyState(
     val myCarId: String? = null,
     /** True while your car is placed from the phone's GPS rather than simulated. */
     val myPositionFromGps: Boolean = false,
+    /** Cars whose phones have gone quiet (tunnel, flat battery). Shown greyed, not counted as cut off. */
+    val signalLostIds: Set<String> = emptySet(),
 ) {
-    // Cars that have reached the end are left out of the gap check: they're parked, not cut off.
-    val status: RegroupStatus =
-        RegroupDetector.check(cars.filter { it.metersAlongRoute < route.lengthMeters }, maxGapMeters)
+    // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
+    val status: RegroupStatus = RegroupDetector.check(
+        cars.filter { it.metersAlongRoute < route.lengthMeters && it.id !in signalLostIds },
+        maxGapMeters,
+    )
 
     val arrived: List<Car> get() = cars.filter { it.metersAlongRoute >= route.lengthMeters }
     val allArrived: Boolean get() = cars.isNotEmpty() && arrived.size == cars.size
@@ -81,6 +85,7 @@ data class ConvoyState(
             RegroupStatus.Together -> when {
                 allArrived -> "All ${cars.size} cars at $destinationName"
                 arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
+                signalLostIds.isNotEmpty() -> "${signalLostIds.size} car(s) lost signal"
                 else -> "${cars.size} cars, no big gaps"
             }
             is RegroupStatus.Spread ->

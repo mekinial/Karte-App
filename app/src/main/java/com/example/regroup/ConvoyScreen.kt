@@ -117,6 +117,7 @@ private fun ConvoyMap(state: ConvoyState, modifier: Modifier) {
                 val p = state.route.pointAt(car.metersAlongRoute)
                 val color = when {
                     car.id == state.myCarId -> BLUE
+                    car.id in state.signalLostIds -> GREY
                     car.id in cutOff -> RED
                     else -> GREEN
                 }
@@ -143,6 +144,7 @@ private fun ConvoyMap(state: ConvoyState, modifier: Modifier) {
 private const val GREEN = 0xFF2E7D32.toInt()
 private const val RED = 0xFFC62828.toInt()
 private const val BLUE = 0xFF1565C0.toInt()
+private const val GREY = 0xFF9E9E9E.toInt()
 
 /** A round dot with a white ring, so cars are easy to tell apart from the route line. */
 private fun carDot(color: Int) = GradientDrawable().apply {
