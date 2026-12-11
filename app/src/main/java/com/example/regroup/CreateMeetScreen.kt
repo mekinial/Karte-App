@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,11 +87,14 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             )
             OutlinedTextField(notes, { notes = it }, label = { Text("Notes for drivers") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
 
-            if (tried) problems.forEach { Text(it, color = Color(0xFFC62828)) }
-            Button(onClick = {
-                tried = true
-                MeetStore.create(draft, MeetStore.myName(), MeetStore.myCar(), System.currentTimeMillis())?.let { onCreated(it.id) }
-            }) { Text("Create meet") }
+            if (tried) problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(
+                onClick = {
+                    tried = true
+                    MeetStore.create(draft, MeetStore.myName(), MeetStore.myCar(), System.currentTimeMillis())?.let { onCreated(it.id) }
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 0.dp),
+            ) { Text("Create meet", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }

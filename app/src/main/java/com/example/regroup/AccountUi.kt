@@ -41,7 +41,7 @@ fun AccountBar(account: Account, onEdit: () -> Unit) {
                     account.needsProfile -> "Add your name to see and share meets"
                     else -> "Connecting…"
                 }
-                Text(status, style = MaterialTheme.typography.bodySmall, color = if (account.notice != null) Color(0xFFC62828) else Color.Unspecified)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = if (account.notice != null) MaterialTheme.colorScheme.error else Color.Unspecified)
             }
             TextButton(onClick = onEdit) { Text("Change") }
             if (account.notice != null && !account.online) TextButton(onClick = { MeetStore.connect() }) { Text("Retry") }
@@ -64,7 +64,7 @@ fun ProfileDialog(account: Account, onDone: () -> Unit) {
                 OutlinedTextField(car, { car = it.take(60) }, label = { Text("Car (optional)") }, singleLine = true)
                 if (account.online && !account.needsProfile) {
                     var confirming by remember { mutableStateOf(false) }
-                    TextButton(onClick = { confirming = true }) { Text("Delete my data", color = androidx.compose.ui.graphics.Color(0xFFC62828)) }
+                    TextButton(onClick = { confirming = true }) { Text("Delete my data", color = MaterialTheme.colorScheme.error) }
                     if (confirming) {
                         AlertDialog(
                             onDismissRequest = { confirming = false },

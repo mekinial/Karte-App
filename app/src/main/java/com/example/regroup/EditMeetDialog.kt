@@ -57,7 +57,7 @@ fun EditMeetDialog(meet: Meet, onDone: () -> Unit) {
                     OutlinedButton(onClick = { maxCars++ }) { Text("+") }
                 }
                 OutlinedTextField(notes, { notes = it.take(500) }, label = { Text("Notes for drivers") }, modifier = Modifier.fillMaxWidth())
-                problems.forEach { Text(it, color = Color(0xFFC62828)) }
+                problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
                 Text("Everyone going sees the change straight away.", style = MaterialTheme.typography.bodySmall)
             }
         },
