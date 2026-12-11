@@ -6,29 +6,110 @@ private func whenText(_ meet: Meet) -> String {
     return date.formatted(date: .abbreviated, time: .shortened)
 }
 
-private var me: String { ConvoySimulator.shared.ME }
+private var me: String { MeetStore.shared.myName() }
 
 struct MeetListView: View {
     @ObservedObject private var store = MeetsObserver.shared
+    @State private var editingProfile = false
 
     var body: some View {
-        List(store.meets, id: \.id) { meet in
-            NavigationLink(value: Screen.meet(meet.id)) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(meet.title).font(.headline)
-                    Text(whenText(meet)).font(.subheadline)
-                    Text("From \(meet.meetingPoint.name) to \(meet.destination.name)")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("\(meet.going.count) going · \(meet.isFull ? "Full" : "\(meet.spotsLeft) spots left")")
-                        .font(.caption).bold()
+        List {
+            Section {
+                AccountRow(account: store.account) { editingProfile = true }
+            }
+            ForEach(store.meets, id: \.id) { meet in
+                NavigationLink(value: Screen.meet(meet.id)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(meet.title).font(.headline)
+                        Text(whenText(meet)).font(.subheadline)
+                        Text("From \(meet.meetingPoint.name) to \(meet.destination.name)")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text("\(meet.going.count) going · \(meet.isFull ? "Full" : "\(meet.spotsLeft) spots left")\(meet.demo ? " · practice" : "")")
+                            .font(.caption).bold()
+                    }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
             }
         }
+        .refreshable { MeetStore.shared.refresh() }
         .navigationTitle("Upcoming meets")
         .toolbar {
             NavigationLink(value: Screen.createMeet) {
                 Label("New meet", systemImage: "plus")
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { editingProfile || store.account.needsProfile },
+            set: { if !$0 { editingProfile = false } }
+        )) {
+            ProfileSheet(account: store.account) { editingProfile = false }
+                .interactiveDismissDisabled(store.account.needsProfile)
+        }
+    }
+}
+
+/// Who you are to other drivers, and whether the app is online.
+private struct AccountRow: View {
+    let account: Account
+    let onEdit: () -> Void
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Driving as \(account.me.name) · \(account.me.car.isEmpty ? "no car set" : account.me.car)")
+                    .font(.subheadline)
+                Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Color.red)
+            }
+            Spacer()
+            Button("Change", action: onEdit).buttonStyle(.borderless)
+            if account.notice != nil && !account.online {
+                Button("Retry") { MeetStore.shared.connect() }.buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private var status: String {
+        if let notice = account.notice { return notice }
+        if account.online { return "Online: meets are shared with other drivers" }
+        if account.needsProfile { return "Add your name to see and share meets" }
+        return "Connecting…"
+    }
+}
+
+/// Asks for the name and car other drivers will see.
+private struct ProfileSheet: View {
+    let account: Account
+    let onDone: () -> Void
+    @State private var name = ""
+    @State private var car = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(footer: Text("Other drivers in your meets see these.")) {
+                    TextField("Name", text: $name)
+                    TextField("Car (optional)", text: $car)
+                }
+            }
+            .navigationTitle("Your name and car")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        MeetStore.shared.saveProfile(name: String(name.prefix(40)), car: String(car.prefix(60)))
+                        onDone()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if !account.needsProfile {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone) }
+                }
+            }
+            .onAppear {
+                if !account.needsProfile {
+                    name = account.me.name
+                    car = account.me.car
+                }
             }
         }
     }
@@ -42,11 +123,19 @@ struct MeetDetailView: View {
     @State private var fullAlert = false
 
     var body: some View {
-        if let meet = store.meets.first(where: { $0.id == meetId }) {
-            content(meet)
-        } else {
-            Text("This meet is no longer listed.")
+        Group {
+            if let meet = store.meets.first(where: { $0.id == meetId }) {
+                content(meet)
+            } else {
+                // An invite link opened before the meet loaded, or a meet that was cancelled.
+                VStack(spacing: 12) {
+                    Text(store.account.online ? "This meet isn't listed. It may have been cancelled." : "Loading this meet…")
+                    if store.account.online { Button("Try again") { MeetStore.shared.refresh() } }
+                }
+            }
         }
+        // Fresh answers each time the page opens (others may have replied since).
+        .onAppear { MeetStore.shared.refresh() }
     }
 
     private func content(_ meet: Meet) -> some View {
@@ -55,6 +144,10 @@ struct MeetDetailView: View {
             Section {
                 Text("\(whenText(meet)) · organised by \(meet.organiser)")
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
+                if meet.demo {
+                    Text("Practice meet: only on this phone, and its convoy is simulated.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Route · \(meet.routeSummary)") {
                 Text("Meet at: \(meet.meetingPoint.name)")
@@ -84,10 +177,12 @@ struct MeetDetailView: View {
             }
             Section {
                 Button("Start convoy") {
-                    ConvoySimulator.shared.startConvoy(meet: meet)
+                    ConvoySession.shared.startConvoy(meet: meet)
                     router.path.append(.convoy)
                 }
                 .buttonStyle(.borderedProminent)
+                // A shared meet's convoy is for drivers who are going; practice meets can be watched.
+                .disabled(!meet.demo && mine != .going)
                 ShareLink("Invite drivers", item: "Join \"\(meet.title)\" on Regroup: \(meet.inviteLink)")
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
@@ -103,7 +198,7 @@ struct MeetDetailView: View {
 
     private func answerButton(_ title: String, _ status: RsvpStatus, _ mine: RsvpStatus?, _ meet: Meet) -> some View {
         Button(title) {
-            let ok = MeetStore.shared.rsvp(meetId: meet.id, rsvp: Rsvp(driver: me, car: "My car", status: status))
+            let ok = MeetStore.shared.rsvp(meetId: meet.id, rsvp: Rsvp(driver: me, car: MeetStore.shared.myCar(), status: status, userId: ""))
             if !ok { fullAlert = true }
         }
         .buttonStyle(.bordered)

@@ -7,6 +7,8 @@ struct RegroupApp: App {
 
     init() {
         MeetStore.shared.load(nowEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
+        // Signs in as a guest the first time, then loads shared meets.
+        MeetStore.shared.connect()
     }
 
     var body: some Scene {
@@ -26,9 +28,8 @@ struct RegroupApp: App {
             .onOpenURL { url in
                 guard url.scheme == "regroup", url.host == "meet" else { return }
                 let id = url.lastPathComponent
-                if MeetStore.shared.meet(id: id) != nil {
-                    router.path = [.meet(id)]
-                }
+                // A shared meet may still be loading; its page waits for it.
+                router.path = [.meet(id)]
             }
         }
     }

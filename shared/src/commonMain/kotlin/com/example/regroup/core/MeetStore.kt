@@ -52,6 +52,7 @@ object MeetStore {
     internal var cloud: Cloud? = null
         private set
 
+    fun currentAccount(): Account = _account.value
     fun myName(): String = _account.value.me.name
     fun myCar(): String = _account.value.me.car
 

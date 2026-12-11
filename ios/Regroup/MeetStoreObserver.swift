@@ -1,19 +1,26 @@
 import Foundation
 import Shared
 
-/// Keeps SwiftUI in step with the shared list of meets (MeetStore in /shared).
+/// Keeps SwiftUI in step with the shared list of meets and the connection (MeetStore in /shared).
 final class MeetsObserver: ObservableObject {
     static let shared = MeetsObserver()
 
     @Published private(set) var meets: [Meet] = []
-    private var watcher: Watcher?
+    @Published private(set) var account: Account
+    private var watchers: [Watcher] = []
 
     private init() {
         meets = MeetStore.shared.current()
-        watcher = MeetStore.shared.watch { [weak self] newMeets in
-            DispatchQueue.main.async { self?.meets = newMeets }
-        }
+        account = MeetStore.shared.currentAccount()
+        watchers = [
+            MeetStore.shared.watch { [weak self] newMeets in
+                DispatchQueue.main.async { self?.meets = newMeets }
+            },
+            MeetStore.shared.watchAccount { [weak self] newAccount in
+                DispatchQueue.main.async { self?.account = newAccount }
+            },
+        ]
     }
 
-    deinit { watcher?.cancel() }
+    deinit { watchers.forEach { $0.cancel() } }
 }

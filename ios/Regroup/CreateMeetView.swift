@@ -57,8 +57,8 @@ struct CreateMeetView: View {
                     tried = true
                     if let meet = MeetStore.shared.create(
                         draft: draft,
-                        organiser: ConvoySimulator.shared.ME,
-                        organiserCar: "My car",
+                        organiser: MeetStore.shared.myName(),
+                        organiserCar: MeetStore.shared.myCar(),
                         nowEpochMs: Self.nowMs()
                     ) {
                         router.path = [.meet(meet.id)]

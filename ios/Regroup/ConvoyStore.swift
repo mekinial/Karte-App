@@ -9,7 +9,7 @@ final class ConvoyStore: ObservableObject {
     private var watcher: Watcher?
 
     private init() {
-        let convoy = ConvoySimulator.shared
+        let convoy = ConvoySession.shared
         state = convoy.current()
         convoy.start()
         watcher = convoy.watch { [weak self] newState in

@@ -38,6 +38,6 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let fix = locations.last else { return }
         status = .tracking
-        _ = ConvoySimulator.shared.updateMyPosition(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude))
+        _ = ConvoySession.shared.updateMyPosition(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude))
     }
 }

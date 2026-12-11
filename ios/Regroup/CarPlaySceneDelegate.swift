@@ -25,21 +25,21 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
         let template = CPMapTemplate()
         template.leadingNavigationBarButtons = [
-            CPBarButton(title: "Regroup") { _ in ConvoySimulator.shared.requestRegroup() },
+            CPBarButton(title: "Regroup") { _ in ConvoySession.shared.requestRegroup() },
             CPBarButton(title: "Pulled over") { _ in
-                ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: "Pulled over")
+                ConvoySession.shared.sendQuickCall(text: "Pulled over")
             },
         ]
         template.trailingNavigationBarButtons = [
             CPBarButton(title: "Fuel") { _ in
-                ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: "Need fuel at the next stop")
+                ConvoySession.shared.sendQuickCall(text: "Need fuel at the next stop")
             },
             CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() },
         ]
         mapTemplate = template
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
-        let convoy = ConvoySimulator.shared
+        let convoy = ConvoySession.shared
         convoy.start()
         apply(convoy.current())
         watcher = convoy.watch { [weak self] state in
@@ -72,7 +72,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func presentSplitAlert(_ state: ConvoyState) {
         guard let mapTemplate else { return }
         let regroup = CPAlertAction(title: "Regroup", style: .default) { [weak self] _ in
-            ConvoySimulator.shared.requestRegroup()
+            ConvoySession.shared.requestRegroup()
             self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
         }
         let dismiss = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in
@@ -80,8 +80,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         let alert = CPNavigationAlert(
             titleVariants: [state.statusTitle],
-            // The leader is told what to do; everyone else sees who fell behind.
-            subtitleVariants: [state.amLeader ? (state.leaderPrompt ?? state.statusDetail) : state.statusDetail],
+            // You are told what to do (wait, or catch up); otherwise who fell behind.
+            subtitleVariants: [state.myPrompt ?? state.statusDetail],
             image: nil,
             primaryAction: regroup,
             secondaryAction: dismiss,
@@ -95,11 +95,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func showDirectionsChoice() {
         guard let interfaceController else { return }
         // Waze takes one place, so both apps go to the next stop (or the finish if none are left).
-        let place = ConvoySimulator.shared.current().nextTarget
+        let place = ConvoySession.shared.current().nextTarget
         let close: () -> Void = { interfaceController.dismissTemplate(animated: true, completion: nil) }
 
         let sheet = CPActionSheetTemplate(
-            title: "Directions to \(ConvoySimulator.shared.current().nextTargetName)",
+            title: "Directions to \(ConvoySession.shared.current().nextTargetName)",
             message: nil,
             actions: [
                 CPAlertAction(title: "Waze", style: .default) { [weak self] _ in

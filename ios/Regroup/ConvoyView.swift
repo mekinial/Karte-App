@@ -15,7 +15,7 @@ struct ConvoyView: View {
         let state = store.state
         VStack(spacing: 10) {
             StatusBanner(state: state)
-            if state.amLeader, let prompt = state.leaderPrompt {
+            if let prompt = state.myPrompt {
                 LeaderPrompt(text: prompt)
             }
             Text(myLine(state))
@@ -42,7 +42,7 @@ struct ConvoyView: View {
                     .buttonStyle(.borderedProminent)
             } else if state.isGathering {
                 HStack {
-                    Button("Set off now") { ConvoySimulator.shared.setOff() }
+                    Button("Set off now") { ConvoySession.shared.setOff() }
                         .buttonStyle(.borderedProminent)
                     Button("Directions to the start") {
                         openURL(NavigationHandoff.waze(to: state.route.start))
@@ -58,7 +58,7 @@ struct ConvoyView: View {
                 .buttonStyle(.borderedProminent)
 
                 HStack {
-                    Button("Regroup") { ConvoySimulator.shared.requestRegroup() }
+                    Button("Regroup") { ConvoySession.shared.requestRegroup() }
                     Button("Fuel") { quickCall("Need fuel") }
                     Button("Stop") { quickCall("Need a stop") }
                     Button("Pulled over") { quickCall("Pulled over") }
@@ -78,7 +78,7 @@ struct ConvoyView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !state.isEnded {
-                Button("End convoy", role: .destructive) { ConvoySimulator.shared.endConvoy() }
+                Button("End convoy", role: .destructive) { ConvoySession.shared.endConvoy() }
                     .foregroundStyle(.red)
             }
         }
@@ -94,7 +94,7 @@ struct ConvoyView: View {
     }
 
     private func quickCall(_ text: String) {
-        ConvoySimulator.shared.sendQuickCall(from: ConvoySimulator.shared.ME, text: text)
+        ConvoySession.shared.sendQuickCall(text: text)
     }
 
     private func myLine(_ state: ConvoyState) -> String {
@@ -103,7 +103,7 @@ struct ConvoyView: View {
             return "You're watching this convoy (you haven't said you're going)."
         }
         if state.isGathering {
-            if state.checkedInIds.contains(ConvoySimulator.shared.MY_CAR_ID) {
+            if let mine = state.myCarId, state.checkedInIds.contains(mine) {
                 return "You're checked in at \(state.meetingPointName)."
             }
             return "You'll be checked in when you reach \(state.meetingPointName)."
@@ -179,7 +179,7 @@ private struct StatusBanner: View {
     }
 }
 
-/// Shown only to the leader when the convoy splits.
+/// What you should do when the convoy splits: wait (leader) or catch up (car behind).
 private struct LeaderPrompt: View {
     let text: String
 
@@ -187,7 +187,7 @@ private struct LeaderPrompt: View {
         HStack {
             Text(text).font(.subheadline)
             Spacer()
-            Button("Regroup") { ConvoySimulator.shared.requestRegroup() }
+            Button("Regroup") { ConvoySession.shared.requestRegroup() }
                 .buttonStyle(.borderedProminent)
         }
         .padding(12)
