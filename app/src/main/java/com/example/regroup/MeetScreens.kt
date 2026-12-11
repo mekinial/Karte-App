@@ -74,7 +74,7 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
                         Text(whenText(meet), style = MaterialTheme.typography.bodyMedium)
                         Text("From ${meet.meetingPoint.name} to ${meet.destination.name}", style = MaterialTheme.typography.bodySmall)
                         val spots = if (meet.isFull) "Full" else "${meet.spotsLeft} spots left"
-                        val mine = meet.rsvpOf(account.me.name)?.status?.let { " · You: ${label(it)}" }.orEmpty()
+                        val mine = MeetStore.myRsvp(meet)?.status?.let { " · You: ${label(it)}" }.orEmpty()
                         val practice = if (meet.demo) " · practice" else ""
                         Text("${meet.going.size} going · $spots$mine$practice", style = MaterialTheme.typography.labelMedium)
                     }
@@ -97,7 +97,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
         return
     }
     val context = LocalContext.current
-    val mine = meet.rsvpOf(me)?.status
+    val mine = MeetStore.myRsvp(meet)?.status
     var showQr by remember { mutableStateOf(false) }
 
     fun answer(status: RsvpStatus) {
@@ -131,9 +131,9 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = mine == RsvpStatus.GOING,
-                    enabled = meet.canGo(me),
+                    enabled = MeetStore.canIGo(meet),
                     onClick = { answer(RsvpStatus.GOING) },
-                    label = { Text(if (meet.canGo(me)) "Going" else "Full") },
+                    label = { Text(if (MeetStore.canIGo(meet)) "Going" else "Full") },
                 )
                 FilterChip(selected = mine == RsvpStatus.MAYBE, onClick = { answer(RsvpStatus.MAYBE) }, label = { Text("Maybe") })
                 FilterChip(selected = mine == RsvpStatus.NOT_GOING, onClick = { answer(RsvpStatus.NOT_GOING) }, label = { Text("Can't make it") })

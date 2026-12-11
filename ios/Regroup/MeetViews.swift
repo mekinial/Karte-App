@@ -140,7 +140,7 @@ struct MeetDetailView: View {
     }
 
     private func content(_ meet: Meet) -> some View {
-        let mine = meet.rsvpOf(driver: me)?.status
+        let mine = MeetStore.shared.myRsvp(meet: meet)?.status
         return List {
             Section {
                 Text("\(whenText(meet)) · organised by \(meet.organiser)")
@@ -163,8 +163,8 @@ struct MeetDetailView: View {
             }
             Section("Are you coming?") {
                 HStack {
-                    answerButton(meet.canGo(driver: me) ? "Going" : "Full", .going, mine, meet)
-                        .disabled(!meet.canGo(driver: me))
+                    answerButton(MeetStore.shared.canIGo(meet: meet) ? "Going" : "Full", .going, mine, meet)
+                        .disabled(!MeetStore.shared.canIGo(meet: meet))
                     answerButton("Maybe", .maybe, mine, meet)
                     answerButton("Can't make it", .notGoing, mine, meet)
                 }

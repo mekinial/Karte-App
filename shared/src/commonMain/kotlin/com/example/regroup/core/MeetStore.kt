@@ -156,9 +156,9 @@ object MeetStore {
     /** Records an answer. Returns false if the meet is full and the driver asked for a spot. */
     fun rsvp(meetId: String, rsvp: Rsvp): Boolean {
         val meet = meet(meetId) ?: return false
-        if (rsvp.status == RsvpStatus.GOING && !meet.canGo(rsvp.driver)) return false
         val c = cloud
         val mine = if (!meet.demo && c?.userId != null) rsvp.copy(userId = c.userId!!) else rsvp
+        if (rsvp.status == RsvpStatus.GOING && !meet.canGo(mine.driver, mine.userId)) return false
         _meets.update { list -> list.map { if (it.id == meetId) it.withRsvp(mine) else it } }
         if (!meet.demo && c != null) {
             sharedScope.launch {
@@ -226,6 +226,14 @@ object MeetStore {
         }
         return meet
     }
+
+    /** Your answer to [meet], if any. */
+    fun myRsvp(meet: Meet): Rsvp? = meet.rsvpOf(myName(), myIdFor(meet))
+
+    /** Whether you can say you're going to [meet]. */
+    fun canIGo(meet: Meet): Boolean = meet.canGo(myName(), myIdFor(meet))
+
+    private fun myIdFor(meet: Meet): String = if (meet.demo) "" else cloud?.userId.orEmpty()
 
     /** Whether you organise [meet] (and so may cancel it). */
     fun isMine(meet: Meet): Boolean =

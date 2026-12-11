@@ -124,4 +124,14 @@ class MeetTest {
         MeetStore.cancel(mine.id)
         assertNull(MeetStore.meet(mine.id))
     }
+
+    @Test
+    fun twoDriversWithTheSameNameKeepTheirOwnAnswers() {
+        val meet = MeetStore.create(draft("Same names"), "Org", "Car", nowEpochMs = 0)!!
+            .withRsvp(Rsvp("Alex", "Civic", RsvpStatus.GOING, userId = "u1"))
+            .withRsvp(Rsvp("Alex", "Supra", RsvpStatus.MAYBE, userId = "u2"))
+        assertEquals("Civic", meet.rsvpOf("Alex", "u1")?.car)
+        assertEquals("Supra", meet.rsvpOf("Alex", "u2")?.car)
+        assertEquals(1, meet.maybe.size)
+    }
 }

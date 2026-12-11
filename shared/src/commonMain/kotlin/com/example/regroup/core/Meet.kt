@@ -44,18 +44,22 @@ data class Meet(
     /** Link people tap to open this meet in the app. */
     val inviteLink: String get() = "regroup://meet/$id"
 
-    fun rsvpOf(driver: String): Rsvp? = rsvps.firstOrNull { it.driver.equals(driver, ignoreCase = true) }
+    /**
+     * [driver]'s answer. Shared meets match by account ([userId]), so two drivers with the same
+     * name are kept apart; practice meets, which have no accounts, match by name.
+     */
+    fun rsvpOf(driver: String, userId: String = ""): Rsvp? = rsvps.firstOrNull { it.isDriver(driver, userId) }
 
     /** Whether [driver] can say they're going: there's a spot left, or they already have one. */
-    fun canGo(driver: String): Boolean = !isFull || rsvpOf(driver)?.status == RsvpStatus.GOING
+    fun canGo(driver: String, userId: String = ""): Boolean = !isFull || rsvpOf(driver, userId)?.status == RsvpStatus.GOING
 
     /**
      * Records [rsvp], replacing that driver's earlier answer.
      * Saying "going" to a full meet is refused, so the cap holds.
      */
     fun withRsvp(rsvp: Rsvp): Meet {
-        if (rsvp.status == RsvpStatus.GOING) check(canGo(rsvp.driver)) { "$title is full" }
-        val others = rsvps.filterNot { it.driver.equals(rsvp.driver, ignoreCase = true) }
+        if (rsvp.status == RsvpStatus.GOING) check(canGo(rsvp.driver, rsvp.userId)) { "$title is full" }
+        val others = rsvps.filterNot { it.isDriver(rsvp.driver, rsvp.userId) }
         return copy(rsvps = others + rsvp)
     }
 }
@@ -78,3 +82,7 @@ object CheckIn {
         return HeadCount(here, notHere)
     }
 }
+
+/** The same driver: by account when both sides have one, otherwise by name. */
+internal fun Rsvp.isDriver(name: String, id: String): Boolean =
+    if (id.isNotEmpty() && userId.isNotEmpty()) userId == id else driver.equals(name, ignoreCase = true)
