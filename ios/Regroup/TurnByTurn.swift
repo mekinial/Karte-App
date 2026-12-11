@@ -1,0 +1,209 @@
+import AVFoundation
+import Combine
+import CoreLocation
+import FerrostarCore
+import FerrostarCoreFFI
+import Foundation
+import Shared
+
+/// In-app turn-by-turn directions with spoken instructions, using Ferrostar (open source, BSD).
+/// Routes come from Valhalla. The Waze and Google Maps buttons stay as the other way to navigate.
+///
+/// Only the places to drive to and your own position are sent to the routing server, and only
+/// while you are navigating.
+@MainActor
+final class TurnByTurn: ObservableObject {
+    static let shared = TurnByTurn()
+
+    /// FOSSGIS's public Valhalla server: free and needs no account, but it is a shared community
+    /// service meant for light use. Before release, switch to your own Valhalla or a hosted one.
+    private static let valhallaURL = "https://valhalla1.openstreetmap.de/route"
+
+    /// What the screen shows while navigating.
+    struct Guidance {
+        var active = false
+        var loading = false
+        /// "Turn right onto Raffles Avenue".
+        var instruction = ""
+        /// The road after, when the next turn comes quickly.
+        var then: String?
+        /// SF Symbol for the next turn.
+        var symbol = "arrow.up"
+        /// "350 m" to the next turn.
+        var distanceToTurn = ""
+        /// "12.4 km · 18 min" to go.
+        var remaining = ""
+        /// Where the directions lead, for the map.
+        var line: [CLLocationCoordinate2D] = []
+        /// Your position on the road, and the way you're heading.
+        var me: CLLocationCoordinate2D?
+        var heading: Double?
+        var rerouting = false
+        var arrived = false
+        var problem: String?
+        var muted = false
+    }
+
+    @Published private(set) var guidance = Guidance()
+
+    private let location = CoreLocationProvider(activityType: .automotiveNavigation, allowBackgroundLocationUpdates: false)
+    private let voice = CleanSpeech()
+    private lazy var speech = SpokenInstructionObserver(synthesizer: voice, isMuted: false)
+    private var core: FerrostarCore?
+    private var updates: AnyCancellable?
+    private var task: Task<Void, Never>?
+
+    private init() {}
+
+    private func makeCore() throws -> FerrostarCore {
+        if let core { return core }
+        let config = SwiftNavigationControllerConfig(
+            waypointAdvance: .waypointWithinRange(100.0),
+            stepAdvanceCondition: stepAdvanceDistanceEntryAndExit(
+                distanceToEndOfStep: 30,
+                distanceAfterEndOfStep: 5,
+                minimumHorizontalAccuracy: 32
+            ),
+            arrivalStepAdvanceCondition: stepAdvanceDistanceToEndOfStep(distance: 10, minimumHorizontalAccuracy: 32),
+            routeDeviationTracking: .staticThreshold(minimumHorizontalAccuracy: 15, maxAcceptableDeviation: 50),
+            snappedLocationCourseFiltering: .snapToRoute
+        )
+        let routes = try WellKnownRouteProvider.valhalla(endpointUrl: Self.valhallaURL, profile: "auto")
+            .withJsonOptions(options: ["units": "kilometers", "language": "en-GB"])
+        // The public server asks apps to say who they are.
+        let settings = URLSessionConfiguration.default
+        settings.httpAdditionalHeaders = ["User-Agent": "Regroup/0.1 (convoy app, development)"]
+        settings.timeoutIntervalForRequest = 20
+        let made = try FerrostarCore(
+            wellKnownRouteProvider: routes,
+            locationProvider: location,
+            navigationControllerConfig: config,
+            networkSession: URLSession(configuration: settings),
+            spokenInstructionObserver: speech
+        )
+        updates = made.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
+            self?.show(state)
+        }
+        core = made
+        return made
+    }
+
+    /// Directions through `targets` in order (the next stop, the ones after, then the finish).
+    func start(targets: [LatLng]) {
+        guard !targets.isEmpty else { return }
+        task?.cancel()
+        guidance = Guidance(active: true, loading: true, muted: guidance.muted)
+        task = Task {
+            do {
+                let core = try makeCore()
+                location.startUpdating()
+                guard let here = await firstFix() else {
+                    fail("Waiting for your location. Check Location is on for Regroup, then try again.")
+                    return
+                }
+                let waypoints = targets.map {
+                    Waypoint(coordinate: GeographicCoordinate(lat: $0.lat, lng: $0.lng), kind: .break, properties: nil)
+                }
+                guard let route = try await core.getRoutes(initialLocation: here, waypoints: waypoints).first else {
+                    fail("No road route found. Try Waze or Google Maps.")
+                    return
+                }
+                try core.startNavigation(route: route)
+            } catch {
+                fail("Couldn't get directions (no internet?). Try Waze or Google Maps.")
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        core?.stopNavigation()
+        speech.stopAndClearQueue()
+        guidance = Guidance(muted: guidance.muted)
+    }
+
+    func toggleMute() {
+        speech.toggleMute()
+        guidance.muted.toggle()
+    }
+
+    private func fail(_ problem: String) {
+        guidance.loading = false
+        guidance.problem = problem
+    }
+
+    /// Your current position, waiting up to 20 seconds for the first fix.
+    private func firstFix() async -> UserLocation? {
+        for _ in 0 ..< 40 {
+            if let fix = location.lastLocation { return fix }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return nil }
+        }
+        return nil
+    }
+
+    private func show(_ state: NavigationState?) {
+        guard let state, guidance.active else { return }
+        let line = state.routeGeometry.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }
+        switch state.tripState {
+        case .navigating:
+            let primary = state.currentVisualInstruction?.primaryContent
+            let text = primary?.text ?? state.currentStep?.instruction ?? "Follow the route"
+            let progress = state.currentProgress
+            let me = state.preferredUserLocation
+            var next = Guidance(active: true, muted: guidance.muted)
+            next.instruction = TurnByTurnText.shared.clean(text: text)
+            next.then = state.currentVisualInstruction?.secondaryContent.map { TurnByTurnText.shared.clean(text: $0.text) }
+            next.symbol = symbol(primary?.maneuverType, primary?.maneuverModifier)
+            if let progress {
+                next.distanceToTurn = TurnByTurnText.shared.distance(meters: progress.distanceToNextManeuver)
+                next.remaining = "\(TurnByTurnText.shared.distance(meters: progress.distanceRemaining)) · \(TurnByTurnText.shared.duration(seconds: progress.durationRemaining))"
+            }
+            next.line = line
+            if let me {
+                next.me = CLLocationCoordinate2D(latitude: me.coordinates.lat, longitude: me.coordinates.lng)
+                next.heading = me.courseOverGround.map { Double($0.degrees) }
+            }
+            next.rerouting = state.isCalculatingNewRoute
+            guidance = next
+        case .complete:
+            guidance = Guidance(active: true, instruction: "You've arrived", symbol: "flag.checkered", line: line, arrived: true, muted: guidance.muted)
+        case .idle:
+            break
+        }
+    }
+
+    private func symbol(_ type: ManeuverType?, _ modifier: ManeuverModifier?) -> String {
+        switch type {
+        case .arrive: return "flag.checkered"
+        case .roundabout, .rotary, .roundaboutTurn: return "arrow.triangle.2.circlepath"
+        default: break
+        }
+        switch modifier {
+        case .left, .sharpLeft: return "arrow.turn.up.left"
+        case .right, .sharpRight: return "arrow.turn.up.right"
+        case .slightLeft: return "arrow.up.left"
+        case .slightRight: return "arrow.up.right"
+        case .uTurn: return "arrow.uturn.left"
+        default: return "arrow.up"
+        }
+    }
+}
+
+/// Speaks each instruction with one name per road (see TurnByTurnText.clean in the shared code).
+private final class CleanSpeech: SpeechSynthesizer {
+    private let synth = AVSpeechSynthesizer()
+
+    var isSpeaking: Bool { synth.isSpeaking }
+
+    func speak(_ utterance: AVSpeechUtterance) {
+        let clean = AVSpeechUtterance(string: TurnByTurnText.shared.clean(text: utterance.speechString))
+        clean.voice = AVSpeechSynthesisVoice(language: "en-GB")
+        synth.speak(clean)
+    }
+
+    @discardableResult
+    func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool {
+        synth.stopSpeaking(at: boundary)
+    }
+}

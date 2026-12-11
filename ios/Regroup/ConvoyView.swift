@@ -7,6 +7,7 @@ import SwiftUI
 struct ConvoyView: View {
     @ObservedObject private var store = ConvoyStore.shared
     @ObservedObject private var location = MyLocation.shared
+    @ObservedObject private var nav = TurnByTurn.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var camera: MapCameraPosition = .automatic
@@ -22,6 +23,17 @@ struct ConvoyView: View {
                 .stroke(Color(red: 0.04, green: 0.24, blue: 0.12).opacity(0.6), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
             MapPolyline(coordinates: state.route.points.map(coordinate))
                 .stroke(Color(red: 0.17, green: 0.83, blue: 0.43), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            // Your turn-by-turn directions, in blue (your colour).
+            if nav.guidance.line.count >= 2 {
+                MapPolyline(coordinates: nav.guidance.line)
+                    .stroke(Brand.gathering, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            }
+            // With directions on, show where you are even when you're only watching the convoy.
+            if nav.guidance.active, state.myCarId == nil, let me = nav.guidance.me {
+                Annotation("You", coordinate: me) {
+                    Circle().fill(Brand.gathering).stroke(.white, lineWidth: 2.5).frame(width: 22, height: 22).shadow(radius: 2)
+                }
+            }
             ForEach(state.cars, id: \.id) { car in
                 Annotation(car.id == state.myCarId ? "You" : car.driver, coordinate: position(of: car, in: state)) {
                     Circle()
@@ -37,7 +49,10 @@ struct ConvoyView: View {
         .mapControls { MapPitchToggle() }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
-                StatusBanner(state: state)
+                if nav.guidance.active {
+                    DirectionsCard(guidance: nav.guidance)
+                }
+                StatusBanner(state: state, compact: nav.guidance.active)
                 if let prompt = state.myPrompt {
                     LeaderPrompt(text: prompt)
                 }
@@ -69,7 +84,7 @@ struct ConvoyView: View {
         // Sharing carries on after this screen closes, until the convoy ends (see MyLocation).
         // Ending the convoy switches location off straight away.
         .onChange(of: state.isEnded) { _, ended in
-            if ended { location.stop() } else if state.myCarId != nil { location.start() }
+            if ended { location.stop(); nav.stop() } else if state.myCarId != nil { location.start() }
         }
         // A live convoy knows which car is yours only once it has joined, a moment after this screen opens.
         .onChange(of: state.myCarId) { _, carId in
@@ -77,8 +92,18 @@ struct ConvoyView: View {
         }
         // Follow the convoy as it moves, without fighting the driver's own pinch and pan too often.
         .onChange(of: Int(middleMeters(state) / 150)) {
+            guard !nav.guidance.active else { return }
             withAnimation(.easeInOut(duration: 0.9)) { camera = followCamera(store.state) }
         }
+        // While you have directions, follow your own car, facing the way you drive.
+        .onReceive(nav.$guidance) { guidance in
+            guard guidance.active, let me = guidance.me else { return }
+            withAnimation(.easeInOut(duration: 0.9)) {
+                camera = .camera(MapCamera(centerCoordinate: me, distance: 700, heading: guidance.heading ?? 0, pitch: 60))
+            }
+        }
+        // Directions end when you leave this screen.
+        .onDisappear { nav.stop() }
     }
 
     private func quickCall(_ text: String) {
@@ -100,19 +125,33 @@ struct ConvoyView: View {
                 HStack {
                     Button { ConvoySession.shared.setOff() } label: { Text("Set off now").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
-                    Button("Directions") { openURL(NavigationHandoff.waze(to: state.route.start)) }
-                        .buttonStyle(.bordered)
-                }
-                .controlSize(.large)
-            } else {
-                HStack {
-                    Button { openURL(URL(string: state.wazeUrl)!) } label: {
-                        Text("Waze to \(state.nextTargetName)").lineLimit(1).frame(maxWidth: .infinity)
+                    if nav.guidance.active {
+                        Button("End directions") { nav.stop() }.buttonStyle(.bordered)
+                    } else {
+                        Button("Directions") { nav.start(targets: state.navigationTargets) }.buttonStyle(.bordered)
                     }
-                    Button("Maps") { openGoogleMaps(state.googleMapsUrl) }
                 }
-                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+                otherApps(waze: NavigationHandoff.waze(to: state.route.start)) {
+                    openURL(NavigationHandoff.googleMapsWeb(to: state.route.start))
+                }
+            } else {
+                // In-app turn-by-turn first; Waze and Google Maps stay one tap away.
+                if nav.guidance.active {
+                    HStack {
+                        Button { nav.stop() } label: { Text("End directions").frame(maxWidth: .infinity) }
+                        Button(nav.guidance.muted ? "Sound on" : "Mute") { nav.toggleMute() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                } else {
+                    Button { nav.start(targets: state.navigationTargets) } label: {
+                        Text("Navigate to \(state.nextTargetName)").lineLimit(1).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
+                otherApps(waze: URL(string: state.wazeUrl)!) { openGoogleMaps(state.googleMapsUrl) }
 
                 // Quick calls: one tap, big targets, the same order as on the car screen.
                 HStack(spacing: 6) {
@@ -126,6 +165,16 @@ struct ConvoyView: View {
                 Text(message).font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Waze and Google Maps: the other way to navigate, kept one tap away.
+    private func otherApps(waze: URL, maps: @escaping () -> Void) -> some View {
+        HStack {
+            Button { openURL(waze) } label: { Text("Waze").frame(maxWidth: .infinity) }
+            Button { maps() } label: { Text("Google Maps").frame(maxWidth: .infinity) }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
     }
 
     private func quickButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -224,11 +273,19 @@ struct ConvoyView: View {
 
 private struct StatusBanner: View {
     let state: ConvoyState
+    /// One line, under the directions card, so the map stays visible.
+    var compact = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(state.statusTitle).font(.title3.bold())
-            Text(state.statusDetail).font(.body)
+        Group {
+            if compact {
+                Text("\(state.statusTitle) · \(state.statusDetail)").font(.subheadline.weight(.semibold)).lineLimit(1)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.statusTitle).font(.title3.bold())
+                    Text(state.statusDetail).font(.body)
+                }
+            }
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,5 +316,44 @@ private struct LeaderPrompt: View {
         .padding(12)
         .foregroundStyle(Brand.onWarning)
         .background(Brand.warningSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// The next turn, big enough to read at a glance: arrow, distance, road, then time to go.
+private struct DirectionsCard: View {
+    let guidance: TurnByTurn.Guidance
+
+    var body: some View {
+        Group {
+            if let problem = guidance.problem {
+                Text(problem).font(.body)
+            } else if guidance.loading {
+                Text("Getting directions…").font(.headline)
+            } else {
+                HStack(spacing: 14) {
+                    Image(systemName: guidance.symbol)
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(Color(red: 0.36, green: 0.84, blue: 0.54))
+                        .frame(width: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if !guidance.arrived {
+                            Text(guidance.distanceToTurn).font(.title2.bold())
+                        }
+                        Text(guidance.instruction).font(.headline).lineLimit(2)
+                        let footer = guidance.rerouting ? "Finding a new route…" : guidance.then.map { "Then \($0)" } ?? guidance.remaining
+                        if !footer.isEmpty {
+                            Text(footer).font(.subheadline).foregroundStyle(Color(white: 0.75)).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(red: 0.067, green: 0.078, blue: 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
     }
 }

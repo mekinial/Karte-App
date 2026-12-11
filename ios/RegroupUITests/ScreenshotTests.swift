@@ -41,8 +41,18 @@ final class ScreenshotTests: XCTestCase {
             setOff.tap()
             sleep(8)
             snap("05 Convoy, driving")
+
+            // In-app turn-by-turn (Ferrostar), from the simulator's location at Marina Bay.
+            let navigate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Navigate to'")).firstMatch
+            if navigate.waitForExistence(timeout: 3) {
+                navigate.tap()
+                sleep(2)
+                app.tap() // lets the permission monitor answer a prompt, if one is showing
+                sleep(12)
+                snap("06 Directions")
+            }
             app.swipeUp()
-            snap("06 Convoy, buttons")
+            snap("07 Convoy, buttons")
         }
 
         app.navigationBars.buttons.firstMatch.tap() // back to the meet page
@@ -53,7 +63,7 @@ final class ScreenshotTests: XCTestCase {
         if newMeet.waitForExistence(timeout: 3) {
             newMeet.tap()
             sleep(1)
-            snap("07 New meet")
+            snap("08 New meet")
         }
     }
 
