@@ -12,6 +12,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private let radar = ConvoyRadarViewController()
     private var watcher: Watcher?
     private var wasTogether = true
+    private var shownButtons = ""
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -24,18 +25,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         window.rootViewController = radar
 
         let template = CPMapTemplate()
-        template.leadingNavigationBarButtons = [
-            CPBarButton(title: "Regroup") { _ in ConvoySession.shared.requestRegroup() },
-            CPBarButton(title: "Pulled over") { _ in
-                ConvoySession.shared.sendQuickCall(text: "Pulled over")
-            },
-        ]
-        template.trailingNavigationBarButtons = [
-            CPBarButton(title: "Fuel") { _ in
-                ConvoySession.shared.sendQuickCall(text: "Need fuel at the next stop")
-            },
-            CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() },
-        ]
         mapTemplate = template
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
@@ -58,15 +47,48 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         carWindow = nil
         mapTemplate = nil
         scene = nil
+        shownButtons = ""
     }
 
     private func apply(_ state: ConvoyState) {
         radar.update(state)
+        updateButtons(state)
         // Alert once when the convoy splits, not on every update.
         if wasTogether && !state.isTogether {
             presentSplitAlert(state)
         }
         wasTogether = state.isTogether
+    }
+
+    /// The buttons follow the convoy: waiting at the meeting point, driving, or ended.
+    private func updateButtons(_ state: ConvoyState) {
+        guard let mapTemplate else { return }
+        let key = state.isEnded ? "ended" : state.isGathering ? (state.amLeader ? "gather-lead" : "gather") : "drive"
+        guard key != shownButtons else { return }
+        shownButtons = key
+        let maps = CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() }
+        switch key {
+        case "ended":
+            mapTemplate.leadingNavigationBarButtons = []
+            mapTemplate.trailingNavigationBarButtons = [maps]
+        case "gather-lead":
+            mapTemplate.leadingNavigationBarButtons = [CPBarButton(title: "Set off") { _ in ConvoySession.shared.setOff() }]
+            mapTemplate.trailingNavigationBarButtons = [maps]
+        case "gather":
+            mapTemplate.leadingNavigationBarButtons = [CPBarButton(title: "Running late") { _ in
+                ConvoySession.shared.sendQuickCall(text: "Running late, go without me if you need to")
+            }]
+            mapTemplate.trailingNavigationBarButtons = [maps]
+        default:
+            mapTemplate.leadingNavigationBarButtons = [
+                CPBarButton(title: "Regroup") { _ in ConvoySession.shared.requestRegroup() },
+                CPBarButton(title: "Pulled over") { _ in ConvoySession.shared.sendQuickCall(text: "Pulled over") },
+            ]
+            mapTemplate.trailingNavigationBarButtons = [
+                CPBarButton(title: "Fuel") { _ in ConvoySession.shared.sendQuickCall(text: "Need fuel at the next stop") },
+                maps,
+            ]
+        }
     }
 
     private func presentSplitAlert(_ state: ConvoyState) {

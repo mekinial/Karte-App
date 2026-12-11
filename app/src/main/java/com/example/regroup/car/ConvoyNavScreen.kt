@@ -83,18 +83,35 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
             }
             .build()
 
+        val setOff = Action.Builder()
+            .setTitle("Set off")
+            .setOnClickListener { ConvoySession.setOff() }
+            .build()
+
+        val runningLate = Action.Builder()
+            .setTitle("Running late")
+            .setOnClickListener {
+                ConvoySession.sendQuickCall("Running late, go without me if you need to")
+                CarToast.makeText(carContext, "Told the convoy you're running late", CarToast.LENGTH_SHORT).show()
+            }
+            .build()
+
         val info = MessageInfo.Builder(state.statusTitle).setText(state.statusDetail).build()
+
+        // The buttons follow the convoy: waiting at the meeting point, driving, or ended.
+        val actions = ActionStrip.Builder()
+        when {
+            state.isEnded -> actions.addAction(openMaps)
+            state.isGathering -> {
+                if (state.amLeader) actions.addAction(setOff) else actions.addAction(runningLate)
+                actions.addAction(openMaps)
+            }
+            else -> actions.addAction(regroup).addAction(fuel).addAction(pulledOver).addAction(openMaps)
+        }
 
         return NavigationTemplate.Builder()
             .setNavigationInfo(info)
-            .setActionStrip(
-                ActionStrip.Builder()
-                    .addAction(regroup)
-                    .addAction(fuel)
-                    .addAction(pulledOver)
-                    .addAction(openMaps)
-                    .build(),
-            )
+            .setActionStrip(actions.build())
             .build()
     }
 

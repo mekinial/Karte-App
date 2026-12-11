@@ -188,8 +188,11 @@ data class ConvoyState(
             .map { it.first }
 
     /** The next place to drive to: the next stop, or the finish. Waze takes only one place. */
-    val nextTargetName: String get() = stopsAhead.firstOrNull()?.name ?: destinationName
-    val nextTarget: LatLng get() = stopsAhead.firstOrNull()?.location ?: destination
+    /** Where to drive next: the meeting point while gathering, then each stop, then the finish. */
+    val nextTargetName: String
+        get() = if (isGathering) meetingPointName else stopsAhead.firstOrNull()?.name ?: destinationName
+    val nextTarget: LatLng
+        get() = if (isGathering) route.points.first() else stopsAhead.firstOrNull()?.location ?: destination
 
     /** Google Maps directions through every stop still ahead, then the finish. */
     val googleMapsUrl: String get() = Handoff.googleMapsDirections(destination, stopsAhead.map { it.location })
