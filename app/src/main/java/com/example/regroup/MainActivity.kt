@@ -14,11 +14,12 @@ import com.example.regroup.core.ConvoySimulator
 import com.example.regroup.core.MeetStore
 import org.osmdroid.config.Configuration
 
-/** Which screen the phone shows. Kept as simple state; three screens don't need a navigation library. */
+/** Which screen the phone shows. Kept as simple state; a handful of screens don't need a navigation library. */
 sealed interface PhoneScreen {
     data object Meets : PhoneScreen
     data class MeetDetail(val meetId: String) : PhoneScreen
     data object Convoy : PhoneScreen
+    data object CreateMeet : PhoneScreen
 }
 
 class MainActivity : ComponentActivity() {
@@ -56,7 +57,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RegroupApp(screen: PhoneScreen, go: (PhoneScreen) -> Unit) {
     when (screen) {
-        PhoneScreen.Meets -> MeetListScreen(onOpen = { go(PhoneScreen.MeetDetail(it)) })
+        PhoneScreen.Meets -> MeetListScreen(onOpen = { go(PhoneScreen.MeetDetail(it)) }, onCreate = { go(PhoneScreen.CreateMeet) })
+        PhoneScreen.CreateMeet -> {
+            BackHandler { go(PhoneScreen.Meets) }
+            CreateMeetScreen(onCancel = { go(PhoneScreen.Meets) }, onCreated = { go(PhoneScreen.MeetDetail(it)) })
+        }
         is PhoneScreen.MeetDetail -> {
             BackHandler { go(PhoneScreen.Meets) }
             MeetDetailScreen(

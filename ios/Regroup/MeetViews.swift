@@ -26,6 +26,11 @@ struct MeetListView: View {
             }
         }
         .navigationTitle("Upcoming meets")
+        .toolbar {
+            NavigationLink(value: Screen.createMeet) {
+                Label("New meet", systemImage: "plus")
+            }
+        }
     }
 }
 
@@ -51,7 +56,7 @@ struct MeetDetailView: View {
                 Text("\(whenText(meet)) · organised by \(meet.organiser)")
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
             }
-            Section("Route · \(ConvoyKt.formatDistance(meters: meet.route.lengthMeters))") {
+            Section("Route · \(meet.routeSummary)") {
                 Text("Meet at: \(meet.meetingPoint.name)")
                 ForEach(meet.stops, id: \.name) { Text("Stop: \($0.name)") }
                 Text("Finish: \(meet.destination.name)")

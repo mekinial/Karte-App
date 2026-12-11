@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +37,6 @@ import com.example.regroup.core.Meet
 import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Rsvp
 import com.example.regroup.core.RsvpStatus
-import com.example.regroup.core.formatDistance
 import java.text.DateFormat
 import java.util.Date
 
@@ -44,9 +44,11 @@ private fun whenText(meet: Meet): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(meet.startsAtEpochMs))
 
 @Composable
-fun MeetListScreen(onOpen: (String) -> Unit) {
+fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
-    Scaffold { padding ->
+    Scaffold(
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = onCreate) { Text("New meet") } },
+    ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -93,7 +95,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             if (meet.notes.isNotBlank()) Text(meet.notes, style = MaterialTheme.typography.bodyMedium)
 
             HorizontalDivider()
-            Text("Route · ${formatDistance(meet.route.lengthMeters)}", fontWeight = FontWeight.Bold)
+            Text("Route · ${meet.routeSummary}", fontWeight = FontWeight.Bold)
             Text("Meet at: ${meet.meetingPoint.name}")
             meet.stops.forEach { Text("Stop: ${it.name}") }
             Text("Finish: ${meet.destination.name}")

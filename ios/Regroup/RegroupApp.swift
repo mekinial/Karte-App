@@ -17,6 +17,7 @@ struct RegroupApp: App {
                         switch route {
                         case .meet(let id): MeetDetailView(meetId: id)
                         case .convoy: ConvoyView()
+                        case .createMeet: CreateMeetView()
                         }
                     }
             }
@@ -37,6 +38,7 @@ struct RegroupApp: App {
 enum Screen: Hashable {
     case meet(String)
     case convoy
+    case createMeet
 }
 
 final class Router: ObservableObject {

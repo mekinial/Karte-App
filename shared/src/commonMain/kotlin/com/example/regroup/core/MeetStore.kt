@@ -44,6 +44,31 @@ object MeetStore {
         return true
     }
 
+    /**
+     * Creates a meet from [draft] with [organiser] already going. Returns null, and changes
+     * nothing, if the draft still has [MeetDraft.problems].
+     */
+    fun create(draft: MeetDraft, organiser: String, organiserCar: String, nowEpochMs: Long): Meet? {
+        if (draft.problems(nowEpochMs).isNotEmpty()) return null
+        val base = draft.title.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "meet" }
+        val taken = _meets.value.map { it.id }.toSet()
+        val id = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
+        val meet = Meet(
+            id = id,
+            title = draft.title.trim(),
+            organiser = organiser,
+            startsAtEpochMs = draft.startsAtEpochMs,
+            meetingPoint = draft.meetingPoint!!,
+            stops = draft.stops,
+            destination = draft.destination!!,
+            maxCars = draft.maxCars,
+            notes = draft.notes.trim(),
+            rsvps = listOf(Rsvp(organiser, organiserCar, RsvpStatus.GOING)),
+        )
+        _meets.update { list -> (list + meet).sortedBy { it.startsAtEpochMs } }
+        return meet
+    }
+
     /** Calls [onChange] with every new list, on a background thread. For Swift. */
     fun watch(onChange: (List<Meet>) -> Unit): Watcher =
         Watcher(sharedScope.launch { meets.collect { onChange(it) } })
@@ -129,5 +154,50 @@ object SampleMeets {
             Rsvp("Dev", "VW Golf GTI", RsvpStatus.GOING),
             Rsvp("Jas", "Kia Stinger", RsvpStatus.MAYBE),
         ),
+    )
+}
+
+/** What an organiser fills in to create a meet. */
+data class MeetDraft(
+    val title: String,
+    val startsAtEpochMs: Long,
+    val meetingPoint: Place?,
+    val destination: Place?,
+    val stops: List<Place>,
+    val maxCars: Int,
+    val notes: String,
+) {
+    /** What still needs fixing, in words for the organiser. Empty means it can be created. */
+    fun problems(nowEpochMs: Long): List<String> = buildList {
+        if (title.isBlank()) add("Give the meet a name")
+        if (startsAtEpochMs <= nowEpochMs) add("Pick a time in the future")
+        if (meetingPoint == null) add("Choose where to meet")
+        if (destination == null) add("Choose where it ends")
+        if (meetingPoint != null && meetingPoint == destination && stops.isEmpty()) add("Start and finish are the same place: add a stop")
+        if (maxCars !in MIN_CARS..MAX_CARS) add("Allow between $MIN_CARS and $MAX_CARS cars")
+    }
+
+    companion object {
+        const val MIN_CARS = 2
+        const val MAX_CARS = 50
+    }
+}
+
+/**
+ * Places organisers can pick from until there is place search
+ * (Apple's MKLocalSearch on iPhone; a geocoding service on Android).
+ */
+object KnownPlaces {
+    val all: List<Place> = listOf(
+        Place("Marina Bay car park", LatLng(1.2834, 103.8607)),
+        Place("East Coast Park, carpark C2", LatLng(1.3010, 103.9120)),
+        Place("Changi Village", LatLng(1.3890, 103.9880)),
+        Place("Woodlands waterfront", LatLng(1.4430, 103.7690)),
+        Place("Mandai lookout", LatLng(1.4040, 103.7900)),
+        Place("Punggol Point", LatLng(1.4200, 103.9100)),
+        Place("Jurong Lake Gardens", LatLng(1.3410, 103.7240)),
+        Place("Sentosa Gateway", LatLng(1.2650, 103.8200)),
+        Place("Kranji countryside", LatLng(1.4300, 103.7200)),
+        Place("Desaru Coast", LatLng(1.5530, 104.2600)),
     )
 }

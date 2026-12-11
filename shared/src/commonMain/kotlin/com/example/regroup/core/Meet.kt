@@ -32,6 +32,10 @@ data class Meet(
     val route: Route
         get() = Route(path.ifEmpty { listOf(meetingPoint.location) + stops.map { it.location } + destination.location })
 
+    /** "21.0 km", or "about 21.5 km (straight line)" when there is no road path yet. */
+    val routeSummary: String
+        get() = if (path.isNotEmpty()) formatDistance(route.lengthMeters) else "about ${formatDistance(route.lengthMeters)} (straight line)"
+
     /** Link people tap to open this meet in the app. */
     val inviteLink: String get() = "regroup://meet/$id"
 

@@ -17,6 +17,7 @@
 - **Meets:** a list of upcoming meets, and a page for each with the route, who is going, a
   car cap, RSVP (Going / Maybe / Can't make it), Waze or Google Maps to the meeting point,
   and an Invite button that shares a `regroup://meet/<id>` link that opens the meet.
+  Organisers can create a meet (name, day and time, start, a stop, finish, car limit, notes).
 - **Convoy screen:** a map of the convoy (your car in blue, cut-off cars in red, cars that
   lost signal in grey), a green or red banner saying whether the convoy is together, how far
   you are from the finish, buttons for Regroup, Need fuel, Need a stop, **Open in Waze** and
@@ -54,7 +55,8 @@
 ## Not in it yet
 
 - The backend itself: accounts, saved meets, and other people's cars live (`docs/BACKEND.md`)
-- Creating a meet in the app (the sample meets are fixed for now)
+- Searching for any place when creating a meet (organisers pick from a short list for now)
+- Road routes between places (a new meet runs in a straight line between its places)
 - Location sharing with the screen off
 - Map tiles allowed in a released Android app (see `docs/BACKEND.md`)
 - App icons

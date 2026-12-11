@@ -73,6 +73,37 @@ class MeetTest {
         assertEquals("1 of 3 here", count.summary)
     }
 
+    private val start = KnownPlaces.all[0]
+    private val end = KnownPlaces.all[3]
+    private fun draft(title: String = "Coffee run", startsAt: Long = 10_000) =
+        MeetDraft(title, startsAt, start, end, emptyList(), maxCars = 8, notes = " ")
+
+    @Test
+    fun aDraftListsWhatIsMissing() {
+        val empty = MeetDraft(" ", 0, null, null, emptyList(), 1, "")
+        assertEquals(
+            listOf("Give the meet a name", "Pick a time in the future", "Choose where to meet", "Choose where it ends", "Allow between 2 and 50 cars"),
+            empty.problems(nowEpochMs = 0),
+        )
+        assertEquals(emptyList(), draft().problems(nowEpochMs = 0))
+        val loop = draft().copy(destination = start)
+        assertEquals(listOf("Start and finish are the same place: add a stop"), loop.problems(0))
+    }
+
+    @Test
+    fun creatingAMeetPutsTheOrganiserInAndKeepsIdsUnique() {
+        MeetStore.load(0)
+        val first = MeetStore.create(draft("Coffee Run!"), "You", "My car", nowEpochMs = 0)!!
+        val second = MeetStore.create(draft("coffee run"), "You", "My car", nowEpochMs = 0)!!
+        assertEquals("coffee-run", first.id)
+        assertEquals("coffee-run-2", second.id)
+        assertEquals(listOf("You"), first.going.map { it.driver })
+        assertEquals("", first.notes)
+        assertNull(MeetStore.create(draft(" "), "You", "My car", nowEpochMs = 0))
+        val starts = MeetStore.current().map { it.startsAtEpochMs }
+        assertEquals(starts.sorted(), starts)
+    }
+
     @Test
     fun theStoreRefusesASpotWhenFull() {
         MeetStore.load(0)
