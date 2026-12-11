@@ -157,7 +157,6 @@ struct ConvoyView: View {
         CLLocationCoordinate2D(latitude: point.lat, longitude: point.lng)
     }
 }
-}
 
 private struct StatusBanner: View {
     let state: ConvoyState
