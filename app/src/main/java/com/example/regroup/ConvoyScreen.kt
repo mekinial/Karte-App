@@ -145,8 +145,13 @@ private fun FloatingPill(onClick: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 private fun QuickCall(text: String, modifier: Modifier, onClick: () -> Unit) {
+    // A buzz confirms the tap, so a driver doesn't need to look at the screen.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     OutlinedButton(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            onClick()
+        },
         modifier = modifier.height(48.dp),
         contentPadding = PaddingValues(horizontal = 4.dp),
     ) { Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge) }

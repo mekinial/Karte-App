@@ -129,9 +129,15 @@ struct ConvoyView: View {
     }
 
     private func quickButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+        Button {
+            // A tap you can feel, so a driver doesn't need to look at the screen.
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            action()
+        } label: {
+            Text(title).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
     }
 
     private func myLine(_ state: ConvoyState) -> String {
