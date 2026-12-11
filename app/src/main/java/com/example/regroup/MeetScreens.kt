@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +37,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.regroup.core.ConvoySimulator
 import com.example.regroup.core.Meet
 import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Rsvp
@@ -50,6 +50,9 @@ private fun whenText(meet: Meet): String =
 @Composable
 fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
+    val account by MeetStore.account.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf(false) }
+    if (editing || account.needsProfile) ProfileDialog(account) { editing = false }
     Scaffold(
         floatingActionButton = { ExtendedFloatingActionButton(onClick = onCreate) { Text("New meet") } },
     ) { padding ->
@@ -58,7 +61,11 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Text("Upcoming meets", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Upcoming meets", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 12.dp).weight(1f))
+                    if (account.online) TextButton(onClick = { MeetStore.refresh() }) { Text("Refresh") }
+                }
+                AccountBar(account) { editing = true }
             }
             items(meets, key = { it.id }) { meet ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(meet.id) }) {
@@ -67,8 +74,9 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
                         Text(whenText(meet), style = MaterialTheme.typography.bodyMedium)
                         Text("From ${meet.meetingPoint.name} to ${meet.destination.name}", style = MaterialTheme.typography.bodySmall)
                         val spots = if (meet.isFull) "Full" else "${meet.spotsLeft} spots left"
-                        val mine = meet.rsvpOf(ConvoySimulator.ME)?.status?.let { " · You: ${label(it)}" }.orEmpty()
-                        Text("${meet.going.size} going · $spots$mine", style = MaterialTheme.typography.labelMedium)
+                        val mine = meet.rsvpOf(account.me.name)?.status?.let { " · You: ${label(it)}" }.orEmpty()
+                        val practice = if (meet.demo) " · practice" else ""
+                        Text("${meet.going.size} going · $spots$mine$practice", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -79,13 +87,21 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
 @Composable
 fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -> Unit) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
-    val meet = meets.firstOrNull { it.id == meetId } ?: return
+    val account by MeetStore.account.collectAsStateWithLifecycle()
+    val me = account.me.name
+    // Fresh answers each time the page opens (others may have replied since).
+    LaunchedEffect(meetId) { MeetStore.refresh() }
+    val meet = meets.firstOrNull { it.id == meetId }
+    if (meet == null) {
+        MissingMeet(account.online, onBack)
+        return
+    }
     val context = LocalContext.current
-    val mine = meet.rsvpOf(ConvoySimulator.ME)?.status
+    val mine = meet.rsvpOf(me)?.status
     var showQr by remember { mutableStateOf(false) }
 
     fun answer(status: RsvpStatus) {
-        val ok = MeetStore.rsvp(meet.id, Rsvp(ConvoySimulator.ME, "My car", status))
+        val ok = MeetStore.rsvp(meet.id, Rsvp(me, account.me.car, status))
         if (!ok) Toast.makeText(context, "This meet is full", Toast.LENGTH_SHORT).show()
     }
 
@@ -98,6 +114,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             Text(meet.title, style = MaterialTheme.typography.headlineSmall)
             Text("${whenText(meet)} · organised by ${meet.organiser}")
             if (meet.notes.isNotBlank()) Text(meet.notes, style = MaterialTheme.typography.bodyMedium)
+            if (meet.demo) Text("Practice meet: only on this phone, and its convoy is simulated.", style = MaterialTheme.typography.bodySmall)
 
             HorizontalDivider()
             Text("Route · ${meet.routeSummary}", fontWeight = FontWeight.Bold)
@@ -114,9 +131,9 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = mine == RsvpStatus.GOING,
-                    enabled = meet.canGo(ConvoySimulator.ME),
+                    enabled = meet.canGo(me),
                     onClick = { answer(RsvpStatus.GOING) },
-                    label = { Text(if (meet.canGo(ConvoySimulator.ME)) "Going" else "Full") },
+                    label = { Text(if (meet.canGo(me)) "Going" else "Full") },
                 )
                 FilterChip(selected = mine == RsvpStatus.MAYBE, onClick = { answer(RsvpStatus.MAYBE) }, label = { Text("Maybe") })
                 FilterChip(selected = mine == RsvpStatus.NOT_GOING, onClick = { answer(RsvpStatus.NOT_GOING) }, label = { Text("Can't make it") })
@@ -130,7 +147,8 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
 
             HorizontalDivider()
             Row {
-                Button(onClick = { onStartConvoy(meet) }) { Text("Start convoy") }
+                // A shared meet's convoy is for drivers who are going; practice meets can be watched.
+                Button(enabled = meet.demo || mine == RsvpStatus.GOING, onClick = { onStartConvoy(meet) }) { Text("Start convoy") }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = {
                     val text = "Join \"${meet.title}\" on Regroup: ${meet.inviteLink}"
@@ -157,4 +175,16 @@ private fun label(status: RsvpStatus) = when (status) {
     RsvpStatus.GOING -> "going"
     RsvpStatus.MAYBE -> "maybe"
     RsvpStatus.NOT_GOING -> "not going"
+}
+
+/** An invite link opened before the meet has loaded, or for a meet that no longer exists. */
+@Composable
+private fun MissingMeet(online: Boolean, onBack: () -> Unit) {
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(onClick = onBack) { Text("‹ All meets") }
+            Text(if (online) "This meet isn't listed. It may have been cancelled." else "Loading this meet…")
+            if (online) OutlinedButton(onClick = { MeetStore.refresh() }) { Text("Try again") }
+        }
+    }
 }

@@ -19,7 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import com.example.regroup.core.ConvoySimulator
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.LatLng
 
 enum class MyLocationStatus { WAITING, TRACKING, DENIED }
@@ -54,7 +54,7 @@ fun rememberMyLocation(enabled: Boolean): MyLocationStatus {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val listener = LocationListener { location: Location ->
             gotFix = true
-            ConvoySimulator.updateMyPosition(LatLng(location.latitude, location.longitude))
+            ConvoySession.updateMyPosition(LatLng(location.latitude, location.longitude))
         }
         startUpdates(manager, listener)
         onDispose { manager.removeUpdates(listener) }

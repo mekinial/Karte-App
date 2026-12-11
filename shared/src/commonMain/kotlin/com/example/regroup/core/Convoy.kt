@@ -147,10 +147,25 @@ data class ConvoyState(
             }
         }
 
-    /** What the leader should do right now, or null when nothing is needed. */
+    /** What the leader should do right now, or null when nothing is needed (or the leader is the one behind). */
     val leaderPrompt: String?
-        get() = (status as? RegroupStatus.Spread)?.let { s ->
+        get() = (status as? RegroupStatus.Spread)?.takeIf { s -> s.cutOff.none { it.id == leaderCarId } }?.let { s ->
             "Slow down or pull over: ${s.cutOff.size} car(s) fell behind, ${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back"
+        }
+
+    /**
+     * What *you* should do right now: if your car is behind a split, catch up; if you lead, wait.
+     * Null when nothing is needed. The phone shows this; the car screens show it as an alert.
+     */
+    val myPrompt: String?
+        get() {
+            val s = status as? RegroupStatus.Spread ?: return null
+            val me = myCarId ?: return null
+            if (s.cutOff.any { it.id == me }) {
+                val ahead = s.widest.ahead.driver
+                return "You're ${formatDistance(s.widest.meters)} behind $ahead. Catch up safely, or tap Regroup to ask them to wait"
+            }
+            return if (amLeader) leaderPrompt else null
         }
 
     val destination: LatLng get() = route.points.last()

@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.example.regroup.core.ConvoySimulator
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.MeetStore
 import org.osmdroid.config.Configuration
 
@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         // Change this to the real app name and contact before release.
         Configuration.getInstance().userAgentValue = "RegroupDev/0.1 (osmdroid; development build)"
         MeetStore.load(System.currentTimeMillis())
+        MeetStore.connect() // signs in as a guest the first time, then loads shared meets
         openFromLink(intent)
         setContent {
             MaterialTheme {
@@ -49,7 +50,8 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data ?: return
         if (uri.scheme == "regroup" && uri.host == "meet") {
             val id = uri.lastPathSegment ?: return
-            if (MeetStore.meet(id) != null) screen = PhoneScreen.MeetDetail(id)
+            // A shared meet may still be loading; its page waits for it.
+            screen = PhoneScreen.MeetDetail(id)
         }
     }
 }
@@ -68,7 +70,7 @@ fun RegroupApp(screen: PhoneScreen, go: (PhoneScreen) -> Unit) {
                 meetId = screen.meetId,
                 onBack = { go(PhoneScreen.Meets) },
                 onStartConvoy = { meet ->
-                    ConvoySimulator.startConvoy(meet)
+                    ConvoySession.startConvoy(meet)
                     go(PhoneScreen.Convoy)
                 },
             )

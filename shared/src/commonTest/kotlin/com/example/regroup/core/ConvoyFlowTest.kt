@@ -38,6 +38,16 @@ class ConvoyFlowTest {
     }
 
     @Test
+    fun theCarBehindIsToldToCatchUpEvenWhenItLeads() {
+        // The organiser ("a") fell behind: no "slow down" for them, a "catch up" instead.
+        val state = ConvoyState(route, listOf(car("a", 700.0), car("b", 3000.0)), 600.0, leaderCarId = "a", myCarId = "a")
+        assertNull(state.leaderPrompt)
+        assertEquals("You're 2.3 km behind b. Catch up safely, or tap Regroup to ask them to wait", state.myPrompt)
+        // Someone in the middle of a together convoy is told nothing.
+        assertNull(state.copy(cars = listOf(car("a", 900.0), car("b", 800.0)), myCarId = "b").myPrompt)
+    }
+
+    @Test
     fun gatheringAndEndedNeverRaiseAnAlert() {
         val spreadOut = listOf(car("a", 5000.0), car("b", 0.0))
         val gathering = ConvoyState(route, spreadOut, 600.0, phase = ConvoyPhase.GATHERING, meetingPointName = "Marina Bay", checkedInIds = setOf("a"))

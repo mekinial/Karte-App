@@ -20,8 +20,17 @@ data class PositionUpdate(
     val atEpochMs: Long,
 )
 
-/** A short message to the whole convoy ("Need fuel"). */
-data class ConvoyMessage(val from: String, val text: String, val atEpochMs: Long)
+/**
+ * A short message to the whole convoy ("Need fuel"). [kind] marks the ones that change the
+ * convoy for everyone: setting off from the meeting point, or the organiser ending it.
+ */
+data class ConvoyMessage(val from: String, val text: String, val atEpochMs: Long, val kind: String = CHAT) {
+    companion object {
+        const val CHAT = "chat"
+        const val SET_OFF = "set_off"
+        const val END = "end"
+    }
+}
 
 /**
  * How phones in a convoy reach each other. The plan is one realtime channel per convoy
@@ -54,10 +63,15 @@ class InMemoryConvoyBackend : ConvoyBackend {
 
 /**
  * A real convoy: positions come from every phone through a [ConvoyBackend] and are snapped onto
- * the route. This is what replaces [ConvoySimulator] once there is a backend.
+ * the route. Every phone runs its own copy and works out the same state from the same stream.
  *
- * A car not heard from for [staleAfterMs] is listed in [ConvoyState.signalLostIds] and left out of
- * the gap check, so one phone losing signal in a tunnel doesn't set off a false regroup alert.
+ * When it starts in [ConvoyPhase.GATHERING], everyone going is listed and counted in as their
+ * phone reports a position at the meeting point. It sets off when everyone is there, or when
+ * anyone sends Set off. The organiser's End reaches everyone; anyone else ending only leaves.
+ *
+ * A car not heard from for [staleAfterMs] (or never heard from once driving) is listed in
+ * [ConvoyState.signalLostIds] and left out of the gap check, so one phone losing signal in a
+ * tunnel doesn't set off a false regroup alert.
  */
 class LiveConvoy(
     private val convoyId: String,
@@ -67,16 +81,34 @@ class LiveConvoy(
     private val clock: () -> Long,
     private val maxGapMeters: Double = 600.0,
     private val staleAfterMs: Long = 45_000,
+    /** Your car (your account id), or null when only watching. */
+    private val myCarId: String? = null,
+    private val myName: String = "",
+    private val leaderCarId: String? = null,
+    startPhase: ConvoyPhase = ConvoyPhase.DRIVING,
+    maxGapSeconds: Double? = null,
 ) {
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
     private val _state = MutableStateFlow(
         ConvoyState(
             route = meet.route,
-            cars = emptyList(),
+            // While gathering, everyone going is listed (at the start) so the head count has a total.
+            cars = if (startPhase == ConvoyPhase.GATHERING) {
+                meet.going.map { Car(carIdOf(it), it.driver, 0.0, 0.0) }
+            } else {
+                emptyList()
+            },
             maxGapMeters = maxGapMeters,
+            maxGapSeconds = maxGapSeconds,
             title = meet.title,
             destinationName = meet.destination.name,
+            myCarId = myCarId,
+            phase = startPhase,
+            meetingPointName = meet.meetingPoint.name,
+            leaderCarId = leaderCarId,
+            stops = meet.stops,
         ),
     )
     val state: StateFlow<ConvoyState> = _state
@@ -86,11 +118,7 @@ class LiveConvoy(
         if (jobs.isNotEmpty()) return
         jobs = listOf(
             scope.launch { backend.positions(convoyId).collect { onPosition(it) } },
-            scope.launch {
-                backend.messages(convoyId).collect { m ->
-                    _state.update { it.copy(messages = (listOf("${m.from}: ${m.text}") + it.messages).take(5)) }
-                }
-            },
+            scope.launch { backend.messages(convoyId).collect { onMessage(it) } },
         )
     }
 
@@ -102,18 +130,92 @@ class LiveConvoy(
     /** Re-checks who has gone quiet. Call every few seconds; positions arriving also refresh it. */
     fun refresh() = _state.update { withStaleness(it) }
 
+    /**
+     * Sends your GPS fix to the convoy. Returns false (and sends nothing) once the convoy has ended,
+     * or when you're far from the route while driving.
+     */
+    fun updateMyPosition(position: LatLng): Boolean {
+        val s = _state.value
+        val me = myCarId ?: return false
+        if (s.isEnded) return false
+        if (!s.isGathering && s.route.project(position).metersOffRoute > ConvoySimulator.MAX_METERS_OFF_ROUTE) return false
+        val now = clock()
+        val previous = lastFix.value
+        lastFix.value = position to now
+        val speedKmh = previous
+            ?.takeIf { now > it.second }
+            ?.let { (p, t) -> distanceMeters(p, position) / ((now - t) / 1000.0) * 3.6 }
+            ?: 0.0
+        scope.launch { backend.publish(convoyId, PositionUpdate(me, myName, position, speedKmh, now)) }
+        return true
+    }
+
+    fun sendQuickCall(text: String) = send(text, ConvoyMessage.CHAT)
+
+    fun requestRegroup() = send("Regroup: slowing down so everyone can catch up", ConvoyMessage.CHAT)
+
+    /** Leaves the meeting point now, for everyone. */
+    fun setOff() {
+        if (_state.value.isGathering) send("Set off", ConvoyMessage.SET_OFF)
+    }
+
+    /**
+     * Stops sharing your location with this convoy. When you lead it, it ends for everyone.
+     * Returns true when it ended for everyone.
+     */
+    fun end(): Boolean {
+        val forEveryone = myCarId != null && myCarId == leaderCarId
+        if (forEveryone) send("Ended the convoy", ConvoyMessage.END)
+        _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false) }
+        return forEveryone
+    }
+
+    private fun send(text: String, kind: String) {
+        scope.launch { backend.send(convoyId, ConvoyMessage(myName, text, clock(), kind)) }
+    }
+
+    private fun onMessage(m: ConvoyMessage) {
+        _state.update { s ->
+            val withNote = s.copy(messages = (listOf("${m.from}: ${m.text}") + s.messages).take(5))
+            when (m.kind) {
+                ConvoyMessage.SET_OFF -> if (s.isGathering) withNote.copy(phase = ConvoyPhase.DRIVING) else withNote
+                ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false)
+                else -> withNote
+            }
+        }
+    }
+
     private fun onPosition(update: PositionUpdate) {
         val onRoute = meet.route.project(update.position)
         lastHeard.update { it + (update.carId to update.atEpochMs) }
         _state.update { s ->
+            if (s.isEnded) return@update s
             val car = Car(update.carId, update.driver, onRoute.metersAlong, update.speedKmh)
-            withStaleness(s.copy(cars = s.cars.filterNot { it.id == update.carId } + car))
+            var next = s.copy(
+                cars = s.cars.filterNot { it.id == update.carId } + car,
+                myPositionFromGps = s.myPositionFromGps || update.carId == myCarId,
+            )
+            if (s.isGathering && CheckIn.isAt(meet.meetingPoint.location, update.position)) {
+                next = next.copy(checkedInIds = next.checkedInIds + update.carId)
+                if (next.checkedInIds.containsAll(next.cars.map { it.id })) {
+                    next = next.copy(
+                        phase = ConvoyPhase.DRIVING,
+                        messages = (listOf("Everyone's here, setting off") + next.messages).take(5),
+                    )
+                }
+            }
+            withStaleness(next)
         }
     }
 
     private fun withStaleness(s: ConvoyState): ConvoyState {
         val now = clock()
-        val stale = lastHeard.value.filterValues { now - it > staleAfterMs }.keys
-        return s.copy(signalLostIds = stale)
+        val heard = lastHeard.value
+        val stale = heard.filterValues { now - it > staleAfterMs }.keys
+        // Once on the road, a car whose phone has never reported can't be placed, so it isn't judged.
+        val neverHeard = if (s.isGathering) emptySet() else s.cars.map { it.id }.filterNot { it in heard }.toSet()
+        return s.copy(signalLostIds = stale + neverHeard)
     }
+
+    private fun carIdOf(rsvp: Rsvp) = rsvp.userId.ifEmpty { rsvp.driver }
 }

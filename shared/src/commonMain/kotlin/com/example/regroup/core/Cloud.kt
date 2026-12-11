@@ -1,0 +1,306 @@
+package com.example.regroup.core
+
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.MemoryCodeVerifierCache
+import io.github.jan.supabase.auth.MemorySessionManager
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.broadcast
+import io.github.jan.supabase.realtime.broadcastFlow
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.datetime.Instant
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * The project the apps talk to. The publishable key is meant to ship inside apps: what each
+ * person can read or change is decided by the database's row-level security, not by the key.
+ */
+object BackendConfig {
+    const val URL = "https://xwlijvsbjfjbcaphwgtd.supabase.co"
+    const val PUBLISHABLE_KEY = "sb_publishable_gVTQLN2y5FpLGg62WvPmcg_BXo-PEM3"
+}
+
+/** Your name and car as other drivers see them. */
+data class Profile(val name: String, val car: String)
+
+/**
+ * The backend (Supabase): accounts, meets and RSVPs in Postgres, and one private realtime
+ * channel per live convoy. Positions only ever travel over the channel; they are never stored.
+ *
+ * Accounts are guest (anonymous) sign-ins for now, kept on the phone between launches.
+ * Apple and Google sign-in can be linked to the same account later.
+ */
+class Cloud(private val client: SupabaseClient) {
+
+    val userId: String? get() = client.auth.currentUserOrNull()?.id
+
+    /** Signs in as a guest if this phone isn't signed in yet. Returns the account id. */
+    suspend fun signIn(): String {
+        client.auth.awaitInitialization()
+        client.auth.currentUserOrNull()?.let { return it.id }
+        client.auth.signInAnonymously()
+        return client.auth.currentUserOrNull()?.id ?: error("Sign-in didn't return an account")
+    }
+
+    suspend fun myProfile(): Profile? {
+        val id = userId ?: return null
+        return client.from("profiles").select { filter { eq("id", id) } }
+            .decodeSingleOrNull<ProfileRow>()?.let { Profile(it.displayName, it.car) }
+    }
+
+    suspend fun saveProfile(profile: Profile) {
+        val id = userId ?: error("Not signed in")
+        client.from("profiles").upsert(ProfileRow(id, profile.name.trim().take(40), profile.car.trim().take(60)))
+    }
+
+    /** Meets from a day ago onwards, soonest first. */
+    suspend fun meets(nowEpochMs: Long): List<Meet> {
+        val since = Instant.fromEpochMilliseconds(nowEpochMs - DAY_MS).toString()
+        return client.from("meets")
+            .select(Columns.raw(MEET_COLUMNS)) {
+                filter { gte("starts_at", since) }
+                order("starts_at", Order.ASCENDING)
+            }
+            .decodeList<MeetRow>()
+            .map { it.toMeet() }
+    }
+
+    /** One meet with its latest answers, or null if it no longer exists. */
+    suspend fun meet(meetId: String): Meet? =
+        client.from("meets").select(Columns.raw(MEET_COLUMNS)) { filter { eq("id", meetId) } }
+            .decodeSingleOrNull<MeetRow>()?.toMeet()
+
+    suspend fun createMeet(meet: Meet) {
+        client.from("meets").insert(
+            NewMeetRow(
+                id = meet.id,
+                title = meet.title,
+                startsAt = Instant.fromEpochMilliseconds(meet.startsAtEpochMs).toString(),
+                meetingPoint = PlaceJson.of(meet.meetingPoint),
+                stops = meet.stops.map(PlaceJson::of),
+                destination = PlaceJson.of(meet.destination),
+                path = meet.path.map { LatLngJson(it.lat, it.lng) },
+                maxCars = meet.maxCars,
+                notes = meet.notes,
+            ),
+        )
+    }
+
+    /** Deletes a meet you organise (its RSVPs and convoys go with it). */
+    suspend fun deleteMeet(meetId: String) {
+        client.from("meets").delete { filter { eq("id", meetId) } }
+    }
+
+    /** Returns false when asking for a spot in a meet that is already full. */
+    suspend fun rsvp(meetId: String, status: RsvpStatus, car: String): Boolean =
+        client.postgrest.rpc(
+            "rsvp",
+            buildJsonObject {
+                put("p_meet_id", meetId)
+                put("p_status", status.wire)
+                put("p_car", car)
+            },
+        ).decodeAs<Boolean>()
+
+    /** Starts the meet's live convoy, or joins the one already running. Returns its id. */
+    suspend fun startConvoy(meetId: String): String =
+        client.postgrest.rpc("start_convoy", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<String>()
+
+    /** Ends the convoy for everyone (organiser, or whoever started it). */
+    suspend fun endConvoy(convoyId: String) {
+        client.postgrest.rpc("end_convoy", buildJsonObject { put("p_convoy_id", convoyId) })
+    }
+
+    /** Joins a convoy's private channel. Only drivers going to the meet are let in. */
+    suspend fun joinConvoy(convoyId: String): SupabaseConvoyBackend {
+        val channel = client.channel("convoy:$convoyId") {
+            isPrivate = true
+            broadcast { receiveOwnBroadcasts = true }
+        }
+        val backend = SupabaseConvoyBackend(convoyId, channel, client)
+        channel.subscribe(blockUntilSubscribed = true)
+        return backend
+    }
+
+    companion object {
+        private const val DAY_MS = 24L * 60 * 60 * 1000
+
+        // The organiser is picked by the foreign key's name: meets also reach profiles through rsvps.
+        private const val MEET_COLUMNS =
+            "*, organiser:profiles!meets_organiser_id_fkey(display_name), rsvps(status, car, user_id, profiles(display_name))"
+
+        /** [rememberSignIn] false keeps the session in memory only (tests run several accounts at once). */
+        fun create(
+            url: String = BackendConfig.URL,
+            key: String = BackendConfig.PUBLISHABLE_KEY,
+            rememberSignIn: Boolean = true,
+        ): Cloud = Cloud(
+            createSupabaseClient(url, key) {
+                install(Auth) {
+                    if (!rememberSignIn) {
+                        sessionManager = MemorySessionManager()
+                        codeVerifierCache = MemoryCodeVerifierCache()
+                    }
+                }
+                install(Postgrest)
+                install(Realtime)
+            },
+        )
+    }
+}
+
+/**
+ * A convoy's realtime channel. Positions and quick calls are broadcast to everyone on it,
+ * including the sender, so every phone builds the convoy from the same stream.
+ */
+class SupabaseConvoyBackend internal constructor(
+    private val convoyId: String,
+    private val channel: RealtimeChannel,
+    private val client: SupabaseClient,
+) : ConvoyBackend {
+    // Registered before the channel subscribes, as the client library requires.
+    private val positionFlow: Flow<PositionWire> = channel.broadcastFlow(POSITION)
+    private val messageFlow: Flow<MessageWire> = channel.broadcastFlow(MESSAGE)
+
+    override suspend fun publish(convoyId: String, update: PositionUpdate) {
+        channel.broadcast(POSITION, PositionWire.of(update))
+    }
+
+    override fun positions(convoyId: String): Flow<PositionUpdate> = positionFlow.map { it.toUpdate() }
+
+    override suspend fun send(convoyId: String, message: ConvoyMessage) {
+        channel.broadcast(MESSAGE, MessageWire(message.from, message.text, message.atEpochMs, message.kind))
+    }
+
+    override fun messages(convoyId: String): Flow<ConvoyMessage> =
+        messageFlow.map { ConvoyMessage(it.from, it.text, it.at, it.kind) }
+
+    suspend fun leave() {
+        client.realtime.removeChannel(channel)
+    }
+
+    private companion object {
+        const val POSITION = "position"
+        const val MESSAGE = "message"
+    }
+}
+
+private val RsvpStatus.wire: String
+    get() = when (this) {
+        RsvpStatus.GOING -> "going"
+        RsvpStatus.MAYBE -> "maybe"
+        RsvpStatus.NOT_GOING -> "not_going"
+    }
+
+private fun rsvpStatus(wire: String) = when (wire) {
+    "going" -> RsvpStatus.GOING
+    "maybe" -> RsvpStatus.MAYBE
+    else -> RsvpStatus.NOT_GOING
+}
+
+@Serializable
+internal data class PositionWire(
+    val carId: String,
+    val driver: String,
+    val lat: Double,
+    val lng: Double,
+    val speedKmh: Double,
+    val at: Long,
+) {
+    fun toUpdate() = PositionUpdate(carId, driver, LatLng(lat, lng), speedKmh, at)
+
+    companion object {
+        fun of(u: PositionUpdate) = PositionWire(u.carId, u.driver, u.position.lat, u.position.lng, u.speedKmh, u.atEpochMs)
+    }
+}
+
+@Serializable
+internal data class MessageWire(val from: String, val text: String, val at: Long, val kind: String = ConvoyMessage.CHAT)
+
+@Serializable
+internal data class ProfileRow(
+    val id: String,
+    @SerialName("display_name") val displayName: String,
+    val car: String = "",
+)
+
+@Serializable
+internal data class NameRow(@SerialName("display_name") val displayName: String)
+
+@Serializable
+internal data class LatLngJson(val lat: Double, val lng: Double)
+
+@Serializable
+internal data class PlaceJson(val name: String, val lat: Double, val lng: Double) {
+    fun toPlace() = Place(name, LatLng(lat, lng))
+
+    companion object {
+        fun of(p: Place) = PlaceJson(p.name, p.location.lat, p.location.lng)
+    }
+}
+
+@Serializable
+internal data class RsvpRow(
+    val status: String,
+    val car: String = "",
+    @SerialName("user_id") val userId: String,
+    val profiles: NameRow? = null,
+)
+
+@Serializable
+internal data class MeetRow(
+    val id: String,
+    val title: String,
+    @SerialName("organiser_id") val organiserId: String,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("meeting_point") val meetingPoint: PlaceJson,
+    val stops: List<PlaceJson> = emptyList(),
+    val destination: PlaceJson,
+    val path: List<LatLngJson> = emptyList(),
+    @SerialName("max_cars") val maxCars: Int,
+    val notes: String = "",
+    val organiser: NameRow? = null,
+    val rsvps: List<RsvpRow> = emptyList(),
+) {
+    fun toMeet() = Meet(
+        id = id,
+        title = title,
+        organiser = organiser?.displayName ?: "Organiser",
+        organiserId = organiserId,
+        startsAtEpochMs = Instant.parse(startsAt).toEpochMilliseconds(),
+        meetingPoint = meetingPoint.toPlace(),
+        stops = stops.map { it.toPlace() },
+        destination = destination.toPlace(),
+        maxCars = maxCars,
+        notes = notes,
+        path = path.map { LatLng(it.lat, it.lng) },
+        rsvps = rsvps.map { Rsvp(it.profiles?.displayName ?: "Driver", it.car, rsvpStatus(it.status), it.userId) },
+    )
+}
+
+@Serializable
+internal data class NewMeetRow(
+    val id: String,
+    val title: String,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("meeting_point") val meetingPoint: PlaceJson,
+    val stops: List<PlaceJson>,
+    val destination: PlaceJson,
+    val path: List<LatLngJson>,
+    @SerialName("max_cars") val maxCars: Int,
+    val notes: String,
+)

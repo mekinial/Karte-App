@@ -1,0 +1,92 @@
+package com.example.regroup.core
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.test.setMain
+import java.util.concurrent.Executors
+import kotlinx.datetime.Clock
+import org.junit.Assume.assumeTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Two "phones" (two guest accounts) drive one convoy through the real backend.
+ * Talks to the internet, so it runs only when asked: set REGROUP_LIVE_TEST=1.
+ */
+class LiveBackendTest {
+    private val path = SampleMeets.sundayRunPath
+
+    @Test
+    fun twoPhonesShareOneConvoy() = runBlocking {
+        assumeTrue("Set REGROUP_LIVE_TEST=1 to run against the backend", System.getenv("REGROUP_LIVE_TEST") == "1")
+        // The sign-in library watches the app's lifecycle on the main thread, which a plain JVM test lacks.
+        Dispatchers.setMain(Executors.newSingleThreadExecutor().asCoroutineDispatcher())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val clock = { Clock.System.now().toEpochMilliseconds() }
+        val stamp = clock()
+
+        val leader = Cloud.create(rememberSignIn = false)
+        val follower = Cloud.create(rememberSignIn = false)
+        val outsider = Cloud.create(rememberSignIn = false)
+        leader.signIn(); follower.signIn(); outsider.signIn()
+        leader.saveProfile(Profile("Test leader $stamp", "Civic"))
+        follower.saveProfile(Profile("Test follower", "GR86"))
+        outsider.saveProfile(Profile("Test outsider", "Golf"))
+
+        val id = "zz-live-test-$stamp"
+        val draft = SampleMeets.sundayRun(stamp + 86_400_000).copy(id = id, title = "Live test", maxCars = 2)
+        leader.createMeet(draft)
+        assertTrue(follower.rsvp(id, RsvpStatus.GOING, "GR86"))
+        assertFalse(outsider.rsvp(id, RsvpStatus.GOING, "Golf"), "a full meet refuses a third car")
+
+        val meet = leader.meets(stamp).first { it.id == id }
+        assertEquals(2, meet.going.size)
+        assertEquals(leader.userId, meet.organiserId)
+
+        val convoyId = leader.startConvoy(id)
+        assertEquals(convoyId, follower.startConvoy(id), "the second driver joins the same convoy")
+
+        val a = LiveConvoy(convoyId, meet, leader.joinConvoy(convoyId), scope, clock, myCarId = leader.userId,
+            myName = "Leader", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING)
+        val b = LiveConvoy(convoyId, meet, follower.joinConvoy(convoyId), scope, clock, myCarId = follower.userId,
+            myName = "Follower", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING)
+        a.start(); b.start()
+        delay(500)
+
+        // Both arrive at the meeting point: each phone counts both and sets off by itself.
+        a.updateMyPosition(path[0]); b.updateMyPosition(path[0])
+        waitFor { a.state.value.phase == ConvoyPhase.DRIVING && b.state.value.phase == ConvoyPhase.DRIVING }
+        assertEquals(2, b.state.value.checkedInIds.size)
+
+        // The leader drives far ahead: the follower's phone sees the split.
+        a.updateMyPosition(path[3]); b.updateMyPosition(path[1])
+        waitFor { !b.state.value.isTogether }
+        assertTrue(follower.userId in b.state.value.cutOffIds)
+        assertTrue(a.state.value.leaderPrompt != null)
+
+        b.sendQuickCall("Pulled over")
+        waitFor { a.state.value.messages.any { it.endsWith("Pulled over") } }
+
+        // The leader ends it for everyone.
+        a.end()
+        leader.endConvoy(convoyId)
+        waitFor { b.state.value.isEnded }
+
+        a.stop(); b.stop()
+        leader.deleteMeet(id)
+        assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")
+        scope.cancel()
+    }
+
+    private suspend fun waitFor(check: () -> Boolean) = withTimeout(15_000) {
+        while (!check()) delay(200)
+    }
+}

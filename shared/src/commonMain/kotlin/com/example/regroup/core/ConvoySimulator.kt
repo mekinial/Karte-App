@@ -130,7 +130,7 @@ object ConvoySimulator {
         val going = meet.going.sortedBy { if (it.driver == meet.organiser) 0 else 1 }
         val cars = going.map { rsvp ->
             Car(
-                id = if (rsvp.driver == ME) MY_CAR_ID else "car-${rsvp.driver.lowercase()}",
+                id = if (rsvp.driver == MeetStore.myName()) MY_CAR_ID else "car-${rsvp.driver.lowercase()}",
                 driver = if (rsvp.driver == meet.organiser) "${rsvp.driver} (leader)" else rsvp.driver,
                 metersAlongRoute = 0.0,
                 speedKmh = 0.0,

@@ -6,7 +6,7 @@ import androidx.car.app.CarAppService
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
-import com.example.regroup.core.ConvoySimulator
+import com.example.regroup.core.ConvoySession
 
 /** Entry point Android Auto binds to. Declared in the manifest as a NAVIGATION app. */
 class RegroupCarAppService : CarAppService() {
@@ -25,7 +25,7 @@ class RegroupCarAppService : CarAppService() {
 
 class ConvoySession : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
-        ConvoySimulator.start()
+        ConvoySession.start()
         return ConvoyNavScreen(carContext)
     }
 }

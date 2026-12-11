@@ -14,7 +14,7 @@ import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.example.regroup.core.ConvoySimulator
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.RegroupStatus
 import kotlinx.coroutines.launch
@@ -25,19 +25,19 @@ import kotlinx.coroutines.launch
  */
 class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
     private val renderer = ConvoyRadarRenderer()
-    private var state: ConvoyState = ConvoySimulator.state.value
+    private var state: ConvoyState = ConvoySession.state.value
     private var shownStatus: String = statusText(state)
 
     init {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ConvoySimulator.state.collect { newState ->
+                ConvoySession.state.collect { newState ->
                     val justSplit = state.isTogether && !newState.isTogether
                     state = newState
                     if (justSplit) {
                         // Glanceable heads-up; the leader gets told what to do.
-                        val text = if (newState.amLeader) newState.leaderPrompt else "Convoy split: ${newState.statusDetail}"
+                        val text = newState.myPrompt ?: "Convoy split: ${newState.statusDetail}"
                         CarToast.makeText(carContext, text ?: newState.statusTitle, CarToast.LENGTH_LONG).show()
                     }
                     renderer.render(newState) // the drawing updates every tick
@@ -55,19 +55,19 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
         val regroup = Action.Builder()
             .setTitle("Regroup")
             .setOnClickListener {
-                ConvoySimulator.requestRegroup()
+                ConvoySession.requestRegroup()
                 CarToast.makeText(carContext, "Asked the convoy to regroup", CarToast.LENGTH_SHORT).show()
             }
             .build()
 
         val fuel = Action.Builder()
             .setTitle("Need fuel")
-            .setOnClickListener { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Need fuel at the next stop") }
+            .setOnClickListener { ConvoySession.sendQuickCall("Need fuel at the next stop") }
             .build()
 
         val pulledOver = Action.Builder()
             .setTitle("Pulled over")
-            .setOnClickListener { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Pulled over") }
+            .setOnClickListener { ConvoySession.sendQuickCall("Pulled over") }
             .build()
 
         // Hands turn-by-turn to the driver's default navigation app (Waze or Google Maps)

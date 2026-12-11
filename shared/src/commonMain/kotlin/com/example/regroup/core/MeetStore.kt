@@ -3,11 +3,14 @@ package com.example.regroup.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
+import kotlin.random.Random
 
 internal val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -17,18 +20,104 @@ class Watcher internal constructor(private val job: Job) {
 }
 
 /**
- * The meets this phone knows about. Today it holds sample meets in memory;
- * later it reads and writes them through the backend.
+ * This phone's connection to the backend, as the screens show it.
+ * [needsProfile]: signed in, but other drivers can't see you until you give a name.
+ * [notice]: something to tell the driver, such as being offline.
+ */
+data class Account(
+    val me: Profile,
+    val online: Boolean = false,
+    val needsProfile: Boolean = false,
+    val notice: String? = null,
+)
+
+/**
+ * The meets this phone knows about: meets from the backend once signed in, plus practice meets
+ * that live only on this phone (their convoys are simulated). Changes are shown straight away and
+ * sent to the backend behind the scenes; the backend's answer wins if the two disagree.
  */
 object MeetStore {
     private val _meets = MutableStateFlow<List<Meet>>(emptyList())
     val meets: StateFlow<List<Meet>> = _meets
     private val loaded = MutableStateFlow(false)
+    private val connecting = MutableStateFlow(false)
+    private const val FIRST_RETRY_MS = 5_000L
+    private const val MAX_RETRY_MS = 60_000L
+    private var retryDelayMs = FIRST_RETRY_MS / 2
 
-    /** Loads the sample meets once, dated relative to [nowEpochMs]. */
+    private val _account = MutableStateFlow(Account(Profile(ConvoySimulator.ME, "My car")))
+    val account: StateFlow<Account> = _account
+
+    /** Set once [connect] has run; null in tests and while offline. */
+    internal var cloud: Cloud? = null
+        private set
+
+    fun myName(): String = _account.value.me.name
+    fun myCar(): String = _account.value.me.car
+
+    /** Loads the practice meets once, dated relative to [nowEpochMs]. */
     fun load(nowEpochMs: Long) {
         if (loaded.compareAndSet(expect = false, update = true)) {
             _meets.value = SampleMeets.create(nowEpochMs)
+        }
+    }
+
+    /** Signs in (as a guest the first time) and loads meets from the backend. Safe to call again to retry. */
+    fun connect() {
+        if (!connecting.compareAndSet(expect = false, update = true)) return
+        sharedScope.launch {
+            try {
+                val c = cloud ?: Cloud.create().also { cloud = it }
+                c.signIn()
+                val profile = c.myProfile()
+                if (profile == null) {
+                    _account.update { it.copy(needsProfile = true, notice = null) }
+                } else {
+                    _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
+                    refreshNow()
+                }
+            } catch (e: Throwable) {
+                _account.update { it.copy(online = false, notice = "Offline: showing practice meets only") }
+                connecting.value = false
+                // Try again by itself: the phone may just be between networks.
+                retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_MS)
+                delay(retryDelayMs)
+                if (!_account.value.online) connect()
+                return@launch
+            }
+            retryDelayMs = FIRST_RETRY_MS / 2
+        }
+    }
+
+    /** Saves the name and car other drivers see, and goes online. */
+    fun saveProfile(name: String, car: String) {
+        val profile = Profile(name.trim().ifEmpty { ConvoySimulator.ME }, car.trim())
+        _account.update { it.copy(me = profile) }
+        val c = cloud ?: return
+        sharedScope.launch {
+            try {
+                c.saveProfile(profile)
+                _account.update { it.copy(online = true, needsProfile = false, notice = null) }
+                refreshNow()
+            } catch (e: Throwable) {
+                _account.update { it.copy(notice = "Couldn't save your name: ${e.message}") }
+            }
+        }
+    }
+
+    /** Reloads meets from the backend. */
+    fun refresh() {
+        sharedScope.launch { refreshNow() }
+    }
+
+    private suspend fun refreshNow() {
+        val c = cloud ?: return
+        if (!_account.value.online) return
+        try {
+            val fromBackend = c.meets(Clock.System.now().toEpochMilliseconds())
+            _meets.update { list -> (fromBackend + list.filter { it.demo }).sortedBy { it.startsAtEpochMs } }
+        } catch (e: Throwable) {
+            _account.update { it.copy(notice = "Couldn't load meets: ${e.message}") }
         }
     }
 
@@ -40,38 +129,77 @@ object MeetStore {
     fun rsvp(meetId: String, rsvp: Rsvp): Boolean {
         val meet = meet(meetId) ?: return false
         if (rsvp.status == RsvpStatus.GOING && !meet.canGo(rsvp.driver)) return false
-        _meets.update { list -> list.map { if (it.id == meetId) it.withRsvp(rsvp) else it } }
+        val c = cloud
+        val mine = if (!meet.demo && c?.userId != null) rsvp.copy(userId = c.userId!!) else rsvp
+        _meets.update { list -> list.map { if (it.id == meetId) it.withRsvp(mine) else it } }
+        if (!meet.demo && c != null) {
+            sharedScope.launch {
+                try {
+                    if (!c.rsvp(meetId, rsvp.status, rsvp.car)) {
+                        _account.update { it.copy(notice = "${meet.title} filled up before your answer arrived") }
+                    }
+                } catch (e: Throwable) {
+                    _account.update { it.copy(notice = "Couldn't send your answer: ${e.message}") }
+                }
+                refreshNow()
+            }
+        }
         return true
     }
 
     /**
      * Creates a meet from [draft] with [organiser] already going. Returns null, and changes
-     * nothing, if the draft still has [MeetDraft.problems].
+     * nothing, if the draft still has [MeetDraft.problems]. Online, the meet is saved to the
+     * backend for others to see; offline it stays on this phone as a practice meet.
      */
     fun create(draft: MeetDraft, organiser: String, organiserCar: String, nowEpochMs: Long): Meet? {
         if (draft.problems(nowEpochMs).isNotEmpty()) return null
-        val base = draft.title.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "meet" }
+        val c = cloud
+        val online = _account.value.online && c?.userId != null
+        val base = draft.title.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(60).ifEmpty { "meet" }
         val taken = _meets.value.map { it.id }.toSet()
-        val id = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
+        val id = if (online) {
+            // Other organisers may pick the same name, so shared meets get a short random ending.
+            "$base-" + (1..4).map { "abcdefghjkmnpqrstuvwxyz23456789"[Random.nextInt(31)] }.joinToString("")
+        } else {
+            generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
+        }
+        val myId = if (online) c!!.userId!! else ""
         val meet = Meet(
             id = id,
             title = draft.title.trim(),
             organiser = organiser,
+            organiserId = myId,
             startsAtEpochMs = draft.startsAtEpochMs,
             meetingPoint = draft.meetingPoint!!,
             stops = draft.stops,
             destination = draft.destination!!,
             maxCars = draft.maxCars,
             notes = draft.notes.trim(),
-            rsvps = listOf(Rsvp(organiser, organiserCar, RsvpStatus.GOING)),
+            rsvps = listOf(Rsvp(organiser, organiserCar, RsvpStatus.GOING, myId)),
+            demo = !online,
         )
         _meets.update { list -> (list + meet).sortedBy { it.startsAtEpochMs } }
+        if (online) {
+            sharedScope.launch {
+                try {
+                    c!!.createMeet(meet)
+                } catch (e: Throwable) {
+                    _account.update { it.copy(notice = "Couldn't save ${meet.title}: ${e.message}") }
+                }
+                refreshNow()
+            }
+        }
         return meet
     }
 
     /** Calls [onChange] with every new list, on a background thread. For Swift. */
     fun watch(onChange: (List<Meet>) -> Unit): Watcher =
         Watcher(sharedScope.launch { meets.collect { onChange(it) } })
+
+    /** Calls [onChange] whenever the connection or your profile changes, on a background thread. For Swift. */
+    fun watchAccount(onChange: (Account) -> Unit): Watcher =
+        Watcher(sharedScope.launch { account.collect { onChange(it) } })
 }
 
 /** Demo meets around Singapore. Routes are rough; real road routes come from the navigation service. */
@@ -101,6 +229,7 @@ object SampleMeets {
     )
 
     fun sundayRun(startsAt: Long) = Meet(
+        demo = true,
         id = "sunday-run",
         title = "Sunday sunrise run",
         organiser = "Aisha",
@@ -122,6 +251,7 @@ object SampleMeets {
     )
 
     private fun eastCoastNight(startsAt: Long) = Meet(
+        demo = true,
         id = "east-coast-night",
         title = "Night drive: East Coast",
         organiser = "Ben",
@@ -140,6 +270,7 @@ object SampleMeets {
     )
 
     private fun desaruTrip(startsAt: Long) = Meet(
+        demo = true,
         id = "desaru-trip",
         title = "Weekend trip to Desaru",
         organiser = "Chen",

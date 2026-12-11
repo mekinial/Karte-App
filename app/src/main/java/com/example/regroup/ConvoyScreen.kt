@@ -28,7 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.regroup.core.ConvoySimulator
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.formatDistance
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -40,7 +40,7 @@ import org.osmdroid.views.overlay.Polyline
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConvoyScreen(onBack: () -> Unit) {
-    val state by ConvoySimulator.state.collectAsStateWithLifecycle()
+    val state by ConvoySession.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Location is used only while a convoy you're in is running; ending it switches GPS off.
     val gps = rememberMyLocation(enabled = state.myCarId != null && !state.isEnded)
@@ -53,10 +53,10 @@ fun ConvoyScreen(onBack: () -> Unit) {
             Row {
                 TextButton(onClick = onBack) { Text("‹ Meets") }
                 Text(state.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp).weight(1f))
-                if (!state.isEnded) TextButton(onClick = { ConvoySimulator.endConvoy() }) { Text("End convoy", color = RED_C) }
+                if (!state.isEnded) TextButton(onClick = { ConvoySession.endConvoy() }) { Text("End convoy", color = RED_C) }
             }
             StatusBanner(state)
-            if (state.amLeader) state.leaderPrompt?.let { LeaderPrompt(it) }
+            state.myPrompt?.let { LeaderPrompt(it) }
             Text(myLine(state, gps), style = MaterialTheme.typography.bodySmall)
             ConvoyMap(state, Modifier.weight(1f).fillMaxWidth().clipToBounds())
 
@@ -66,7 +66,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
                     Button(onClick = onBack) { Text("Back to meets") }
                 }
                 state.isGathering -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { ConvoySimulator.setOff() }) { Text("Set off now") }
+                    Button(onClick = { ConvoySession.setOff() }) { Text("Set off now") }
                     OutlinedButton(onClick = { NavigationHandoff.openGoogleMaps(context, state.route.start) }) { Text("Directions to the start") }
                 }
                 else -> {
@@ -75,10 +75,10 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         Button(onClick = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) }) { Text("Google Maps") }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { ConvoySimulator.requestRegroup() }) { Text("Regroup") }
-                        OutlinedButton(onClick = { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Need fuel") }) { Text("Need fuel") }
-                        OutlinedButton(onClick = { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Need a stop") }) { Text("Need a stop") }
-                        OutlinedButton(onClick = { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Pulled over") }) { Text("Pulled over") }
+                        OutlinedButton(onClick = { ConvoySession.requestRegroup() }) { Text("Regroup") }
+                        OutlinedButton(onClick = { ConvoySession.sendQuickCall("Need fuel") }) { Text("Need fuel") }
+                        OutlinedButton(onClick = { ConvoySession.sendQuickCall("Need a stop") }) { Text("Need a stop") }
+                        OutlinedButton(onClick = { ConvoySession.sendQuickCall("Pulled over") }) { Text("Pulled over") }
                     }
                 }
             }
@@ -94,7 +94,7 @@ private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
     val remaining = state.myRemainingMeters ?: return "You're watching this convoy (you haven't said you're going)."
     if (state.isGathering) {
         return when {
-            ConvoySimulator.MY_CAR_ID in state.checkedInIds -> "You're checked in at ${state.meetingPointName}."
+            state.myCarId in state.checkedInIds -> "You're checked in at ${state.meetingPointName}."
             gps == MyLocationStatus.DENIED -> "Location is off, so you'll be checked in automatically in the demo."
             else -> "You'll be checked in when you reach ${state.meetingPointName}."
         }
@@ -127,7 +127,7 @@ private fun StatusBanner(state: ConvoyState) {
     }
 }
 
-/** Shown only to the leader when the convoy splits. */
+/** What you should do when the convoy splits: wait (leader) or catch up (car behind). */
 @Composable
 private fun LeaderPrompt(text: String) {
     Card(
@@ -137,7 +137,7 @@ private fun LeaderPrompt(text: String) {
         Row(Modifier.padding(12.dp)) {
             Text(text, modifier = Modifier.weight(1f))
             Spacer(Modifier.padding(4.dp))
-            Button(onClick = { ConvoySimulator.requestRegroup() }) { Text("Regroup") }
+            Button(onClick = { ConvoySession.requestRegroup() }) { Text("Regroup") }
         }
     }
 }

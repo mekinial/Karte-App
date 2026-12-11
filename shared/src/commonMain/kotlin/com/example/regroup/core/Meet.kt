@@ -4,7 +4,8 @@ data class Place(val name: String, val location: LatLng)
 
 enum class RsvpStatus { GOING, MAYBE, NOT_GOING }
 
-data class Rsvp(val driver: String, val car: String, val status: RsvpStatus)
+/** [userId] is the driver's account, for meets that come from the backend. */
+data class Rsvp(val driver: String, val car: String, val status: RsvpStatus, val userId: String = "")
 
 /**
  * A car meet or road trip: where everyone gathers, the stops on the way, where it ends,
@@ -23,6 +24,10 @@ data class Meet(
     /** The road's shape, if known. Without it the route runs straight between the places. */
     val path: List<LatLng> = emptyList(),
     val rsvps: List<Rsvp> = emptyList(),
+    /** The organiser's account, for meets from the backend. */
+    val organiserId: String = "",
+    /** A practice meet that lives only on this phone; its convoy is simulated. */
+    val demo: Boolean = false,
 ) {
     val going: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.GOING }
     val maybe: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.MAYBE }

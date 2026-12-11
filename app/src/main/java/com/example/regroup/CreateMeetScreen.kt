@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.regroup.core.ConvoySimulator
 import com.example.regroup.core.KnownPlaces
 import com.example.regroup.core.MeetDraft
 import com.example.regroup.core.MeetStore
@@ -90,7 +89,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             if (tried) problems.forEach { Text(it, color = Color(0xFFC62828)) }
             Button(onClick = {
                 tried = true
-                MeetStore.create(draft, ConvoySimulator.ME, "My car", System.currentTimeMillis())?.let { onCreated(it.id) }
+                MeetStore.create(draft, MeetStore.myName(), MeetStore.myCar(), System.currentTimeMillis())?.let { onCreated(it.id) }
             }) { Text("Create meet") }
         }
     }
