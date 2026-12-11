@@ -24,6 +24,18 @@ object NavigationHandoff {
         launch(context, app, link)
     }
 
+    /** A convoy's Google Maps link, which goes through the stops still ahead. */
+    fun openGoogleMapsUrl(context: Context, url: String) {
+        val link = Uri.parse(url)
+        launch(context, Intent(Intent.ACTION_VIEW, link).setPackage("com.google.android.apps.maps"), link)
+    }
+
+    /** A convoy's Waze link (Waze takes one place: the next stop or the finish). */
+    fun openWazeUrl(context: Context, url: String) {
+        val link = Uri.parse(url)
+        launch(context, Intent(Intent.ACTION_VIEW, link).setPackage("com.waze"), link)
+    }
+
     private fun launch(context: Context, app: Intent, fallback: Uri) {
         app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {

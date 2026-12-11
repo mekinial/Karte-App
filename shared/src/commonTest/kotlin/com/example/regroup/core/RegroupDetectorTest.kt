@@ -39,7 +39,7 @@ class RegroupDetectorTest {
         val route = Route(listOf(LatLng(0.0, 0.0), LatLng(0.0, 1.0)))
         val state = ConvoyState(route, listOf(car("a", 2000.0), car("b", 750.0)), 500.0)
         assertEquals("1 car(s) cut off", state.statusTitle)
-        assertEquals("b is 1.3 km behind a", state.statusDetail)
+        assertEquals("b is 1.3 km (about 1 min) behind a", state.statusDetail)
         assertEquals(setOf("b"), state.cutOffIds)
     }
 

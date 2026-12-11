@@ -1,5 +1,6 @@
 package com.example.regroup.core
 
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 data class Car(
@@ -9,8 +10,18 @@ data class Car(
     val speedKmh: Double,
 )
 
-/** The distance between two cars that follow each other on the route. */
-data class Gap(val ahead: Car, val behind: Car, val meters: Double)
+/**
+ * The distance between two cars that follow each other on the route, and roughly how long
+ * the car behind needs to cover it at the speed the car in front is driving.
+ */
+data class Gap(val ahead: Car, val behind: Car, val meters: Double) {
+    val seconds: Double get() = meters / (max(ahead.speedKmh, MIN_SPEED_KMH) / 3.6)
+
+    companion object {
+        /** Stops a slow or parked car ahead from turning a short gap into a huge time. */
+        const val MIN_SPEED_KMH = 20.0
+    }
+}
 
 sealed interface RegroupStatus {
     /** Every car is within the allowed gap of the car in front. */
@@ -24,19 +35,33 @@ sealed interface RegroupStatus {
 }
 
 object RegroupDetector {
-    fun check(cars: List<Car>, maxGapMeters: Double): RegroupStatus {
+    /**
+     * A gap is too big when it is longer than [maxGapMeters], or, when [maxGapSeconds] is set,
+     * when it would take longer than that to close (useful in town, where 600 m can be 2 minutes).
+     */
+    fun check(cars: List<Car>, maxGapMeters: Double, maxGapSeconds: Double? = null): RegroupStatus {
         if (cars.size < 2) return RegroupStatus.Together
         val ordered = cars.sortedByDescending { it.metersAlongRoute }
         val gaps = ordered.zipWithNext { ahead, behind ->
             Gap(ahead, behind, ahead.metersAlongRoute - behind.metersAlongRoute)
         }
-        val firstBreak = gaps.indexOfFirst { it.meters > maxGapMeters }
+        val firstBreak = gaps.indexOfFirst {
+            it.meters > maxGapMeters || (maxGapSeconds != null && it.seconds > maxGapSeconds)
+        }
         if (firstBreak < 0) return RegroupStatus.Together
         return RegroupStatus.Spread(
             widest = gaps.maxBy { it.meters },
             cutOff = ordered.drop(firstBreak + 1),
         )
     }
+}
+
+enum class ConvoyPhase {
+    /** Cars are arriving at the meeting point; nobody has set off. */
+    GATHERING,
+    DRIVING,
+    /** The convoy was ended; location sharing is off. */
+    ENDED,
 }
 
 data class ConvoyState(
@@ -53,17 +78,36 @@ data class ConvoyState(
     val myPositionFromGps: Boolean = false,
     /** Cars whose phones have gone quiet (tunnel, flat battery). Shown greyed, not counted as cut off. */
     val signalLostIds: Set<String> = emptySet(),
+    /** Also split the convoy when a gap takes longer than this to close. Null = distance only. */
+    val maxGapSeconds: Double? = null,
+    val phase: ConvoyPhase = ConvoyPhase.DRIVING,
+    val meetingPointName: String = "Meeting point",
+    /** Cars counted at the meeting point. */
+    val checkedInIds: Set<String> = emptySet(),
+    /** The organiser's car, which leads. */
+    val leaderCarId: String? = null,
+    val stops: List<Place> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
-    val status: RegroupStatus = RegroupDetector.check(
-        cars.filter { it.metersAlongRoute < route.lengthMeters && it.id !in signalLostIds },
-        maxGapMeters,
-    )
+    val status: RegroupStatus =
+        if (phase != ConvoyPhase.DRIVING) {
+            RegroupStatus.Together
+        } else {
+            RegroupDetector.check(
+                cars.filter { it.metersAlongRoute < route.lengthMeters && it.id !in signalLostIds },
+                maxGapMeters,
+                maxGapSeconds,
+            )
+        }
+
+    val isGathering: Boolean get() = phase == ConvoyPhase.GATHERING
+    val isEnded: Boolean get() = phase == ConvoyPhase.ENDED
 
     val arrived: List<Car> get() = cars.filter { it.metersAlongRoute >= route.lengthMeters }
     val allArrived: Boolean get() = cars.isNotEmpty() && arrived.size == cars.size
 
     val myCar: Car? get() = cars.firstOrNull { it.id == myCarId }
+    val amLeader: Boolean get() = myCarId != null && myCarId == leaderCarId
 
     /** How far your car is from the destination, or null if you're not in the convoy. */
     val myRemainingMeters: Double? get() = myCar?.let { (route.lengthMeters - it.metersAlongRoute).coerceAtLeast(0.0) }
@@ -74,32 +118,95 @@ data class ConvoyState(
     val cutOffIds: Set<String>
         get() = (status as? RegroupStatus.Spread)?.cutOff?.map { it.id }.orEmpty().toSet()
 
+    /** "3 of 6 here" at the meeting point. */
+    val headCount: String get() = "${checkedInIds.size} of ${cars.size} here"
+
     val statusTitle: String
-        get() = when (val s = status) {
-            RegroupStatus.Together -> if (allArrived) "Everyone's arrived" else "Convoy together"
-            is RegroupStatus.Spread -> "${s.cutOff.size} car(s) cut off"
+        get() = when (phase) {
+            ConvoyPhase.GATHERING -> "Gathering at $meetingPointName"
+            ConvoyPhase.ENDED -> "Convoy ended"
+            ConvoyPhase.DRIVING -> when (val s = status) {
+                RegroupStatus.Together -> if (allArrived) "Everyone's arrived" else "Convoy together"
+                is RegroupStatus.Spread -> "${s.cutOff.size} car(s) cut off"
+            }
         }
 
     val statusDetail: String
-        get() = when (val s = status) {
-            RegroupStatus.Together -> when {
-                allArrived -> "All ${cars.size} cars at $destinationName"
-                arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
-                signalLostIds.isNotEmpty() -> "${signalLostIds.size} car(s) lost signal"
-                else -> "${cars.size} cars, no big gaps"
+        get() = when (phase) {
+            ConvoyPhase.GATHERING -> headCount
+            ConvoyPhase.ENDED -> "Location sharing is off"
+            ConvoyPhase.DRIVING -> when (val s = status) {
+                RegroupStatus.Together -> when {
+                    allArrived -> "All ${cars.size} cars at $destinationName"
+                    arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
+                    signalLostIds.isNotEmpty() -> "${signalLostIds.size} car(s) lost signal"
+                    else -> "${cars.size} cars, no big gaps"
+                }
+                is RegroupStatus.Spread ->
+                    "${s.widest.behind.driver} is ${formatGap(s.widest)} behind ${s.widest.ahead.driver}"
             }
-            is RegroupStatus.Spread ->
-                "${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} behind ${s.widest.ahead.driver}"
+        }
+
+    /** What the leader should do right now, or null when nothing is needed. */
+    val leaderPrompt: String?
+        get() = (status as? RegroupStatus.Spread)?.let { s ->
+            "Slow down or pull over: ${s.cutOff.size} car(s) fell behind, ${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back"
         }
 
     val destination: LatLng get() = route.points.last()
 
     /** Cars from the leader back. */
     val carsInOrder: List<Car> get() = cars.sortedByDescending { it.metersAlongRoute }
+
+    // --- Handing the drive to Waze or Google Maps ---
+
+    /** Where you are on the route: your car, or the leader's if you're only watching. */
+    private val referenceMeters: Double
+        get() = (myCar ?: carsInOrder.firstOrNull())?.metersAlongRoute ?: 0.0
+
+    /** Stops still ahead of you, in route order. */
+    val stopsAhead: List<Place>
+        get() = stops
+            .map { it to route.project(it.location).metersAlong }
+            .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
+            .sortedBy { it.second }
+            .map { it.first }
+
+    /** The next place to drive to: the next stop, or the finish. Waze takes only one place. */
+    val nextTargetName: String get() = stopsAhead.firstOrNull()?.name ?: destinationName
+    val nextTarget: LatLng get() = stopsAhead.firstOrNull()?.location ?: destination
+
+    /** Google Maps directions through every stop still ahead, then the finish. */
+    val googleMapsUrl: String get() = Handoff.googleMapsDirections(destination, stopsAhead.map { it.location })
+    val wazeUrl: String get() = Handoff.waze(nextTarget)
+
+    companion object {
+        /** A stop this far behind you counts as passed. */
+        const val STOP_PASSED_METERS = 100.0
+    }
+}
+
+/** Links that hand turn-by-turn directions to other apps. Shared so both phones build the same ones. */
+object Handoff {
+    fun googleMapsDirections(destination: LatLng, via: List<LatLng>): String {
+        val waypoints = if (via.isEmpty()) "" else "&waypoints=" + via.joinToString("%7C") { coords(it) }
+        return "https://www.google.com/maps/dir/?api=1&destination=${coords(destination)}$waypoints&travelmode=driving&dir_action=navigate"
+    }
+
+    fun waze(to: LatLng): String = "https://waze.com/ul?ll=${coords(to)}&navigate=yes"
+
+    private fun coords(p: LatLng) = "${p.lat},${p.lng}"
 }
 
 fun formatDistance(meters: Double): String {
     if (meters < 1000) return "${meters.toInt()} m"
     val tenths = (meters / 100).roundToInt()
     return "${tenths / 10}.${tenths % 10} km"
+}
+
+/** "1.3 km (about 1 min)". */
+fun formatGap(gap: Gap): String {
+    val s = gap.seconds
+    val time = if (s < 60) "${s.roundToInt()} s" else "${(s / 60).roundToInt()} min"
+    return "${formatDistance(gap.meters)} (about $time)"
 }

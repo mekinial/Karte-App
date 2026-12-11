@@ -1,0 +1,91 @@
+package com.example.regroup.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ConvoyFlowTest {
+    private val path = SampleMeets.sundayRunPath
+    private val route = Route(path)
+    private fun car(id: String, meters: Double, kmh: Double = 60.0) = Car(id, id, meters, kmh)
+
+    @Test
+    fun aSlowGapSplitsTheConvoyEvenWhenItIsShort() {
+        // 400 m at 20 km/h takes 72 s: fine by distance, too long by time.
+        val cars = listOf(car("a", 1000.0, kmh = 20.0), car("b", 600.0))
+        assertEquals(RegroupStatus.Together, RegroupDetector.check(cars, 600.0))
+        assertIs<RegroupStatus.Spread>(RegroupDetector.check(cars, 600.0, maxGapSeconds = 60.0))
+    }
+
+    @Test
+    fun aParkedCarAheadDoesNotMakeTheTimeGapEndless() {
+        val gap = Gap(car("a", 300.0, kmh = 0.0), car("b", 0.0), 300.0)
+        assertEquals(54.0, gap.seconds, 0.1) // timed at the 20 km/h floor
+        assertEquals("300 m (about 54 s)", formatGap(gap))
+    }
+
+    @Test
+    fun theLeaderIsToldWhatToDoOnlyWhenTheConvoySplits() {
+        val together = ConvoyState(route, listOf(car("a", 900.0), car("b", 700.0)), 600.0, leaderCarId = "a", myCarId = "a")
+        assertNull(together.leaderPrompt)
+        assertTrue(together.amLeader)
+        val split = together.copy(cars = listOf(car("a", 3000.0), car("b", 700.0)))
+        assertEquals("Slow down or pull over: 1 car(s) fell behind, b is 2.3 km back", split.leaderPrompt)
+    }
+
+    @Test
+    fun gatheringAndEndedNeverRaiseAnAlert() {
+        val spreadOut = listOf(car("a", 5000.0), car("b", 0.0))
+        val gathering = ConvoyState(route, spreadOut, 600.0, phase = ConvoyPhase.GATHERING, meetingPointName = "Marina Bay", checkedInIds = setOf("a"))
+        assertTrue(gathering.isTogether)
+        assertEquals("Gathering at Marina Bay", gathering.statusTitle)
+        assertEquals("1 of 2 here", gathering.statusDetail)
+        val ended = gathering.copy(phase = ConvoyPhase.ENDED)
+        assertEquals("Convoy ended", ended.statusTitle)
+        assertEquals("Location sharing is off", ended.statusDetail)
+    }
+
+    @Test
+    fun handOffGoesThroughTheStopsStillAhead() {
+        val fuel = Place("Fuel stop", path[3])
+        val state = ConvoyState(route, listOf(car("a", 0.0)), 600.0, stops = listOf(fuel), destinationName = "Woodlands")
+        assertEquals("Fuel stop", state.nextTargetName)
+        assertEquals("https://waze.com/ul?ll=1.36,103.83&navigate=yes", state.wazeUrl)
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=1.443,103.769&waypoints=1.36,103.83&travelmode=driving&dir_action=navigate",
+            state.googleMapsUrl,
+        )
+        // Once past the stop, only the finish is left.
+        val past = state.copy(cars = listOf(car("a", route.project(path[4]).metersAlong)))
+        assertEquals("Woodlands", past.nextTargetName)
+        assertFalse(past.googleMapsUrl.contains("waypoints"))
+    }
+
+    @Test
+    fun theSimulatedConvoyGathersSetsOffAndEnds() {
+        val meet = SampleMeets.sundayRun(0).withRsvp(Rsvp(ConvoySimulator.ME, "My car", RsvpStatus.GOING))
+        ConvoySimulator.startConvoy(meet)
+        val gathering = ConvoySimulator.current()
+        assertTrue(gathering.isGathering)
+        assertEquals("car-aisha", gathering.leaderCarId)
+        assertNotNull(gathering.myCarId)
+
+        // A GPS fix far from the meeting point doesn't check you in; one at it does.
+        assertFalse(ConvoySimulator.updateMyPosition(path[6]))
+        assertTrue(ConvoySimulator.updateMyPosition(path[0]))
+        assertTrue(ConvoySimulator.MY_CAR_ID in ConvoySimulator.current().checkedInIds)
+
+        ConvoySimulator.setOff()
+        val driving = ConvoySimulator.current()
+        assertEquals(ConvoyPhase.DRIVING, driving.phase)
+        assertTrue(driving.messages.first().startsWith("Setting off without"))
+
+        ConvoySimulator.endConvoy()
+        assertTrue(ConvoySimulator.current().isEnded)
+        assertFalse(ConvoySimulator.updateMyPosition(path[1]))
+    }
+}

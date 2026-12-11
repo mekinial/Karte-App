@@ -33,7 +33,13 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ConvoySimulator.state.collect { newState ->
+                    val justSplit = state.isTogether && !newState.isTogether
                     state = newState
+                    if (justSplit) {
+                        // Glanceable heads-up; the leader gets told what to do.
+                        val text = if (newState.amLeader) newState.leaderPrompt else "Convoy split: ${newState.statusDetail}"
+                        CarToast.makeText(carContext, text ?: newState.statusTitle, CarToast.LENGTH_LONG).show()
+                    }
                     renderer.render(newState) // the drawing updates every tick
                     val text = statusText(newState)
                     if (text != shownStatus) { // the template only when its words change
@@ -59,13 +65,18 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
             .setOnClickListener { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Need fuel at the next stop") }
             .build()
 
+        val pulledOver = Action.Builder()
+            .setTitle("Pulled over")
+            .setOnClickListener { ConvoySimulator.sendQuickCall(ConvoySimulator.ME, "Pulled over") }
+            .build()
+
         // Hands turn-by-turn to the driver's default navigation app (Waze or Google Maps)
         // on the car screen. Only one navigation app shows at a time, so the convoy view
         // goes to the background until the driver switches back.
         val openMaps = Action.Builder()
             .setTitle("Maps")
             .setOnClickListener {
-                val to = state.route.points.last()
+                val to = state.nextTarget // the next stop, or the finish
                 carContext.startCarApp(
                     Intent(CarContext.ACTION_NAVIGATE, Uri.parse("geo:0,0?q=${to.lat},${to.lng}")),
                 )
@@ -80,6 +91,7 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
                 ActionStrip.Builder()
                     .addAction(regroup)
                     .addAction(fuel)
+                    .addAction(pulledOver)
                     .addAction(openMaps)
                     .build(),
             )
@@ -87,7 +99,7 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     private fun statusText(s: ConvoyState): String = when (val st = s.status) {
-        RegroupStatus.Together -> "together:${s.arrived.size}"
+        RegroupStatus.Together -> "${s.phase}:${s.checkedInIds.size}:${s.arrived.size}"
         // Rounded to 100 m so the template is not rebuilt every second.
         is RegroupStatus.Spread -> "${st.cutOff.size}:${st.widest.behind.id}:${(st.widest.meters / 100).toInt()}"
     }

@@ -47,4 +47,6 @@ dependencies {
 
     // OpenStreetMap tiles for the phone map: no API key needed for a prototype
     implementation(libs.osmdroid)
+    // Draws the invite QR code (encoder only, no camera).
+    implementation(libs.zxing.core)
 }

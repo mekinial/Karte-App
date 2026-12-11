@@ -27,6 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +82,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     val meet = meets.firstOrNull { it.id == meetId } ?: return
     val context = LocalContext.current
     val mine = meet.rsvpOf(ConvoySimulator.ME)?.status
+    var showQr by remember { mutableStateOf(false) }
 
     fun answer(status: RsvpStatus) {
         val ok = MeetStore.rsvp(meet.id, Rsvp(ConvoySimulator.ME, "My car", status))
@@ -132,7 +137,18 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     context.startActivity(Intent.createChooser(send, "Invite drivers"))
                 }) { Text("Invite") }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR" else "QR code") }
             }
+            if (showQr) {
+                InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
+                Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+            Text(
+                "Your location is shared with this convoy only from Start convoy until End convoy. " +
+                    "Nothing is shared between meets.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
