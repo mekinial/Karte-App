@@ -20,6 +20,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -39,49 +55,103 @@ fun ConvoyScreen(onBack: () -> Unit) {
     // Location is used only while a convoy you're in is running; ending it switches GPS off.
     val gps = rememberMyLocation(enabled = state.myCarId != null && !state.isEnded)
 
-    Scaffold { padding ->
+    // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top,
+    // and the controls sit in a panel at the bottom within thumb reach.
+    var topPx by remember { mutableIntStateOf(0) }
+    var bottomPx by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize()) {
+        RoadMap3D(state, Modifier.fillMaxSize(), topPx, bottomPx)
+
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(12.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topPx = it.height }
+                .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row {
-                TextButton(onClick = onBack) { Text("‹ Meets") }
-                Text(state.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp).weight(1f))
-                if (!state.isEnded) TextButton(onClick = { ConvoySession.endConvoy() }) { Text("End convoy", color = RED_C) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FloatingPill(onClick = onBack) { Text("‹ Meets", fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.weight(1f))
+                if (!state.isEnded) {
+                    FloatingPill(onClick = { ConvoySession.endConvoy() }) {
+                        Text("End convoy", color = signals.cutOff, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
             StatusBanner(state)
             state.myPrompt?.let { LeaderPrompt(it) }
-            Text(myLine(state, gps), style = MaterialTheme.typography.bodySmall)
-            RoadMap3D(state, Modifier.weight(1f).fillMaxWidth().clipToBounds())
+        }
 
-            when {
-                state.isEnded -> {
-                    Text("Your location is no longer shared with this convoy.")
-                    Button(onClick = onBack) { Text("Back to meets") }
-                }
-                state.isGathering -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { ConvoySession.setOff() }) { Text("Set off now") }
-                    OutlinedButton(onClick = { NavigationHandoff.openGoogleMaps(context, state.route.start) }) { Text("Directions to the start") }
-                }
-                else -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) }) { Text("Waze to ${state.nextTargetName}", maxLines = 1) }
-                        Button(onClick = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) }) { Text("Google Maps") }
+        Surface(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            tonalElevation = 2.dp,
+            shadowElevation = 12.dp,
+        ) {
+            Column(
+                Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant),
+                )
+                Text(state.title, style = MaterialTheme.typography.titleMedium)
+                Text(myLine(state, gps), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when {
+                    state.isEnded -> {
+                        Text("Your location is no longer shared with this convoy.")
+                        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back to meets") }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { ConvoySession.requestRegroup() }) { Text("Regroup") }
-                        OutlinedButton(onClick = { ConvoySession.sendQuickCall("Need fuel") }) { Text("Need fuel") }
-                        OutlinedButton(onClick = { ConvoySession.sendQuickCall("Need a stop") }) { Text("Need a stop") }
-                        OutlinedButton(onClick = { ConvoySession.sendQuickCall("Pulled over") }) { Text("Pulled over") }
+                    state.isGathering -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).height(52.dp)) { Text("Set off now") }
+                        OutlinedButton(
+                            onClick = { NavigationHandoff.openGoogleMaps(context, state.route.start) },
+                            modifier = Modifier.height(52.dp),
+                        ) { Text("Directions") }
                     }
+                    else -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
+                                modifier = Modifier.weight(1f).height(52.dp),
+                            ) { Text("Waze to ${state.nextTargetName}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Button(
+                                onClick = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
+                                modifier = Modifier.height(52.dp),
+                            ) { Text("Maps") }
+                        }
+                        // Quick calls: one tap, big targets, the same order as on the car screen.
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
+                            QuickCall("Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                            QuickCall("Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                            QuickCall("Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
+                        }
+                    }
+                }
+                state.messages.take(2).forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            state.messages.take(2).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
 
-private val RED_C = Color(0xFFC62828)
+@Composable
+private fun FloatingPill(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(50), shadowElevation = 6.dp, tonalElevation = 2.dp) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { content() }
+    }
+}
+
+@Composable
+private fun QuickCall(text: String, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+    ) { Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+}
+
 
 private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
     if (state.isEnded) return "Convoy ended."
@@ -105,18 +175,20 @@ private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
 @Composable
 private fun StatusBanner(state: ConvoyState) {
     val color = when {
-        state.isEnded -> Color(0xFF616161)
-        state.isGathering -> Color(0xFF1565C0)
-        state.isTogether -> Color(0xFF2E7D32)
-        else -> RED_C
+        state.isEnded -> signals.ended
+        state.isGathering -> signals.gathering
+        state.isTogether -> signals.together
+        else -> signals.cutOff
     }
     Card(
         Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Color.White),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(state.statusTitle, fontWeight = FontWeight.Bold)
-            Text(state.statusDetail)
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Text(state.statusTitle, style = MaterialTheme.typography.titleLarge)
+            Text(state.statusDetail, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -126,7 +198,9 @@ private fun StatusBanner(state: ConvoyState) {
 private fun LeaderPrompt(text: String) {
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0), contentColor = Color(0xFF6D3A00)),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = signals.warningSurface, contentColor = signals.onWarningSurface),
     ) {
         Row(Modifier.padding(12.dp)) {
             Text(text, modifier = Modifier.weight(1f))

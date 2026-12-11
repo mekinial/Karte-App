@@ -51,7 +51,8 @@ private const val ROUTE_SOURCE = "regroup-route"
 private const val CARS_SOURCE = "regroup-cars"
 
 @Composable
-fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier) {
+/** [topPx] and [bottomPx]: how much of the map is covered by panels, so the convoy and the map credits stay in view. */
+fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier, topPx: Int = 0, bottomPx: Int = 0) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val holder = remember { MapHolder() }
@@ -83,7 +84,10 @@ fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier) {
         }
     }
 
-    AndroidView(factory = { view }, modifier = modifier, update = { holder.show(state) })
+    AndroidView(factory = { view }, modifier = modifier, update = {
+        holder.insets(topPx, bottomPx)
+        holder.show(state)
+    })
 }
 
 private class MapHolder {
@@ -93,10 +97,23 @@ private class MapHolder {
     private var routeShown: Route? = null
     private var userMovedAt = 0L
     private var firstCamera = true
+    private var top = 0
+    private var bottom = 0
+
+    fun insets(topPx: Int, bottomPx: Int) {
+        top = topPx
+        bottom = bottomPx
+        map?.uiSettings?.let { ui ->
+            // OpenStreetMap's credit must stay readable: keep it just above the bottom panel.
+            ui.setAttributionMargins(ui.attributionMarginLeft, 0, 0, bottomPx + 8)
+            ui.setLogoMargins(ui.logoMarginLeft, 0, 0, bottomPx + 8)
+        }
+    }
 
     fun attach(map: MapLibreMap, styleUrl: String) {
         this.map = map
-        map.uiSettings.isCompassEnabled = true
+        map.uiSettings.isCompassEnabled = false // the camera turns with the convoy by itself
+        insets(top, bottom)
         map.uiSettings.isRotateGesturesEnabled = true
         map.uiSettings.isTiltGesturesEnabled = true
         map.addOnCameraMoveStartedListener { reason ->
@@ -206,6 +223,7 @@ private class MapHolder {
             .zoom(if (state.isGathering) 16.5 else 15.5)
             .tilt(if (state.isGathering) 45.0 else 60.0)
             .bearing(if (state.isGathering) map.cameraPosition.bearing else bearing(at, ahead))
+            .padding(0.0, top.toDouble(), 0.0, bottom.toDouble())
             .build()
         if (firstCamera) {
             firstCamera = false
