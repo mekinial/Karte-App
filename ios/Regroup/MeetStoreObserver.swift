@@ -14,7 +14,10 @@ final class MeetsObserver: ObservableObject {
         account = MeetStore.shared.currentAccount()
         watchers = [
             MeetStore.shared.watch { [weak self] newMeets in
-                DispatchQueue.main.async { self?.meets = newMeets }
+                DispatchQueue.main.async {
+                    self?.meets = newMeets
+                    MeetReminders.sync() // keeps reminders in step with your answers
+                }
             },
             MeetStore.shared.watchAccount { [weak self] newAccount in
                 DispatchQueue.main.async { self?.account = newAccount }

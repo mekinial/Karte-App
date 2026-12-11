@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import UserNotifications
 
 @main
 struct RegroupApp: App {
@@ -9,6 +10,7 @@ struct RegroupApp: App {
         MeetStore.shared.load(nowEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
         // Signs in as a guest the first time, then loads shared meets.
         MeetStore.shared.connect()
+        UNUserNotificationCenter.current().delegate = ReminderTapHandler.shared
     }
 
     var body: some Scene {

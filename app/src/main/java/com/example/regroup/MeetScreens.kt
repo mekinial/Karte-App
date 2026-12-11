@@ -1,6 +1,12 @@
 package com.example.regroup
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,10 +105,17 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     val context = LocalContext.current
     val mine = MeetStore.myRsvp(meet)?.status
     var showQr by remember { mutableStateOf(false) }
+    // Reminders need notifications; asked the first time you say you're going (Android 13+).
+    val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { MeetReminders.sync(context) }
 
     fun answer(status: RsvpStatus) {
         val ok = MeetStore.rsvp(meet.id, Rsvp(me, account.me.car, status))
         if (!ok) Toast.makeText(context, "This meet is full", Toast.LENGTH_SHORT).show()
+        if (ok && status == RsvpStatus.GOING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     Scaffold { padding ->

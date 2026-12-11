@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.MeetStore
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 
 /** Which screen the phone shows. Kept as simple state; a handful of screens don't need a navigation library. */
@@ -32,6 +34,8 @@ class MainActivity : ComponentActivity() {
         Configuration.getInstance().userAgentValue = "RegroupDev/0.1 (osmdroid; development build)"
         MeetStore.load(System.currentTimeMillis())
         MeetStore.connect() // signs in as a guest the first time, then loads shared meets
+        // Keeps this phone's meet reminders in step with your answers.
+        lifecycleScope.launch { MeetStore.meets.collect { MeetReminders.sync(applicationContext) } }
         openFromLink(intent)
         setContent {
             MaterialTheme {

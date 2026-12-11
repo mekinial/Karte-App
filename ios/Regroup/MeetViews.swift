@@ -215,6 +215,7 @@ struct MeetDetailView: View {
         Button(title) {
             let ok = MeetStore.shared.rsvp(meetId: meet.id, rsvp: Rsvp(driver: me, car: MeetStore.shared.myCar(), status: status, userId: ""))
             if !ok { fullAlert = true }
+            if ok && status == .going { MeetReminders.askIfNeeded() }
         }
         .buttonStyle(.bordered)
         .tint(mine == status ? .accentColor : .gray)

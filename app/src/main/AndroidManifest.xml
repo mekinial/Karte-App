@@ -44,6 +44,8 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
+
         <service
             android:name=".LocationShareService"
             android:exported="false"
