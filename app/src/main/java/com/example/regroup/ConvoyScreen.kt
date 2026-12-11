@@ -20,6 +20,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,13 +63,20 @@ fun ConvoyScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     // Location is used only while a convoy you're in is running; ending it switches GPS off.
     val gps = rememberMyLocation(enabled = state.myCarId != null && !state.isEnded)
+    val guide by TurnByTurn.guidance.collectAsStateWithLifecycle()
+
+    // In-app directions need your location even when you're only watching the convoy.
+    val navigate = rememberNavigateAction { TurnByTurn.start(context, state.navigationTargets) }
+    // Directions end with the convoy, and when you leave this screen.
+    LaunchedEffect(state.isEnded) { if (state.isEnded) TurnByTurn.stop() }
+    DisposableEffect(Unit) { onDispose { TurnByTurn.stop() } }
 
     // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top,
     // and the controls sit in a panel at the bottom within thumb reach.
     var topPx by remember { mutableIntStateOf(0) }
     var bottomPx by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        RoadMap3D(state, Modifier.fillMaxSize(), topPx, bottomPx)
+        RoadMap3D(state, Modifier.fillMaxSize(), topPx, bottomPx, guide)
 
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topPx = it.height }
@@ -76,7 +92,8 @@ fun ConvoyScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            StatusBanner(state)
+            if (guide.active) DirectionsCard(guide)
+            StatusBanner(state, compact = guide.active)
             state.myPrompt?.let { LeaderPrompt(it) }
         }
 
@@ -101,24 +118,34 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         Text("Your location is no longer shared with this convoy.")
                         Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back to meets") }
                     }
-                    state.isGathering -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).height(52.dp)) { Text("Set off now") }
-                        OutlinedButton(
-                            onClick = { NavigationHandoff.openGoogleMaps(context, state.route.start) },
-                            modifier = Modifier.height(52.dp),
-                        ) { Text("Directions") }
+                    state.isGathering -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).height(52.dp)) { Text("Set off now") }
+                            DirectionsButton(guide, navigate, label = "Directions")
+                        }
+                        OtherApps(
+                            onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
+                            onMaps = { NavigationHandoff.openGoogleMaps(context, state.route.start) },
+                        )
                     }
                     else -> {
+                        // In-app turn-by-turn first; Waze and Google Maps stay one tap away.
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
-                                modifier = Modifier.weight(1f).height(52.dp),
-                            ) { Text("Waze to ${state.nextTargetName}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            Button(
-                                onClick = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
-                                modifier = Modifier.height(52.dp),
-                            ) { Text("Maps") }
+                            if (guide.active) {
+                                OutlinedButton(onClick = { TurnByTurn.stop() }, modifier = Modifier.weight(1f).height(52.dp)) { Text("End directions") }
+                                OutlinedButton(onClick = { TurnByTurn.setMuted(!guide.muted) }, modifier = Modifier.height(52.dp)) {
+                                    Text(if (guide.muted) "Sound on" else "Mute")
+                                }
+                            } else {
+                                Button(onClick = navigate, modifier = Modifier.weight(1f).height(52.dp)) {
+                                    Text("Navigate to ${state.nextTargetName}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
+                        OtherApps(
+                            onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
+                            onMaps = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
+                        )
                         // Quick calls: one tap, big targets, the same order as on the car screen.
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
@@ -178,7 +205,7 @@ private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
 }
 
 @Composable
-private fun StatusBanner(state: ConvoyState) {
+private fun StatusBanner(state: ConvoyState, compact: Boolean = false) {
     val color = when {
         state.isEnded -> signals.ended
         state.isGathering -> signals.gathering
@@ -191,9 +218,20 @@ private fun StatusBanner(state: ConvoyState) {
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Color.White),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-            Text(state.statusTitle, style = MaterialTheme.typography.titleLarge)
-            Text(state.statusDetail, style = MaterialTheme.typography.bodyLarge)
+        if (compact) {
+            // Under the directions card: one line, so the map stays visible.
+            Text(
+                "${state.statusTitle} · ${state.statusDetail}",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        } else {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Text(state.statusTitle, style = MaterialTheme.typography.titleLarge)
+                Text(state.statusDetail, style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }
@@ -215,3 +253,71 @@ private fun LeaderPrompt(text: String) {
     }
 }
 
+
+/** The next turn, big enough to read at a glance: arrow, distance, road, then time to go. */
+@Composable
+private fun DirectionsCard(guide: TurnByTurn.Guidance) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111417), contentColor = Color.White),
+    ) {
+        when {
+            guide.problem != null -> Text(guide.problem, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+            guide.loading -> Text("Getting directions…", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+            else -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(guide.arrow, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5CD68A))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    if (!guide.arrived) {
+                        Text(guide.distanceToTurn, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Text(guide.instruction, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val footer = when {
+                        guide.rerouting -> "Finding a new route…"
+                        guide.then != null -> "Then ${guide.then}"
+                        else -> guide.remaining
+                    }
+                    if (footer.isNotBlank()) {
+                        Text(footer, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8C0C8), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Start in-app directions, or end them if they're running. */
+@Composable
+private fun DirectionsButton(guide: TurnByTurn.Guidance, onStart: () -> Unit, label: String) {
+    if (guide.active) {
+        OutlinedButton(onClick = { TurnByTurn.stop() }, modifier = Modifier.height(52.dp)) { Text("End directions") }
+    } else {
+        OutlinedButton(onClick = onStart, modifier = Modifier.height(52.dp)) { Text(label) }
+    }
+}
+
+/** Waze and Google Maps: the other way to navigate, kept one tap away. */
+@Composable
+private fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onWaze, modifier = Modifier.weight(1f).height(48.dp)) { Text("Waze") }
+        OutlinedButton(onClick = onMaps, modifier = Modifier.weight(1f).height(48.dp)) { Text("Google Maps") }
+    }
+}
+
+/** Runs [start] once the app may use your location, asking first if it hasn't yet. */
+@Composable
+private fun rememberNavigateAction(start: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) start()
+    }
+    return {
+        val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+        if (granted) start()
+        else launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+}

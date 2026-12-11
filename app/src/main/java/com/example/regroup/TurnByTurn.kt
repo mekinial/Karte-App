@@ -1,0 +1,243 @@
+package com.example.regroup
+
+import android.content.Context
+import android.util.Log
+import com.example.regroup.core.LatLng
+import com.example.regroup.core.TurnByTurnText
+import com.stadiamaps.ferrostar.core.AndroidSystemLocationProvider
+import com.stadiamaps.ferrostar.core.AndroidTtsObserver
+import com.stadiamaps.ferrostar.core.FerrostarCore
+import com.stadiamaps.ferrostar.core.LocationUpdateListener
+import com.stadiamaps.ferrostar.core.NavigationState
+import com.stadiamaps.ferrostar.core.SpokenInstructionObserver
+import com.stadiamaps.ferrostar.core.http.OkHttpClientProvider.Companion.toOkHttpClientProvider
+import com.stadiamaps.ferrostar.core.withJsonOptions
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import uniffi.ferrostar.CourseFiltering
+import uniffi.ferrostar.GeographicCoordinate
+import uniffi.ferrostar.Heading
+import uniffi.ferrostar.ManeuverModifier
+import uniffi.ferrostar.ManeuverType
+import uniffi.ferrostar.NavigationControllerConfig
+import uniffi.ferrostar.RouteDeviationTracking
+import uniffi.ferrostar.SpokenInstruction
+import uniffi.ferrostar.TripState
+import uniffi.ferrostar.UserLocation
+import uniffi.ferrostar.Waypoint
+import uniffi.ferrostar.WaypointAdvanceMode
+import uniffi.ferrostar.WaypointKind
+import uniffi.ferrostar.WellKnownRouteProvider
+import uniffi.ferrostar.stepAdvanceDistanceEntryAndExit
+import uniffi.ferrostar.stepAdvanceDistanceToEndOfStep
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * In-app turn-by-turn directions with spoken instructions, using Ferrostar (open source, BSD).
+ * Routes come from Valhalla. The Waze and Google Maps buttons stay as the other way to navigate.
+ *
+ * Only the places to drive to and your own position are sent to the routing server, and only
+ * while you are navigating.
+ */
+object TurnByTurn {
+    /**
+     * FOSSGIS's public Valhalla server: free and needs no account, but it is a shared community
+     * service meant for light use. Before release, switch to your own Valhalla or a hosted one.
+     */
+    private const val VALHALLA_URL = "https://valhalla1.openstreetmap.de/route"
+    private const val TAG = "TurnByTurn"
+
+    /** What the screen shows while navigating. */
+    data class Guidance(
+        val active: Boolean = false,
+        val loading: Boolean = false,
+        /** "Turn right onto Raffles Avenue". */
+        val instruction: String = "",
+        /** The road after, when the next turn comes quickly. */
+        val then: String? = null,
+        /** An arrow for the next turn. */
+        val arrow: String = "↑",
+        /** "350 m" to the next turn. */
+        val distanceToTurn: String = "",
+        /** "12.4 km · 18 min" to go. */
+        val remaining: String = "",
+        /** Where the directions lead, for the map. */
+        val line: List<LatLng> = emptyList(),
+        /** Your position on the road, and the way you're heading. */
+        val me: LatLng? = null,
+        val heading: Double? = null,
+        val rerouting: Boolean = false,
+        val arrived: Boolean = false,
+        val problem: String? = null,
+        val muted: Boolean = false,
+    )
+
+    private val _guidance = MutableStateFlow(Guidance())
+    val guidance: StateFlow<Guidance> = _guidance.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+    private var stateJob: Job? = null
+    private var core: FerrostarCore? = null
+    private var location: AndroidSystemLocationProvider? = null
+    private var speech: AndroidTtsObserver? = null
+
+    private fun core(context: Context): FerrostarCore {
+        core?.let { return it }
+        val app = context.applicationContext
+        val provider = AndroidSystemLocationProvider(app).also { location = it }
+        val http = OkHttpClient.Builder()
+            .callTimeout(20, TimeUnit.SECONDS)
+            // The public server asks apps to say who they are.
+            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", "Regroup/0.1 (convoy app, development)").build()) }
+            .build()
+            .toOkHttpClientProvider()
+        val routes = WellKnownRouteProvider.Valhalla(VALHALLA_URL, "auto", null)
+            .withJsonOptions(mapOf("units" to "kilometers", "language" to "en-GB"))
+        val config = NavigationControllerConfig(
+            WaypointAdvanceMode.WaypointWithinRange(100.0),
+            stepAdvanceDistanceEntryAndExit(30u, 5u, 32u),
+            stepAdvanceDistanceToEndOfStep(10u, 32u),
+            RouteDeviationTracking.StaticThreshold(15u, 50.0),
+            CourseFiltering.SNAP_TO_ROUTE,
+        )
+        return FerrostarCore(routes, http, provider, config).also { core = it }
+    }
+
+    /** Directions through [targets] in order (the next stop, the ones after, then the finish). */
+    fun start(context: Context, targets: List<LatLng>) {
+        if (targets.isEmpty()) return
+        val core = core(context)
+        job?.cancel()
+        _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted)
+        job = scope.launch {
+            try {
+                val here = firstFix() ?: run {
+                    fail("Waiting for your location. Check location is on, then try again.")
+                    return@launch
+                }
+                val waypoints = targets.map { Waypoint(GeographicCoordinate(it.lat, it.lng), WaypointKind.BREAK) }
+                val route = core.getRoutes(here, waypoints).firstOrNull() ?: run {
+                    fail("No road route found. Try Waze or Google Maps.")
+                    return@launch
+                }
+                val voice = speech ?: AndroidTtsObserver(context.applicationContext).also {
+                    it.start()
+                    speech = it
+                }
+                voice.setMuted(_guidance.value.muted)
+                core.spokenInstructionObserver = CleanSpeech(voice)
+                core.startNavigation(route)
+                stateJob?.cancel()
+                stateJob = scope.launch { core.state.collect { show(it) } }
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't start directions", e)
+                fail("Couldn't get directions (no internet?). Try Waze or Google Maps.")
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        stateJob?.cancel()
+        core?.stopNavigation()
+        speech?.stopAndClearQueue()
+        _guidance.value = Guidance(muted = _guidance.value.muted)
+    }
+
+    fun setMuted(muted: Boolean) {
+        speech?.setMuted(muted)
+        _guidance.value = _guidance.value.copy(muted = muted)
+    }
+
+    private fun fail(problem: String) {
+        _guidance.value = _guidance.value.copy(loading = false, problem = problem)
+    }
+
+    /** Your current position, waiting up to 20 seconds for the first GPS fix. */
+    private suspend fun firstFix(): UserLocation? {
+        val provider = location ?: return null
+        provider.lastLocation?.let { return it }
+        val got = CompletableDeferred<UserLocation>()
+        val listener = object : LocationUpdateListener {
+            override fun onLocationUpdated(location: UserLocation) { got.complete(location) }
+            override fun onHeadingUpdated(heading: Heading) {}
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        return try {
+            provider.addListener(listener, executor)
+            withTimeoutOrNull(20_000) { got.await() }
+        } catch (e: SecurityException) {
+            null // no location permission
+        } finally {
+            provider.removeListener(listener)
+            executor.shutdown()
+        }
+    }
+
+    private fun show(state: NavigationState) {
+        val muted = _guidance.value.muted
+        val line = state.routeGeometry.map { LatLng(it.lat, it.lng) }
+        _guidance.value = when (val trip = state.tripState) {
+            is TripState.Navigating -> {
+                val visual = trip.visualInstruction
+                val primary = visual?.primaryContent
+                val step = trip.remainingSteps.firstOrNull()
+                val instruction = TurnByTurnText.clean(primary?.text ?: step?.instruction ?: "Follow the route")
+                val snapped = trip.snappedUserLocation
+                Guidance(
+                    active = true,
+                    instruction = instruction,
+                    then = visual?.secondaryContent?.text?.let(TurnByTurnText::clean)?.takeIf { it.isNotBlank() },
+                    arrow = arrow(primary?.maneuverType, primary?.maneuverModifier),
+                    distanceToTurn = TurnByTurnText.distance(trip.progress.distanceToNextManeuver),
+                    remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}",
+                    line = line,
+                    me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng),
+                    heading = snapped.courseOverGround?.degrees?.toDouble(),
+                    rerouting = state.isCalculatingNewRoute,
+                    muted = muted,
+                )
+            }
+            is TripState.Complete -> Guidance(active = true, arrived = true, instruction = "You've arrived", arrow = "◎", line = line, muted = muted)
+            is TripState.Idle -> _guidance.value
+        }
+    }
+
+    /** An arrow for the turn. Plain characters, so they work in every font. */
+    private fun arrow(type: ManeuverType?, modifier: ManeuverModifier?): String = when {
+        type == ManeuverType.ARRIVE -> "◎"
+        type == ManeuverType.ROUNDABOUT || type == ManeuverType.ROTARY || type == ManeuverType.ROUNDABOUT_TURN -> "↻"
+        else -> when (modifier) {
+            ManeuverModifier.LEFT -> "←"
+            ManeuverModifier.SLIGHT_LEFT -> "↖"
+            ManeuverModifier.SHARP_LEFT -> "↙"
+            ManeuverModifier.RIGHT -> "→"
+            ManeuverModifier.SLIGHT_RIGHT -> "↗"
+            ManeuverModifier.SHARP_RIGHT -> "↘"
+            ManeuverModifier.U_TURN -> "↶"
+            else -> "↑"
+        }
+    }
+
+    /** Speaks each instruction with one name per road (see [TurnByTurnText.clean]). */
+    private class CleanSpeech(private val voice: AndroidTtsObserver) : SpokenInstructionObserver {
+        override fun onSpokenInstructionTrigger(spokenInstruction: SpokenInstruction) =
+            voice.onSpokenInstructionTrigger(spokenInstruction.copy(text = TurnByTurnText.clean(spokenInstruction.text)))
+
+        override fun stopAndClearQueue() = voice.stopAndClearQueue()
+        override fun setMuted(isMuted: Boolean) = voice.setMuted(isMuted)
+        override val muteState get() = voice.muteState
+        override val isMuted get() = voice.isMuted
+    }
+}

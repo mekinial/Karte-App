@@ -49,10 +49,17 @@ private const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 
 private const val ROUTE_SOURCE = "regroup-route"
 private const val CARS_SOURCE = "regroup-cars"
+private const val NAV_SOURCE = "regroup-directions"
 
 @Composable
 /** [topPx] and [bottomPx]: how much of the map is covered by panels, so the convoy and the map credits stay in view. */
-fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier, topPx: Int = 0, bottomPx: Int = 0) {
+fun RoadMap3D(
+    state: ConvoyState,
+    modifier: Modifier = Modifier,
+    topPx: Int = 0,
+    bottomPx: Int = 0,
+    guide: TurnByTurn.Guidance = TurnByTurn.Guidance(),
+) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val holder = remember { MapHolder(dark) }
@@ -86,7 +93,7 @@ fun RoadMap3D(state: ConvoyState, modifier: Modifier = Modifier, topPx: Int = 0,
 
     AndroidView(factory = { view }, modifier = modifier, update = {
         holder.insets(topPx, bottomPx)
-        holder.show(state)
+        holder.show(state, guide)
     })
 }
 
@@ -94,6 +101,8 @@ private class MapHolder(private val dark: Boolean) {
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
+    private var guide = TurnByTurn.Guidance()
+    private var navShown: List<LatLng>? = null
     private var routeShown: Route? = null
     private var userMovedAt = 0L
     private var firstCamera = true
@@ -122,7 +131,7 @@ private class MapHolder(private val dark: Boolean) {
         map.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
             style = loaded
             addLayers(loaded)
-            pending?.let { show(it) }
+            pending?.let { show(it, guide) }
         }
     }
 
@@ -140,6 +149,7 @@ private class MapHolder(private val dark: Boolean) {
         }
         style.addSource(GeoJsonSource(ROUTE_SOURCE))
         style.addSource(GeoJsonSource(CARS_SOURCE))
+        style.addSource(GeoJsonSource(NAV_SOURCE))
         // A dark casing under a bright line, so the route reads over busy streets and 3D buildings.
         style.addLayer(
             LineLayer("regroup-route-casing", ROUTE_SOURCE).withProperties(
@@ -154,6 +164,16 @@ private class MapHolder(private val dark: Boolean) {
             LineLayer("regroup-route", ROUTE_SOURCE).withProperties(
                 PropertyFactory.lineColor("#2BD46E"),
                 PropertyFactory.lineWidth(6f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            ),
+        )
+        // Your turn-by-turn directions, in blue (your colour), over the convoy route.
+        style.addLayer(
+            LineLayer("regroup-directions", NAV_SOURCE).withProperties(
+                PropertyFactory.lineColor("#2F6FD6"),
+                PropertyFactory.lineWidth(5f),
+                PropertyFactory.lineOpacity(0.9f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
@@ -181,7 +201,8 @@ private class MapHolder(private val dark: Boolean) {
         )
     }
 
-    fun show(state: ConvoyState) {
+    fun show(state: ConvoyState, guide: TurnByTurn.Guidance) {
+        this.guide = guide
         val map = map
         val style = style
         if (map == null || style == null) {
@@ -211,10 +232,42 @@ private class MapHolder(private val dark: Boolean) {
                 addStringProperty("name", if (mine) "You" else car.driver)
             }
         }
-        style.getSourceAs<GeoJsonSource>(CARS_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(cars))
+        // With directions on, show where you are even when you're only watching the convoy.
+        val meDot = guide.me?.takeIf { guide.active && state.myCarId == null }?.let { me ->
+            Feature.fromGeometry(Point.fromLngLat(me.lng, me.lat)).apply {
+                addStringProperty("color", "#2F6FD6")
+                addNumberProperty("radius", 10)
+                addStringProperty("name", "You")
+            }
+        }
+        style.getSourceAs<GeoJsonSource>(CARS_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(cars + listOfNotNull(meDot)))
+
+        if (navShown !== guide.line) {
+            navShown = guide.line
+            style.getSourceAs<GeoJsonSource>(NAV_SOURCE)?.setGeoJson(
+                FeatureCollection.fromFeatures(
+                    if (guide.line.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(guide.line.map { Point.fromLngLat(it.lng, it.lat) })))
+                    else emptyList(),
+                ),
+            )
+        }
 
         // Follow the middle of the convoy, facing the way it drives, unless you just moved the map.
         if (SystemClock.elapsedRealtime() - userMovedAt < 15_000) return
+        // While you have directions, follow your own car, facing the way you drive.
+        val me = guide.me
+        if (guide.active && me != null) {
+            val camera = CameraPosition.Builder()
+                .target(org.maplibre.android.geometry.LatLng(me.lat, me.lng))
+                .zoom(17.0)
+                .tilt(60.0)
+                .bearing(guide.heading ?: map.cameraPosition.bearing)
+                .padding(0.0, top.toDouble(), 0.0, bottom.toDouble())
+                .build()
+            map.easeCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
+            firstCamera = false
+            return
+        }
         val middle = state.carsInOrder.getOrNull(state.cars.size / 2) ?: return
         val at = state.route.pointAt(middle.metersAlongRoute)
         val ahead = state.route.pointAt(middle.metersAlongRoute + 120)

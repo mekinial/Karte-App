@@ -24,6 +24,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Ferrostar (turn-by-turn) uses java.time APIs that need desugaring before Android 8.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -33,6 +35,9 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(libs.ferrostar.core)
+    implementation(libs.okhttp)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
@@ -49,4 +54,10 @@ dependencies {
     implementation(libs.maplibre.android)
     // Draws the invite QR code (encoder only, no camera).
     implementation(libs.zxing.core)
+}
+
+// Ferrostar wants kotlinx-datetime 0.7, which dropped classes the Supabase library (built on 0.6)
+// still uses at sign-in. The "0.6.x-compat" build of 0.7 has both, so both libraries work.
+configurations.configureEach {
+    resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1-0.6.x-compat")
 }
