@@ -34,6 +34,8 @@ data class Account(
     val online: Boolean = false,
     val needsProfile: Boolean = false,
     val notice: String? = null,
+    /** Your data was just deleted: nothing shared is left, so reminders for shared meets go too. */
+    val deleted: Boolean = false,
 )
 
 /**
@@ -134,6 +136,7 @@ object MeetStore {
                 _account.value = Account(
                     me = Profile(ConvoySimulator.ME, ""),
                     online = false,
+                    deleted = true,
                     notice = "Your data was deleted. Tap Retry to start again as a new driver.",
                 )
                 onDone(null)

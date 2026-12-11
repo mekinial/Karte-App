@@ -27,7 +27,7 @@ object MeetReminders {
 
     fun sync(context: Context, nowEpochMs: Long = System.currentTimeMillis()) {
         // Offline, the list holds only practice meets; syncing then would cancel shared meets' reminders.
-        if (!MeetStore.account.value.online) return
+        if (!MeetStore.account.value.online && !MeetStore.account.value.deleted) return
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val due = Reminders.dueNow(nowEpochMs)

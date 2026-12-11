@@ -22,7 +22,8 @@ enum MeetReminders {
 
     static func sync() {
         // Offline, the list holds only practice meets; syncing then would cancel shared meets' reminders.
-        guard MeetStore.shared.currentAccount().online else { return }
+        let account = MeetStore.shared.currentAccount()
+        guard account.online || account.deleted else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let due = Reminders.shared.dueNow(nowEpochMs: nowMs)
         let center = UNUserNotificationCenter.current()
