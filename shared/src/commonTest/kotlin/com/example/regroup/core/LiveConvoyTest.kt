@@ -13,6 +13,9 @@ class LiveConvoyTest {
     private val meet = SampleMeets.sundayRun(0)
     private val path = SampleMeets.sundayRunPath
 
+    /** The point [sixths]/6 of the way along the route (0 = start, 6 = finish). */
+    private fun p(sixths: Int): LatLng = Route(path).let { it.pointAt(it.lengthMeters * sixths / 6) }
+
     @Test
     fun phonesInTheSameConvoySeeEachOtherAndTheGap() = runTest {
         val backend = InMemoryConvoyBackend()
@@ -20,9 +23,9 @@ class LiveConvoyTest {
         live.start()
         runCurrent()
 
-        backend.publish("c1", PositionUpdate("a", "Aisha", path[1], 60.0, 0))
-        backend.publish("c1", PositionUpdate("b", "Ben", path[0], 60.0, 0))
-        backend.publish("other", PositionUpdate("x", "Stranger", path[0], 60.0, 0)) // a different convoy
+        backend.publish("c1", PositionUpdate("a", "Aisha", p(1), 60.0, 0))
+        backend.publish("c1", PositionUpdate("b", "Ben", p(0), 60.0, 0))
+        backend.publish("other", PositionUpdate("x", "Stranger", p(0), 60.0, 0)) // a different convoy
         runCurrent()
 
         val state = live.state.value
@@ -39,12 +42,12 @@ class LiveConvoyTest {
         live.start()
         runCurrent()
 
-        backend.publish("c1", PositionUpdate("a", "Aisha", path[1], 60.0, 0))
-        backend.publish("c1", PositionUpdate("b", "Ben", path[0], 60.0, 0))
+        backend.publish("c1", PositionUpdate("a", "Aisha", p(1), 60.0, 0))
+        backend.publish("c1", PositionUpdate("b", "Ben", p(0), 60.0, 0))
         runCurrent()
 
         now = 60_000 // Ben's phone goes into a tunnel; Aisha keeps sending
-        backend.publish("c1", PositionUpdate("a", "Aisha", path[1], 60.0, now))
+        backend.publish("c1", PositionUpdate("a", "Aisha", p(1), 60.0, now))
         runCurrent()
 
         val state = live.state.value

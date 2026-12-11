@@ -10,6 +10,9 @@ import kotlin.test.assertTrue
 
 class ConvoyFlowTest {
     private val path = SampleMeets.sundayRunPath
+
+    /** The point [sixths]/6 of the way along the route (0 = start, 6 = finish). */
+    private fun p(sixths: Int): LatLng = Route(path).let { it.pointAt(it.lengthMeters * sixths / 6) }
     private val route = Route(path)
     private fun car(id: String, meters: Double, kmh: Double = 60.0) = Car(id, id, meters, kmh)
 
@@ -61,16 +64,16 @@ class ConvoyFlowTest {
 
     @Test
     fun handOffGoesThroughTheStopsStillAhead() {
-        val fuel = Place("Fuel stop", path[3])
+        val fuel = Place("Fuel stop", LatLng(1.36, 103.83)) // Thomson, beside the route
         val state = ConvoyState(route, listOf(car("a", 0.0)), 600.0, stops = listOf(fuel), destinationName = "Woodlands")
         assertEquals("Fuel stop", state.nextTargetName)
         assertEquals("https://waze.com/ul?ll=1.36,103.83&navigate=yes", state.wazeUrl)
         assertEquals(
-            "https://www.google.com/maps/dir/?api=1&destination=1.443,103.769&waypoints=1.36,103.83&travelmode=driving&dir_action=navigate",
+            "https://www.google.com/maps/dir/?api=1&destination=1.442789,103.769384&waypoints=1.36,103.83&travelmode=driving&dir_action=navigate",
             state.googleMapsUrl,
         )
         // Once past the stop, only the finish is left.
-        val past = state.copy(cars = listOf(car("a", route.project(path[4]).metersAlong)))
+        val past = state.copy(cars = listOf(car("a", route.project(p(4)).metersAlong)))
         assertEquals("Woodlands", past.nextTargetName)
         assertFalse(past.googleMapsUrl.contains("waypoints"))
     }
@@ -85,8 +88,8 @@ class ConvoyFlowTest {
         assertNotNull(gathering.myCarId)
 
         // A GPS fix far from the meeting point doesn't check you in; one at it does.
-        assertFalse(ConvoySimulator.updateMyPosition(path[6]))
-        assertTrue(ConvoySimulator.updateMyPosition(path[0]))
+        assertFalse(ConvoySimulator.updateMyPosition(p(6)))
+        assertTrue(ConvoySimulator.updateMyPosition(p(0)))
         assertTrue(ConvoySimulator.MY_CAR_ID in ConvoySimulator.current().checkedInIds)
 
         ConvoySimulator.setOff()
@@ -96,6 +99,6 @@ class ConvoyFlowTest {
 
         ConvoySimulator.endConvoy()
         assertTrue(ConvoySimulator.current().isEnded)
-        assertFalse(ConvoySimulator.updateMyPosition(path[1]))
+        assertFalse(ConvoySimulator.updateMyPosition(p(1)))
     }
 }

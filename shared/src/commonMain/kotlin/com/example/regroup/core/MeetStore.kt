@@ -329,21 +329,13 @@ object MeetStore {
         Watcher(sharedScope.launch { account.collect { onChange(it) } })
 }
 
-/** Demo meets around Singapore. Routes are rough; real road routes come from the navigation service. */
+/** Demo meets around Singapore, on real road routes (see [SampleRoutes]). */
 object SampleMeets {
     private const val HOUR_MS = 60L * 60 * 1000
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
-    /** The road shape of the demo route, Marina Bay to Woodlands. */
-    val sundayRunPath = listOf(
-        LatLng(1.2834, 103.8607),
-        LatLng(1.3000, 103.8450),
-        LatLng(1.3300, 103.8420),
-        LatLng(1.3600, 103.8300),
-        LatLng(1.3900, 103.8050),
-        LatLng(1.4200, 103.7800),
-        LatLng(1.4430, 103.7690),
-    )
+    /** The road shape of the demo route, Marina Bay to Woodlands, along real roads. */
+    val sundayRunPath: List<LatLng> get() = SampleRoutes.sundayRun
 
     // 23:00 UTC is 7 am in Singapore, where the demo meets are.
     private fun dayAt(nowEpochMs: Long, daysAhead: Int, hourSgt: Int): Long =
@@ -362,7 +354,7 @@ object SampleMeets {
         organiser = "Aisha",
         startsAtEpochMs = startsAt,
         meetingPoint = Place("Marina Bay car park", sundayRunPath.first()),
-        stops = listOf(Place("Fuel stop, Thomson", sundayRunPath[3])),
+        stops = listOf(Place("Fuel stop, Thomson", LatLng(1.36001, 103.83057))),
         destination = Place("Woodlands waterfront", sundayRunPath.last()),
         maxCars = 12,
         notes = "Easy pace, no racing. Breakfast at the end.",
@@ -386,6 +378,7 @@ object SampleMeets {
         meetingPoint = Place("East Coast Park, carpark C2", LatLng(1.3010, 103.9120)),
         stops = emptyList(),
         destination = Place("Changi Village", LatLng(1.3890, 103.9880)),
+        path = SampleRoutes.eastCoast,
         maxCars = 4,
         notes = "Small group. Supper at Changi Village.",
         rsvps = listOf(
@@ -405,6 +398,7 @@ object SampleMeets {
         meetingPoint = Place("Woodlands meeting point", LatLng(1.4430, 103.7690)),
         stops = listOf(Place("Causeway checkpoint", LatLng(1.4630, 103.7680))),
         destination = Place("Desaru Coast", LatLng(1.5530, 104.2600)),
+        path = SampleRoutes.desaru,
         maxCars = 6,
         notes = "Passports, Touch 'n Go card and a full tank before the checkpoint.",
         rsvps = listOf(

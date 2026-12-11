@@ -28,7 +28,7 @@ object RoadRoutes {
         if (places.size < 2) return null
         return try {
             val coords = places.joinToString(";") { "${it.lng},${it.lat}" }
-            val body = client.get("$baseUrl/route/v1/driving/$coords?overview=simplified&geometries=geojson").bodyAsText()
+            val body = client.get("$baseUrl/route/v1/driving/$coords?overview=full&geometries=geojson").bodyAsText()
             parse(body)
         } catch (e: Throwable) {
             null
