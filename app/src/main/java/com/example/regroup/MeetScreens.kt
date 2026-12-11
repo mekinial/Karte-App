@@ -133,7 +133,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     Scaffold(
         // The main action stays at the bottom of the screen, within thumb reach.
         bottomBar = {
-            androidx.compose.material3.Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
                 Row(
                     Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
