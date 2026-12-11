@@ -194,6 +194,28 @@ object MeetStore {
         return meet
     }
 
+    /** Whether you organise [meet] (and so may cancel it). */
+    fun isMine(meet: Meet): Boolean =
+        if (meet.demo) meet.organiser == myName() else meet.organiserId.isNotEmpty() && meet.organiserId == cloud?.userId
+
+    /** Cancels a meet you organise: it disappears for everyone, with its answers. */
+    fun cancel(meetId: String) {
+        val meet = meet(meetId) ?: return
+        if (!isMine(meet)) return
+        _meets.update { list -> list.filterNot { it.id == meetId } }
+        val c = cloud
+        if (!meet.demo && c != null) {
+            sharedScope.launch {
+                try {
+                    c.deleteMeet(meetId)
+                } catch (e: Throwable) {
+                    _account.update { it.copy(notice = "Couldn't cancel ${meet.title}: ${e.message}") }
+                }
+                refreshNow()
+            }
+        }
+    }
+
     /** Calls [onChange] with every new list, on a background thread. For Swift. */
     fun watch(onChange: (List<Meet>) -> Unit): Watcher =
         Watcher(sharedScope.launch { meets.collect { onChange(it) } })

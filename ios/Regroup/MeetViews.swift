@@ -121,6 +121,7 @@ struct MeetDetailView: View {
     @EnvironmentObject private var router: Router
     @Environment(\.openURL) private var openURL
     @State private var fullAlert = false
+    @State private var confirmingCancel = false
 
     var body: some View {
         Group {
@@ -187,6 +188,11 @@ struct MeetDetailView: View {
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
             }
+            if MeetStore.shared.isMine(meet: meet) {
+                Section {
+                    Button("Cancel this meet", role: .destructive) { confirmingCancel = true }
+                }
+            }
             Section("Scan to open this meet") {
                 InviteQRView(link: meet.inviteLink)
                     .frame(maxWidth: .infinity)
@@ -194,6 +200,15 @@ struct MeetDetailView: View {
         }
         .navigationTitle(meet.title)
         .alert("This meet is full", isPresented: $fullAlert) {}
+        .confirmationDialog("Cancel \(meet.title)?", isPresented: $confirmingCancel, titleVisibility: .visible) {
+            Button("Cancel meet", role: .destructive) {
+                MeetStore.shared.cancel(meetId: meet.id)
+                router.path = []
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("It disappears for everyone, with all their answers. This can't be undone.")
+        }
     }
 
     private func answerButton(_ title: String, _ status: RsvpStatus, _ mine: RsvpStatus?, _ meet: Meet) -> some View {

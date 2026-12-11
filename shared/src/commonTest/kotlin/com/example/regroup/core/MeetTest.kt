@@ -113,4 +113,15 @@ class MeetTest {
         assertTrue(MeetStore.rsvp(open.id, going("Newcomer")))
         assertEquals(RsvpStatus.GOING, MeetStore.meet(open.id)?.rsvpOf("Newcomer")?.status)
     }
+
+    @Test
+    fun onlyTheOrganiserCanCancelAMeet() {
+        MeetStore.load(0)
+        val mine = MeetStore.create(draft("Cancel me"), MeetStore.myName(), "My car", nowEpochMs = 0)!!
+        val someoneElses = MeetStore.current().first { it.organiser != MeetStore.myName() }
+        MeetStore.cancel(someoneElses.id)
+        assertTrue(MeetStore.meet(someoneElses.id) != null, "a meet you don't organise stays")
+        MeetStore.cancel(mine.id)
+        assertNull(MeetStore.meet(mine.id))
+    }
 }

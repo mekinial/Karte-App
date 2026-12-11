@@ -162,6 +162,19 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
+            if (MeetStore.isMine(meet)) {
+                var confirming by remember { mutableStateOf(false) }
+                TextButton(onClick = { confirming = true }) { Text("Cancel this meet", color = androidx.compose.ui.graphics.Color(0xFFC62828)) }
+                if (confirming) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirming = false },
+                        title = { Text("Cancel ${meet.title}?") },
+                        text = { Text("It disappears for everyone, with all their answers. This can't be undone.") },
+                        confirmButton = { TextButton(onClick = { MeetStore.cancel(meet.id); onBack() }) { Text("Cancel meet") } },
+                        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep it") } },
+                    )
+                }
+            }
             Text(
                 "Your location is shared with this convoy only from Start convoy until End convoy. " +
                     "Nothing is shared between meets.",
