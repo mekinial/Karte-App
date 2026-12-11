@@ -13,79 +13,53 @@ struct ConvoyView: View {
 
     var body: some View {
         let state = store.state
-        VStack(spacing: 10) {
-            StatusBanner(state: state)
-            if let prompt = state.myPrompt {
-                LeaderPrompt(text: prompt)
-            }
-            Text(myLine(state))
-                .font(.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Map(position: $camera) {
-                // A dark casing under a bright line, so the route reads over 3D buildings.
-                MapPolyline(coordinates: state.route.points.map(coordinate))
-                    .stroke(Color(red: 0.04, green: 0.24, blue: 0.12).opacity(0.6), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: state.route.points.map(coordinate))
-                    .stroke(Color(red: 0.17, green: 0.83, blue: 0.43), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                ForEach(state.cars, id: \.id) { car in
-                    Annotation(car.driver, coordinate: position(of: car, in: state)) {
-                        Circle()
-                            .fill(color(of: car, in: state))
-                            .stroke(.white, lineWidth: 2)
-                            .frame(width: 18, height: 18)
-                    }
+        // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top and the
+        // controls sit in a panel at the bottom. Both are safe-area insets, so the map keeps the
+        // convoy centred in the part you can see.
+        Map(position: $camera) {
+            // A dark casing under a bright line, so the route reads over 3D buildings.
+            MapPolyline(coordinates: state.route.points.map(coordinate))
+                .stroke(Color(red: 0.04, green: 0.24, blue: 0.12).opacity(0.6), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+            MapPolyline(coordinates: state.route.points.map(coordinate))
+                .stroke(Color(red: 0.17, green: 0.83, blue: 0.43), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            ForEach(state.cars, id: \.id) { car in
+                Annotation(car.id == state.myCarId ? "You" : car.driver, coordinate: position(of: car, in: state)) {
+                    Circle()
+                        .fill(color(of: car, in: state))
+                        .stroke(.white, lineWidth: 2.5)
+                        .frame(width: car.id == state.myCarId ? 22 : 18, height: car.id == state.myCarId ? 22 : 18)
+                        .shadow(radius: 2)
                 }
             }
-            // Apple's own 3D map: real buildings and terrain where Apple has them, free with MapKit.
-            .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: true))
-            .mapControls { MapCompass(); MapPitchToggle() }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-
-            if state.isEnded {
-                Text("Your location is no longer shared with this convoy.")
-                Button("Back to meets") { dismiss() }
-                    .buttonStyle(.borderedProminent)
-            } else if state.isGathering {
-                HStack {
-                    Button("Set off now") { ConvoySession.shared.setOff() }
-                        .buttonStyle(.borderedProminent)
-                    Button("Directions to the start") {
-                        openURL(NavigationHandoff.waze(to: state.route.start))
-                    }
-                    .buttonStyle(.bordered)
-                }
-            } else {
-                HStack {
-                    Button("Waze to \(state.nextTargetName)") { openURL(URL(string: state.wazeUrl)!) }
-                        .lineLimit(1)
-                    Button("Google Maps") { openGoogleMaps(state.googleMapsUrl) }
-                }
-                .buttonStyle(.borderedProminent)
-
-                HStack {
-                    Button("Regroup") { ConvoySession.shared.requestRegroup() }
-                    Button("Fuel") { quickCall("Need fuel") }
-                    Button("Stop") { quickCall("Need a stop") }
-                    Button("Pulled over") { quickCall("Pulled over") }
-                }
-                .buttonStyle(.bordered)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(state.messages.prefix(2)), id: \.self) { message in
-                    Text(message).font(.caption)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding()
+        // Apple's own 3D map: real buildings and terrain where Apple has them, free with MapKit.
+        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: true))
+        .mapControls { MapPitchToggle() }
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 8) {
+                StatusBanner(state: state)
+                if let prompt = state.myPrompt {
+                    LeaderPrompt(text: prompt)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+        }
+        .safeAreaInset(edge: .bottom) {
+            controls(state)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
+        }
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             if !state.isEnded {
                 Button("End convoy", role: .destructive) { ConvoySession.shared.endConvoy() }
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Brand.cutOff)
             }
         }
         .onAppear {
@@ -109,6 +83,55 @@ struct ConvoyView: View {
 
     private func quickCall(_ text: String) {
         ConvoySession.shared.sendQuickCall(text: text)
+    }
+
+    @ViewBuilder
+    private func controls(_ state: ConvoyState) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(myLine(state))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if state.isEnded {
+                Text("Your location is no longer shared with this convoy.")
+                Button { dismiss() } label: { Text("Back to meets").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            } else if state.isGathering {
+                HStack {
+                    Button { ConvoySession.shared.setOff() } label: { Text("Set off now").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Directions") { openURL(NavigationHandoff.waze(to: state.route.start)) }
+                        .buttonStyle(.bordered)
+                }
+                .controlSize(.large)
+            } else {
+                HStack {
+                    Button { openURL(URL(string: state.wazeUrl)!) } label: {
+                        Text("Waze to \(state.nextTargetName)").lineLimit(1).frame(maxWidth: .infinity)
+                    }
+                    Button("Maps") { openGoogleMaps(state.googleMapsUrl) }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+
+                // Quick calls: one tap, big targets, the same order as on the car screen.
+                HStack(spacing: 6) {
+                    quickButton("Regroup") { ConvoySession.shared.requestRegroup() }
+                    quickButton("Fuel") { quickCall("Need fuel") }
+                    quickButton("Stop") { quickCall("Need a stop") }
+                    quickButton("Pulled over") { quickCall("Pulled over") }
+                }
+            }
+            ForEach(Array(state.messages.prefix(2)), id: \.self) { message in
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func quickButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
     }
 
     private func myLine(_ state: ConvoyState) -> String {
@@ -194,13 +217,15 @@ private struct StatusBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(state.statusTitle).font(.headline)
-            Text(state.statusDetail).font(.subheadline)
+            Text(state.statusTitle).font(.title3.bold())
+            Text(state.statusDetail).font(.body)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(background, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
     }
 
     private var background: Color {
