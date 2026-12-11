@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
@@ -171,7 +172,7 @@ private fun FloatingPill(onClick: () -> Unit, content: @Composable () -> Unit) {
 private fun QuickCall(text: String, modifier: Modifier, onClick: () -> Unit) {
     // A buzz confirms the tap, so a driver doesn't need to look at the screen.
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    OutlinedButton(
+    FilledTonalButton(
         onClick = {
             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             onClick()
@@ -302,12 +303,17 @@ private fun CardPill(text: String, onClick: () -> Unit) {
     }
 }
 
-/** Waze and Google Maps: the other way to navigate, kept one tap away. */
+/**
+ * Waze and Google Maps: the other way to navigate, kept one tap away but drawn as a quiet line of
+ * links, so the quick calls (the convoy's own buttons) stand out.
+ */
 @Composable
 private fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onWaze, modifier = Modifier.weight(1f).height(44.dp)) { Text("Waze") }
-        OutlinedButton(onClick = onMaps, modifier = Modifier.weight(1f).height(44.dp)) { Text("Google Maps") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Or open in", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(4.dp))
+        TextButton(onClick = onWaze, modifier = Modifier.height(44.dp)) { Text("Waze ↗") }
+        TextButton(onClick = onMaps, modifier = Modifier.height(44.dp)) { Text("Google Maps ↗") }
     }
 }
 

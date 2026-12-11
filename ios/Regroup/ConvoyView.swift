@@ -159,14 +159,18 @@ struct ConvoyView: View {
         }
     }
 
-    /// Waze and Google Maps: the other way to navigate, kept one tap away.
+    /// Waze and Google Maps: the other way to navigate, kept one tap away but drawn as a quiet line of
+    /// links, so the quick calls (the convoy's own buttons) stand out.
     private func otherApps(waze: URL, maps: @escaping () -> Void) -> some View {
-        HStack {
-            Button { openURL(waze) } label: { Text("Waze").frame(maxWidth: .infinity) }
-            Button { maps() } label: { Text("Google Maps").frame(maxWidth: .infinity) }
+        HStack(spacing: 16) {
+            Text("Or open in").foregroundStyle(.secondary)
+            Button { openURL(waze) } label: { Label("Waze", systemImage: "arrow.up.right") }
+            Button { maps() } label: { Label("Google Maps", systemImage: "arrow.up.right") }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
+        .font(.subheadline)
+        .labelStyle(TrailingIcon())
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
     }
 
     private func quickButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -368,4 +372,14 @@ private func cardPill(_ title: String, action: @escaping () -> Void) -> some Vie
     }
     .buttonStyle(.plain)
     .foregroundStyle(.white)
+}
+
+/// "Waze ↗": the text first, then a small arrow saying it leaves the app.
+private struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.title
+            configuration.icon.imageScale(.small)
+        }
+    }
 }
