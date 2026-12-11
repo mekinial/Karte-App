@@ -136,10 +136,10 @@ struct ConvoyView: View {
     }
 
     private func color(of car: Car, in state: ConvoyState) -> Color {
-        if car.id == state.myCarId { return .blue }
+        if car.id == state.myCarId { return Brand.gathering }
         if state.signalLostIds.contains(car.id) { return .gray }
         if state.isGathering && !state.checkedInIds.contains(car.id) { return .gray }
-        return state.cutOffIds.contains(car.id) ? .red : .green
+        return state.cutOffIds.contains(car.id) ? Brand.cutOff : Brand.together
     }
 
     /// The Google Maps app takes the same directions link (with every stop still ahead)
@@ -204,9 +204,9 @@ private struct StatusBanner: View {
     }
 
     private var background: Color {
-        if state.isEnded { return .gray }
-        if state.isGathering { return .blue }
-        return state.isTogether ? .green : .red
+        if state.isEnded { return Brand.ended }
+        if state.isGathering { return Brand.gathering }
+        return state.isTogether ? Brand.together : Brand.cutOff
     }
 }
 
@@ -222,6 +222,7 @@ private struct LeaderPrompt: View {
                 .buttonStyle(.borderedProminent)
         }
         .padding(12)
-        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+        .foregroundStyle(Brand.onWarning)
+        .background(Brand.warningSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

@@ -29,6 +29,7 @@ struct RegroupApp: App {
                     }
             }
             .environmentObject(router)
+            .tint(Brand.green)
             // Invite links look like regroup://meet/<id>.
             .onOpenURL { url in
                 guard url.scheme == "regroup", url.host == "meet" else { return }

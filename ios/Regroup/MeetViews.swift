@@ -18,17 +18,7 @@ struct MeetListView: View {
                 AccountRow(account: store.account) { editingProfile = true }
             }
             ForEach(store.meets, id: \.id) { meet in
-                NavigationLink(value: Screen.meet(meet.id)) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(meet.title).font(.headline)
-                        Text(whenText(meet)).font(.subheadline)
-                        Text("From \(meet.meetingPoint.name) to \(meet.destination.name)")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text("\(meet.going.count) going · \(meet.isFull ? "Full" : "\(meet.spotsLeft) spots left")\(meet.demo ? " · practice" : "")")
-                            .font(.caption).bold()
-                    }
-                    .padding(.vertical, 4)
-                }
+                NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) }
             }
         }
         .refreshable { MeetStore.shared.refresh() }
@@ -160,7 +150,14 @@ struct MeetDetailView: View {
         let mine = MeetStore.shared.myRsvp(meet: meet)?.status
         return List {
             Section {
-                Text("\(whenText(meet)) · organised by \(meet.organiser)")
+                HStack(spacing: 14) {
+                    DateTile(meet: meet)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(meet.title).font(.title3.bold())
+                        Text("\(Date(timeIntervalSince1970: TimeInterval(meet.startsAtEpochMs) / 1000).formatted(date: .omitted, time: .shortened)) · organised by \(meet.organiser)")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
                 Button("Add to calendar") { addingToCalendar = true }
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
                 if meet.demo {
@@ -169,9 +166,8 @@ struct MeetDetailView: View {
                 }
             }
             Section("Route · \(meet.routeSummary)") {
-                Text("Meet at: \(meet.meetingPoint.name)")
-                ForEach(meet.stops, id: \.name) { Text("Stop: \($0.name)") }
-                Text("Finish: \(meet.destination.name)")
+                RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
+                    .padding(.vertical, 4)
                 HStack {
                     Button("Waze to start") { openURL(NavigationHandoff.waze(to: meet.meetingPoint.location)) }
                     Spacer()
@@ -184,11 +180,20 @@ struct MeetDetailView: View {
                     answerButton(MeetStore.shared.canIGo(meet: meet) ? "Going" : "Full", .going, mine, meet)
                         .disabled(!MeetStore.shared.canIGo(meet: meet))
                     answerButton("Maybe", .maybe, mine, meet)
-                    answerButton("Can't make it", .notGoing, mine, meet)
+                    answerButton("Can't", .notGoing, mine, meet)
                 }
             }
             Section("\(meet.going.count) of \(meet.maxCars) cars going") {
-                ForEach(meet.going, id: \.driver) { Text("\($0.driver) · \($0.car)") }
+                ProgressView(value: Double(meet.going.count), total: Double(max(meet.maxCars, 1)))
+                ForEach(meet.going, id: \.driver) { r in
+                    HStack(spacing: 12) {
+                        Initials(name: r.driver)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(r.driver == meet.organiser ? "\(r.driver) · organiser" : r.driver).font(.subheadline.weight(.semibold))
+                            if !r.car.isEmpty { Text(r.car).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
                 if !meet.maybe.isEmpty {
                     Text("Maybe: " + meet.maybe.map(\.driver).joined(separator: ", "))
                         .font(.caption).foregroundStyle(.secondary)
@@ -200,6 +205,8 @@ struct MeetDetailView: View {
                     router.path.append(.convoy)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
                 // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                 .disabled(!meet.demo && mine != .going)
                 ShareLink("Invite drivers", item: "Join \"\(meet.title)\" on Regroup: \(meet.inviteLink)")
@@ -218,6 +225,7 @@ struct MeetDetailView: View {
             }
         }
         .navigationTitle(meet.title)
+        .navigationBarTitleDisplayMode(.inline)
         .alert("This meet is full", isPresented: $fullAlert) {}
         .sheet(isPresented: $editing) { EditMeetView(meet: meet) }
         .sheet(isPresented: $addingToCalendar) { AddToCalendarView(meet: meet).ignoresSafeArea() }
@@ -239,11 +247,51 @@ struct MeetDetailView: View {
             if ok && status == .going { MeetReminders.askIfNeeded() }
         }
         .buttonStyle(.bordered)
-        .tint(mine == status ? .accentColor : .gray)
+        .frame(maxWidth: .infinity)
+        .tint(mine == status ? answerColor(status) : .gray)
+    }
+
+    /// Each answer keeps its meaning's colour: green going, amber maybe, grey can't.
+    private func answerColor(_ status: RsvpStatus) -> Color {
+        switch status {
+        case .going: return Brand.together
+        case .maybe: return Brand.spread
+        default: return Brand.ended
+        }
     }
 
     private func openGoogleMaps(_ place: LatLng) {
         let app = NavigationHandoff.googleMapsApp(to: place)
         openURL(UIApplication.shared.canOpenURL(app) ? app : NavigationHandoff.googleMapsWeb(to: place))
+    }
+}
+
+/// One meet in the list: its day as a calendar tile, the route, and tags for your answer and room left.
+private struct MeetRow: View {
+    let meet: Meet
+
+    var body: some View {
+        let mine = MeetStore.shared.myRsvp(meet: meet)?.status
+        let time = Date(timeIntervalSince1970: TimeInterval(meet.startsAtEpochMs) / 1000).formatted(date: .omitted, time: .shortened)
+        HStack(alignment: .top, spacing: 14) {
+            DateTile(meet: meet)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(meet.title).font(.headline)
+                Text("\(time) · \(meet.meetingPoint.name) → \(meet.destination.name)")
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                HStack(spacing: 6) {
+                    if mine == .going { Pill(text: "You're going", fill: Brand.together, ink: .white) }
+                    if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
+                    if meet.isFull {
+                        Pill(text: "Full", fill: Brand.cutOff.opacity(0.15), ink: Brand.cutOff)
+                    } else {
+                        Pill(text: "\(meet.going.count)/\(meet.maxCars) cars")
+                    }
+                    if meet.demo { Pill(text: "Practice", outlined: true) }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.vertical, 6)
     }
 }
