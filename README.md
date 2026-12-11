@@ -59,4 +59,4 @@
 - Road routes between places (a new meet runs in a straight line between its places)
 - Location sharing with the screen off
 - Map tiles allowed in a released Android app (see `docs/BACKEND.md`)
-- App icons
+- iPhone app icon (Android has a placeholder)
