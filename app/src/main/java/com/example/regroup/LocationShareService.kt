@@ -57,10 +57,12 @@ class LocationShareService : Service() {
             notification(ConvoySession.current().title),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
         )
-        if (manager == null) startUpdates()
-        // Stop as soon as the convoy ends, however it ended (this phone, the organiser, or the car screen).
-        scope.launch {
-            ConvoySession.state.map { it.isEnded }.distinctUntilChanged().collect { ended -> if (ended) stopSelf() }
+        if (manager == null) {
+            startUpdates()
+            // Stop as soon as the convoy ends, however it ended (this phone, the organiser, or the car screen).
+            scope.launch {
+                ConvoySession.state.map { it.isEnded }.distinctUntilChanged().collect { ended -> if (ended) stopSelf() }
+            }
         }
         _running.value = true
         return START_NOT_STICKY
