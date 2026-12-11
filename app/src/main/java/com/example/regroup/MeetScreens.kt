@@ -40,6 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -110,69 +113,120 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
         }
     }
 
-    Scaffold { padding ->
+    Scaffold(
+        // The main action stays at the bottom of the screen, within thumb reach.
+        bottomBar = {
+            androidx.compose.material3.Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // A shared meet's convoy is for drivers who are going; practice meets can be watched.
+                    Button(
+                        enabled = meet.demo || mine == RsvpStatus.GOING,
+                        onClick = { onStartConvoy(meet) },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) { Text("Start convoy", style = MaterialTheme.typography.titleMedium) }
+                    OutlinedButton(
+                        onClick = {
+                            val text = "Join \"${meet.title}\" on Regroup: ${meet.inviteLink}"
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                            context.startActivity(Intent.createChooser(send, "Invite drivers"))
+                        },
+                        modifier = Modifier.height(52.dp),
+                    ) { Text("Invite") }
+                }
+            }
+        },
+    ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(12.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(onClick = onBack) { Text("‹ All meets") }
-            Text(meet.title, style = MaterialTheme.typography.headlineSmall)
-            Text("${whenText(meet)} · organised by ${meet.organiser}")
-            TextButton(onClick = {
-                // The phone's calendar app adds it; Regroup needs no calendar permission.
-                val add = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                    .putExtra(CalendarContract.Events.TITLE, meet.title)
-                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, meet.startsAtEpochMs)
-                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, meet.estimatedEndEpochMs)
-                    .putExtra(CalendarContract.Events.EVENT_LOCATION, meet.meetingPoint.name)
-                    .putExtra(CalendarContract.Events.DESCRIPTION, meet.calendarNotes)
-                runCatching { context.startActivity(add) }
-                    .onFailure { Toast.makeText(context, "No calendar app found", Toast.LENGTH_SHORT).show() }
-            }) { Text("Add to calendar") }
-            if (meet.notes.isNotBlank()) Text(meet.notes, style = MaterialTheme.typography.bodyMedium)
-            if (meet.demo) Text("Practice meet: only on this phone, and its convoy is simulated.", style = MaterialTheme.typography.bodySmall)
-
-            HorizontalDivider()
-            Text("Route · ${meet.routeSummary}", fontWeight = FontWeight.Bold)
-            Text("Meet at: ${meet.meetingPoint.name}")
-            meet.stops.forEach { Text("Stop: ${it.name}") }
-            Text("Finish: ${meet.destination.name}")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) }) { Text("Waze to start") }
-                OutlinedButton(onClick = { NavigationHandoff.openGoogleMaps(context, meet.meetingPoint.location) }) { Text("Maps to start") }
+            TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹ All meets") }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                DateBlock(meet)
+                Column(Modifier.weight(1f)) {
+                    Text(meet.title, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "${timeText(meet)} · organised by ${meet.organiser}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (meet.notes.isNotBlank()) Text(meet.notes, style = MaterialTheme.typography.bodyLarge)
+            if (meet.demo) {
+                Pill("Practice meet: only on this phone, and its convoy is simulated", signals.warningSurface, signals.onWarningSurface)
             }
 
-            HorizontalDivider()
-            Text("Are you coming?", fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = mine == RsvpStatus.GOING,
-                    enabled = MeetStore.canIGo(meet),
-                    onClick = { answer(RsvpStatus.GOING) },
-                    label = { Text(if (MeetStore.canIGo(meet)) "Going" else "Full") },
+            SectionCard {
+                SectionLabel("Are you coming?")
+                val s = signals
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnswerButton(
+                        if (MeetStore.canIGo(meet)) "Going" else "Full", mine == RsvpStatus.GOING, s.together,
+                        enabled = MeetStore.canIGo(meet), modifier = Modifier.weight(1f),
+                    ) { answer(RsvpStatus.GOING) }
+                    AnswerButton("Maybe", mine == RsvpStatus.MAYBE, s.spread, modifier = Modifier.weight(1f)) { answer(RsvpStatus.MAYBE) }
+                    AnswerButton("Can't", mine == RsvpStatus.NOT_GOING, s.ended, modifier = Modifier.weight(1f)) { answer(RsvpStatus.NOT_GOING) }
+                }
+                TextButton(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                    onClick = {
+                        // The phone's calendar app adds it; Regroup needs no calendar permission.
+                        val add = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                            .putExtra(CalendarContract.Events.TITLE, meet.title)
+                            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, meet.startsAtEpochMs)
+                            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, meet.estimatedEndEpochMs)
+                            .putExtra(CalendarContract.Events.EVENT_LOCATION, meet.meetingPoint.name)
+                            .putExtra(CalendarContract.Events.DESCRIPTION, meet.calendarNotes)
+                        runCatching { context.startActivity(add) }
+                            .onFailure { Toast.makeText(context, "No calendar app found", Toast.LENGTH_SHORT).show() }
+                    },
+                ) { Text("+ Add to calendar") }
+            }
+
+            SectionCard {
+                SectionLabel("Route · ${meet.routeSummary}")
+                RouteTimeline(meet.meetingPoint.name, meet.stops.map { it.name }, meet.destination.name)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) }) { Text("Waze to start") }
+                    OutlinedButton(onClick = { NavigationHandoff.openGoogleMaps(context, meet.meetingPoint.location) }) { Text("Maps to start") }
+                }
+            }
+
+            SectionCard {
+                SectionLabel("${meet.going.size} of ${meet.maxCars} cars going")
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (meet.going.size.toFloat() / meet.maxCars.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    drawStopIndicator = {},
                 )
-                FilterChip(selected = mine == RsvpStatus.MAYBE, onClick = { answer(RsvpStatus.MAYBE) }, label = { Text("Maybe") })
-                FilterChip(selected = mine == RsvpStatus.NOT_GOING, onClick = { answer(RsvpStatus.NOT_GOING) }, label = { Text("Can't make it") })
+                meet.going.forEach { r ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Initials(r.driver)
+                        Column {
+                            Text(r.driver + if (r.driver == meet.organiser) " · organiser" else "", style = MaterialTheme.typography.titleSmall)
+                            if (r.car.isNotBlank()) {
+                                Text(r.car, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (meet.maybe.isNotEmpty()) {
+                    Text(
+                        "Maybe: " + meet.maybe.joinToString { it.driver },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
-            Text("${meet.going.size} of ${meet.maxCars} cars going", fontWeight = FontWeight.Bold)
-            meet.going.forEach { Text("${it.driver} · ${it.car}") }
-            if (meet.maybe.isNotEmpty()) {
-                Text("Maybe: " + meet.maybe.joinToString { it.driver }, style = MaterialTheme.typography.bodySmall)
-            }
-
-            HorizontalDivider()
-            Row {
-                // A shared meet's convoy is for drivers who are going; practice meets can be watched.
-                Button(enabled = meet.demo || mine == RsvpStatus.GOING, onClick = { onStartConvoy(meet) }) { Text("Start convoy") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = {
-                    val text = "Join \"${meet.title}\" on Regroup: ${meet.inviteLink}"
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                    context.startActivity(Intent.createChooser(send, "Invite drivers"))
-                }) { Text("Invite") }
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR" else "QR code") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
             }
             if (showQr) {
                 InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
@@ -183,7 +237,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 TextButton(onClick = { editing = true }) { Text("Edit time, cars or notes") }
                 if (editing) EditMeetDialog(meet) { editing = false }
                 var confirming by remember { mutableStateOf(false) }
-                TextButton(onClick = { confirming = true }) { Text("Cancel this meet", color = androidx.compose.ui.graphics.Color(0xFFC62828)) }
+                TextButton(onClick = { confirming = true }) { Text("Cancel this meet", color = MaterialTheme.colorScheme.error) }
                 if (confirming) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { confirming = false },
@@ -198,26 +252,41 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 "Your location is shared with this convoy only from Start convoy until End convoy. " +
                     "Nothing is shared between meets.",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp),
             )
         }
     }
 }
 
-private fun label(status: RsvpStatus) = when (status) {
-    RsvpStatus.GOING -> "going"
-    RsvpStatus.MAYBE -> "maybe"
-    RsvpStatus.NOT_GOING -> "not going"
+@Composable
+private fun SectionCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
 }
 
-/** An invite link opened before the meet has loaded, or for a meet that no longer exists. */
+/** One of the three answers: filled in its colour when chosen. */
 @Composable
-private fun MissingMeet(online: Boolean, onBack: () -> Unit) {
-    Scaffold { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(onClick = onBack) { Text("‹ All meets") }
-            Text(if (online) "This meet isn't listed. It may have been cancelled." else "Loading this meet…")
-            if (online) OutlinedButton(onClick = { MeetStore.refresh() }) { Text("Try again") }
-        }
+private fun AnswerButton(
+    text: String,
+    selected: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    if (selected) {
+        Button(
+            onClick = onClick, enabled = enabled, modifier = modifier.height(46.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
+        ) { Text("✓ $text", maxLines = 1) }
+    } else {
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.height(46.dp)) { Text(text, maxLines = 1) }
     }
 }
 
@@ -255,3 +324,22 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
         }
     }
 }
+
+private fun label(status: RsvpStatus) = when (status) {
+    RsvpStatus.GOING -> "going"
+    RsvpStatus.MAYBE -> "maybe"
+    RsvpStatus.NOT_GOING -> "not going"
+}
+
+/** An invite link opened before the meet has loaded, or for a meet that no longer exists. */
+@Composable
+private fun MissingMeet(online: Boolean, onBack: () -> Unit) {
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(onClick = onBack) { Text("‹ All meets") }
+            Text(if (online) "This meet isn't listed. It may have been cancelled." else "Loading this meet…")
+            if (online) OutlinedButton(onClick = { MeetStore.refresh() }) { Text("Try again") }
+        }
+    }
+}
+
