@@ -89,7 +89,8 @@ jobs:
 
       # Puts the latest pictures on the "screenshots" branch, to look at on GitHub (phone or computer).
       - name: Publish the screenshots to the screenshots branch
-        if: always() && github.ref == 'refs/heads/master'
+        # Not when cancelled (a newer push took over), so half-finished runs don't replace good pictures.
+        if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
         run: |
           cd screenshots
           rm -f manifest.json
