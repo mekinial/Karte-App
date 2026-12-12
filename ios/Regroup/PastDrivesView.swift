@@ -114,7 +114,7 @@ struct PastDrivesView: View {
 
     private func titleBlock(_ drive: PastDrive) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            // The same "SUN 14 DEC 2026" as Android, from the shared code.
+            // The same "MON 14 DEC 2026" as Android, from the shared code.
             Text(drive.dateText)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)

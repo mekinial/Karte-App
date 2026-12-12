@@ -334,7 +334,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 }
             }
             Text(
-                "Your location is shared with this convoy only from Start convoy until End convoy. " +
+                "Your location is shared with this convoy only from Start convoy until you end or leave the convoy. " +
                     "Nothing is shared between meets.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -97,6 +97,8 @@ fun ConvoyScreen(onBack: () -> Unit) {
     // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top,
     // and the controls sit in a panel at the bottom within thumb reach.
     var askEnd by remember { mutableStateOf(false) }
+    // The question goes away if the convoy ends meanwhile (the organiser, the notification, the car).
+    LaunchedEffect(state.isEnded) { if (state.isEnded) askEnd = false }
     var topPx by remember { mutableIntStateOf(0) }
     var bottomPx by remember { mutableIntStateOf(0) }
     var sidePx by remember { mutableIntStateOf(0) }
@@ -119,7 +121,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 if (!state.isEnded) {
                     // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
-                    val ending = EndConvoyText.forState(state)
+                    val ending = EndConvoyText.forState(state, practice = !ConvoySession.isLive)
                     FloatingPill(onClick = { askEnd = true }) {
                         Text(ending.button, color = signals.cutOff, fontWeight = FontWeight.SemiBold)
                     }

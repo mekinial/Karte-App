@@ -102,6 +102,8 @@ object TurnByTurn {
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var session = 0
+    /** The places the running directions drive through, in order, with their names. */
+    private var targets: List<NavPoint> = emptyList()
     private var job: Job? = null
     private var stateJob: Job? = null
     private var endJob: Job? = null
@@ -146,6 +148,7 @@ object TurnByTurn {
         arrivedJob?.cancel()
         arrivedJob = null
         val mine = ++session
+        this.targets = targets
         _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted, to = to)
         LocationShareService.start(context)
         // Directions end with the convoy, also with the screen off (the convoy screen isn't watching then).
@@ -240,9 +243,8 @@ object TurnByTurn {
             is TripState.Navigating -> {
                 // Name the place the directions are heading for now (the next stop, then the finish),
                 // so the notification says "Directions to <that place>", not the finish all along.
-                trip.remainingWaypoints.firstOrNull { it.kind == WaypointKind.BREAK }
-                    ?.let { LocationNotice.placeAt(ConvoySession.current(), LatLng(it.coordinate.lat, it.coordinate.lng)) }
-                    ?.let { to = it }
+                // Taken from its place in the list (targets[size - remaining]), never guessed from distance.
+                LocationNotice.currentTarget(targets, trip.remainingWaypoints.size)?.let { to = it }
                 val visual = trip.visualInstruction
                 val primary = visual?.primaryContent
                 val step = trip.remainingSteps.firstOrNull()

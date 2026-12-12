@@ -302,7 +302,7 @@ struct MeetDetailView: View {
                     Button("Show QR code") { showingQR = true }
                 }
             } footer: {
-                Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
+                Text("Your location is shared with this convoy only from Start convoy until you end or leave the convoy. Nothing is shared between meets.")
             }
             if MeetStore.shared.isMine(meet: meet) {
                 Section {

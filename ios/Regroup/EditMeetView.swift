@@ -25,7 +25,7 @@ struct EditMeetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                DatePicker("Starts", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                 Stepper("Most cars: \(maxCars)", value: $maxCars, in: 2...50)
                 Section("Notes for drivers") {
                     TextField("Notes", text: $notes, axis: .vertical)

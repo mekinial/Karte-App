@@ -81,7 +81,7 @@ data class PastDrive(
     val headlineIsGood: Boolean
         get() = convoyStarted && came.isNotEmpty() && arrivedCount == came.size
 
-    /** "SUN 14 DEC 2026", in this phone's time zone: the same on both phones. */
+    /** "MON 14 DEC 2026", in this phone's time zone: the same on both phones. */
     val dateText: String get() = driveDate(startsAtEpochMs, TimeZone.currentSystemDefault())
 
     /** What a screen reader says for the card, and the hint for tapping it. */
@@ -134,7 +134,7 @@ data class PastDrive(
 private val DAYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 private val MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
-/** "SUN 14 DEC 2026": a past drive's day, the same words on both phones. */
+/** "MON 14 DEC 2026": a past drive's day, the same words on both phones. */
 fun driveDate(epochMs: Long, zone: TimeZone): String {
     val d = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(zone)
     return "${DAYS[d.dayOfWeek.isoDayNumber - 1]} ${d.dayOfMonth} ${MONTHS[d.monthNumber - 1]} ${d.year}"

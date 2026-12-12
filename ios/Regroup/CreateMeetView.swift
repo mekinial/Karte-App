@@ -16,11 +16,6 @@ struct CreateMeetView: View {
     @State private var notes = ""
     @State private var tried = false
 
-    init() {
-        // 15-minute steps in the time picker, the same as Android's Start time buttons (StartTimes in shared).
-        UIDatePicker.appearance().minuteInterval = Int(StartTimes.shared.STEP_MINUTES)
-    }
-
     private var draft: MeetDraft {
         MeetDraft(
             title: title,

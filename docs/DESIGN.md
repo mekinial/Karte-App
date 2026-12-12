@@ -185,7 +185,8 @@ and no one's positions, only the meet's own route.
 
 One tap never ends a convoy from the phone screen. The organiser's button reads "End convoy" and asks
 "End the convoy for everyone?" (End for everyone, in red / Keep driving). Everyone else's reads
-"Leave convoy" and asks "Leave the convoy?" (Leave / Stay). The words live in `EndConvoyText`
+"Leave convoy" and asks "Leave the convoy?" (Leave / Stay). A practice convoy reads "End practice"
+(it stops the whole simulated drive, whoever taps it). The words live in `EndConvoyText`
 (shared). The Android notification's button follows the same role but doesn't ask: a notification
 can't ask without opening the app, and it is the way to stop sharing your location from anywhere.
 The car screens have no End button.

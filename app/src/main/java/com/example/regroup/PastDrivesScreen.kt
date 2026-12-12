@@ -36,8 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.heightIn
@@ -142,22 +144,23 @@ private fun PastDriveCard(drive: PastDrive, expanded: Boolean, onToggle: () -> U
             color = if (drive.headlineIsGood) signals.together else MaterialTheme.colorScheme.onSurface,
         )
     }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    // A card with nobody to show isn't a button at all (not a "disabled" one for TalkBack to announce).
     Card(
-        onClick = onToggle,
-        enabled = drive.hasPeople,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {
-            contentDescription = drive.spokenLabel
-            if (drive.hasPeople) {
-                stateDescription = if (expanded) "Expanded" else "Collapsed"
-                onClick(label = drive.spokenHint(expanded)) { onToggle(); true }
-            }
-        },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            disabledContentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+            .then(
+                if (drive.hasPeople) {
+                    Modifier.clickable(onClickLabel = drive.spokenHint(expanded), role = Role.Button, onClick = onToggle)
+                } else {
+                    Modifier
+                },
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = drive.spokenLabel
+                if (drive.hasPeople) stateDescription = if (expanded) "Expanded" else "Collapsed"
+            },
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

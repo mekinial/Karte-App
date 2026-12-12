@@ -113,7 +113,7 @@ object MeetStore {
                 } else {
                     _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
                     refreshNow()
-                    checkOrganiser(c)
+                    launch { checkOrganiser(c) } // a child of connectJob: an account switch cancels it
                     listenForChanges(c)
                 }
             } catch (e: Throwable) {
@@ -250,15 +250,16 @@ object MeetStore {
     }
 
     /**
-     * Asks the backend once per sign-in whether you've organised a meet, in the background. Meets
-     * still in the list answer it for free (see [showsPastDrives]); this covers older ones.
+     * Asks the backend once per sign-in whether you've organised any meet (one tiny query), so
+     * organisers whose meets have dropped off the list still see Past drives. Runs inside
+     * [connectJob], so switching account cancels it, and an answer for an account that is no longer
+     * signed in here is thrown away.
      */
-    private fun checkOrganiser(c: Cloud) {
-        if (_meets.value.any { !it.demo && isMine(it) }) return
-        sharedScope.launch {
-            val organised = try { c.organisesAnyMeet() } catch (e: CancellationException) { throw e } catch (e: Throwable) { return@launch }
-            _account.update { it.copy(organisedBefore = organised) }
-        }
+    private suspend fun checkOrganiser(c: Cloud) {
+        val asked = c.userId ?: return
+        val organised = try { c.organisesAnyMeet() } catch (e: CancellationException) { throw e } catch (e: Throwable) { return }
+        if (cloud !== c || c.userId != asked) return
+        _account.update { it.copy(organisedBefore = organised) }
     }
 
     /** Whether the meet list offers Past drives: only to organisers, and only while online. */

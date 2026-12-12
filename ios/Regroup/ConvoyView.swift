@@ -156,16 +156,16 @@ struct ConvoyView: View {
         .toolbar {
             if !state.isEnded {
                 // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
-                Button(EndConvoyText.shared.forState(state: state).button, role: .destructive) { askEnd = true }
+                Button(EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive).button, role: .destructive) { askEnd = true }
                     .foregroundStyle(Brand.cutOff)
                     .frame(minHeight: 44)
             }
         }
         .alert(
-            EndConvoyText.shared.forState(state: state).title,
+            EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive).title,
             isPresented: Binding(get: { askEnd && !state.isEnded }, set: { askEnd = $0 })
         ) {
-            let ending = EndConvoyText.shared.forState(state: state)
+            let ending = EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive)
             Button(ending.confirm, role: .destructive) { ConvoySession.shared.endConvoy() }
             Button(ending.cancel, role: .cancel) {}
         }

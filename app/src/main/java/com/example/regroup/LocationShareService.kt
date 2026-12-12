@@ -41,8 +41,9 @@ import kotlinx.coroutines.launch
  * Keeps the phone's location going with the screen off or while Waze or Google Maps is in front,
  * for one of two reasons ([LocationUse]):
  *
- * - Sharing: from Start convoy until End convoy ([ConvoySession.wantsLocation]), your position is
- *   sent to the convoy. The notification names the convoy and has an End convoy button.
+ * - Sharing: from Start convoy until you end or leave it ([ConvoySession.wantsLocation]), your position is
+ *   sent to the convoy. The notification names the convoy and has an End convoy / Leave convoy button
+ *   ([EndConvoyText], by role).
  * - Directions only: in-app turn-by-turn is on but you're only watching the convoy. Nothing is sent
  *   to anyone; the service just keeps the app allowed to use the location (Ferrostar's own GPS
  *   listener in [TurnByTurn]) and to speak. The notification says "Directions to …".
@@ -161,13 +162,13 @@ class LocationShareService : Service() {
 
     private fun notices(): Flow<Pair<LocationUse, LocationNotice.Text>> =
         combine(ConvoySession.state, TurnByTurn.guidance) { state, guide ->
-            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state).button) }
+            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button) }
         }.filterNotNull().distinctUntilChanged()
 
     private fun currentNotice(): Pair<LocationUse, LocationNotice.Text>? {
         val guide = TurnByTurn.guidance.value
         return LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)
-            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s).button) }
+            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button) }
     }
 
     @SuppressLint("MissingPermission") // started only once permission is granted

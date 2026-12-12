@@ -6,7 +6,7 @@ package com.example.regroup.core
  * One tap on its own never ends a convoy from the phone screen.
  */
 object EndConvoyText {
-    /** The button, the question it asks, and its two answers. [forEveryone]: the confirm is destructive for all. */
+    /** The button, the question it asks, and its two answers. [forEveryone]: the confirm ends it for all. */
     data class Wording(
         val button: String,
         val title: String,
@@ -31,9 +31,24 @@ object EndConvoyText {
         forEveryone = false,
     )
 
+    /** A practice convoy is simulated on this phone only: ending it stops the whole practice. */
+    val END_PRACTICE = Wording(
+        button = "End practice",
+        title = "End the practice drive?",
+        confirm = "End practice",
+        cancel = "Keep driving",
+        forEveryone = true,
+    )
+
     /**
-     * Who sees which: the leader's car is the organiser's ([ConvoyState.amLeader], the same check
-     * [LiveConvoy.end] uses to end it for everyone). Everyone else, watchers included, leaves.
+     * Who sees which. [practice]: the convoy is simulated (not [ConvoySession.isLive]), so End stops
+     * all of it, whoever you are. Otherwise the leader's car is the organiser's
+     * ([ConvoyState.amLeader], the same check [LiveConvoy.end] uses to end it for everyone), and
+     * everyone else, watchers included, leaves.
      */
-    fun forState(state: ConvoyState): Wording = if (state.amLeader) END_FOR_EVERYONE else LEAVE
+    fun forState(state: ConvoyState, practice: Boolean): Wording = when {
+        practice -> END_PRACTICE
+        state.amLeader -> END_FOR_EVERYONE
+        else -> LEAVE
+    }
 }

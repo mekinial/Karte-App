@@ -71,14 +71,14 @@ final class ScreenshotTests: XCTestCase {
             }
 
             // The end of the drive: the trip summary.
-            // End (the organiser) or Leave (anyone else) asks first; answer it.
-            let end = app.buttons.matching(NSPredicate(format: "label == 'End convoy' OR label == 'Leave convoy'")).firstMatch
+            // End (organiser), Leave (anyone else) or End practice asks first; answer it.
+            let end = app.buttons.matching(NSPredicate(format: "label == 'End convoy' OR label == 'Leave convoy' OR label == 'End practice'")).firstMatch
             if end.waitForExistence(timeout: 3) {
                 end.tap()
                 sleep(1)
                 snap("07c End convoy question")
-                let confirm = app.alerts.buttons.matching(NSPredicate(format: "label == 'End for everyone' OR label == 'Leave'")).firstMatch
-                if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+                let confirm = app.alerts.buttons.matching(NSPredicate(format: "label == 'End for everyone' OR label == 'Leave' OR label == 'End practice'")).firstMatch
+                if confirm.waitForExistence(timeout: 3), confirm.isHittable { confirm.tap() }
                 sleep(2)
                 snap("08 End of drive")
             }

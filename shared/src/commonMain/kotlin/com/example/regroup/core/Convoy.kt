@@ -392,13 +392,13 @@ data class ConvoyState(
      */
     val navigationPoints: List<NavPoint>
         get() {
-            if (isGathering) return listOf(NavPoint(route.points.first(), passThrough = false))
-            val ahead = stops.map { NavPoint(it.location, false) } + via.map { NavPoint(it, true) }
+            if (isGathering) return listOf(NavPoint(route.points.first(), passThrough = false, name = meetingPointName))
+            val ahead = stops.map { NavPoint(it.location, false, it.name) } + via.map { NavPoint(it, true) }
             return ahead
                 .map { it to route.project(it.location).metersAlong }
                 .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
                 .sortedBy { it.second }
-                .map { it.first } + NavPoint(destination, passThrough = false)
+                .map { it.first } + NavPoint(destination, passThrough = false, name = destinationName)
         }
 
     companion object {
@@ -468,7 +468,8 @@ private val FUEL_WORDS = listOf("fuel", "petrol", "esso", "shell", "caltex", "sp
 internal fun looksLikeFuel(name: String): Boolean = name.lowercase().let { n -> FUEL_WORDS.any { it in n } }
 
 /** A place directions go to: a stop or the finish, or a [passThrough] point the route only drives through. */
-data class NavPoint(val location: LatLng, val passThrough: Boolean)
+/** A place directions drive to. [name] is the meeting point, stop or finish it is; empty for a pass-through point. */
+data class NavPoint(val location: LatLng, val passThrough: Boolean, val name: String = "")
 
 /** A direction arrow on the route: where, and which way it points (degrees from north). */
 data class RouteArrow(val location: LatLng, val heading: Double)
