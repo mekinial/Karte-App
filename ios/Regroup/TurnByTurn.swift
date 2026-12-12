@@ -11,6 +11,12 @@ import Shared
 ///
 /// Only the places to drive to and your own position are sent to the routing server, and only
 /// while you are navigating.
+///
+/// Directions keep going with the screen locked or another app in front, for drivers and for
+/// someone only watching: this has its own GPS (separate from MyLocation, which alone sends your
+/// position to the convoy), allowed to run in the background while directions are on. iOS shows
+/// the blue location pill meanwhile. The GPS stops when directions stop: Cancel/End, leaving the
+/// convoy screen, the convoy ending, or a couple of minutes after arriving.
 @MainActor
 final class TurnByTurn: ObservableObject {
     static let shared = TurnByTurn()
@@ -46,12 +52,20 @@ final class TurnByTurn: ObservableObject {
 
     @Published private(set) var guidance = Guidance()
 
-    private let location = CoreLocationProvider(activityType: .automotiveNavigation, allowBackgroundLocationUpdates: false)
+    /// Runs only between start and stop (or a failure), so background updates are only ever on while
+    /// directions are. Needs the "location" background mode (project.yml).
+    private let location = CoreLocationProvider(activityType: .automotiveNavigation, allowBackgroundLocationUpdates: true)
     private let voice = CleanSpeech()
     private lazy var speech = SpokenInstructionObserver(synthesizer: voice, isMuted: false)
     private var core: FerrostarCore?
     private var updates: AnyCancellable?
     private var task: Task<Void, Never>?
+    /// Goes up with each start and stop, so a late callback from directions already stopped is ignored.
+    private var session = 0
+    /// Stops directions when the convoy ends, also with the screen off (the convoy screen isn't watching then).
+    private var convoyWatcher: Watcher?
+    /// Stops directions (and their GPS) a little while after arriving.
+    private var arrivedTask: Task<Void, Never>?
 
     private init() {}
 
@@ -92,7 +106,20 @@ final class TurnByTurn: ObservableObject {
     func start(targets: [NavPoint]) {
         guard !targets.isEmpty else { return }
         task?.cancel()
+        arrivedTask?.cancel()
+        arrivedTask = nil
+        session += 1
+        let mine = session
         guidance = Guidance(active: true, loading: true, muted: guidance.muted)
+        convoyWatcher?.cancel()
+        // The shared code reports from a background thread; stopping happens on the main one.
+        convoyWatcher = ConvoySession.shared.watch { @Sendable state in
+            guard state.isEnded else { return }
+            Task { @MainActor in
+                let directions = TurnByTurn.shared
+                if directions.session == mine { directions.stop() }
+            }
+        }
         // Directions are spoken over music or a podcast, which dips while they talk, instead of stopping it.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         // Someone only watching a convoy may never have been asked for location.
@@ -130,8 +157,15 @@ final class TurnByTurn: ObservableObject {
     }
 
     func stop() {
+        session += 1
         task?.cancel()
+        arrivedTask?.cancel()
+        arrivedTask = nil
+        convoyWatcher?.cancel()
+        convoyWatcher = nil
         core?.stopNavigation()
+        // Also when stopped while the route was still loading (navigation not started yet).
+        location.stopUpdating()
         speech.stopAndClearQueue()
         guidance = Guidance(muted: guidance.muted)
     }
@@ -186,6 +220,16 @@ final class TurnByTurn: ObservableObject {
             next.rerouting = state.isCalculatingNewRoute
             guidance = next
         case .complete:
+            // Arrived: directions and their GPS stop a little later by themselves, so a phone in a
+            // pocket isn't kept awake for hours (as on Android). The card stays until then.
+            if arrivedTask == nil {
+                let mine = session
+                arrivedTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(LocationNotice.shared.ARRIVED_STOP_MS) * 1_000_000)
+                    guard let self, !Task.isCancelled, self.session == mine else { return }
+                    self.stop()
+                }
+            }
             guidance = Guidance(active: true, instruction: "You've arrived", symbol: "flag.checkered", line: line, arrived: true, muted: guidance.muted)
         case .idle:
             break
