@@ -55,7 +55,8 @@ Notes:
   Cars glide between updates (about 1 s) instead of jumping.
 - **Route previews** on each meet in the list and on the meet page. Android draws a still picture
   with MapLibre's snapshotter; where that comes back empty (the emulator) it uses a small map that
-  can't be moved. iPhone uses MKMapSnapshotter.
+  can't be moved. iPhone always uses a small map that can't be moved (MKMapSnapshotter came
+  back empty on the test iPhone).
 
 ## Turn-by-turn directions
 
