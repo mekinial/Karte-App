@@ -31,6 +31,7 @@ import android.content.pm.PackageManager
 import android.Manifest
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
@@ -138,10 +139,11 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         .clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant),
                 )
                 Text(state.title, style = MaterialTheme.typography.titleMedium)
-                Text(myLine(state, gps), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.trip == null) Text(myLine(state, gps), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
                     state.isEnded -> {
-                        Text("Your location is no longer shared with this convoy.")
+                        state.trip?.let { TripCard(it) }
+                        Text("Your location is no longer shared with this convoy.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back to meets") }
                     }
                     state.isGathering -> {
@@ -172,19 +174,19 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         // In the narrower side panel (landscape) they go two by two so no word is cut off.
                         if (landscape) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
-                                QuickCall("Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                                QuickCall("🔄", "Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
+                                QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCall("Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
-                                QuickCall("Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
+                                QuickCall("☕", "Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                                QuickCall("⚠️", "Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
-                                QuickCall("Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
-                                QuickCall("Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
-                                QuickCall("Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
+                                QuickCall("🔄", "Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
+                                QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                                QuickCall("☕", "Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                                QuickCall("⚠️", "Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
                             }
                         }
                     }
@@ -205,17 +207,33 @@ private fun FloatingPill(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun QuickCall(text: String, modifier: Modifier, onClick: () -> Unit) {
-    // A buzz confirms the tap, so a driver doesn't need to look at the screen.
+private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: () -> Unit) {
+    // A buzz confirms the tap, so a driver doesn't need to look at the screen; the label says "Sent" for a moment too.
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var sentAt by remember { mutableStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(sentAt) {
+        if (sentAt != 0L) {
+            kotlinx.coroutines.delay(2_000)
+            sentAt = 0L
+        }
+    }
+    val sent = sentAt != 0L
     FilledTonalButton(
         onClick = {
             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             onClick()
+            sentAt = System.currentTimeMillis()
         },
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(64.dp),
         contentPadding = PaddingValues(horizontal = 4.dp),
-    ) { Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+        colors = if (sent) androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = signals.together, contentColor = Color.White)
+        else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (sent) "✓" else icon, style = MaterialTheme.typography.titleMedium)
+            Text(if (sent) "Sent" else text, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 
@@ -241,6 +259,7 @@ private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
 @Composable
 private fun StatusBanner(state: ConvoyState, compact: Boolean = false) {
     val color = when {
+        state.isEnded && state.trip?.everyoneArrived == true -> signals.together
         state.isEnded -> signals.ended
         state.isGathering -> signals.gathering
         state.isTogether -> signals.together
@@ -377,5 +396,36 @@ private fun rememberNavigateAction(start: () -> Unit): () -> Unit {
             .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
         if (granted) start()
         else launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+}
+
+/** How the drive went: the last thing drivers see, so it should feel like an arrival, not a switch-off. */
+@Composable
+private fun TripCard(trip: com.example.regroup.core.TripSummary) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (trip.everyoneArrived) "🏁  ${trip.headline}" else trip.headline, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TripStat(trip.distanceValue, "driven", Modifier.weight(1f))
+                TripStat(trip.durationValue, "on the road", Modifier.weight(1f))
+                TripStat(trip.carsValue, if (trip.cars == 1) "car" else "cars", Modifier.weight(1f))
+            }
+            Text(trip.regroupLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun TripStat(value: String, label: String, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

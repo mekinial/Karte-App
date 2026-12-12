@@ -111,3 +111,22 @@ the same page, instead of a bare name prompt over the meet list.
 Release builds shrink the code (R8, rules in `app/proguard-rules.pro`) and drop unused resources,
 other languages and chips no Android 8+ phone uses. One phone's download is about 20 MB (the debug
 build was 31 MB). Turn-by-turn directions, the map and sign-in were checked on the shrunk build.
+
+## The convoy map keeps everyone in view
+
+The map looks at the point halfway between the front and the back car, and zooms out (and flattens a
+little) as they spread apart, so a car that falls behind stays on screen instead of dropping off the
+bottom. `ConvoyState.viewCenterMeters` and `viewSpanMeters` drive both phones' cameras.
+
+## Quick calls you can feel and see
+
+Regroup, Fuel, Stop and Pulled over each carry an icon (🔄 ⛽ ☕ ⚠️) so they can be found without
+reading. They are taller (64 dp / 52 pt), and after a tap the button turns green and reads "✓ Sent"
+for two seconds, on top of the buzz, so a driver knows it went without looking twice.
+
+## The end of the drive
+
+Ending a convoy that set off shows a trip card: a headline ("Everyone made it to …"), distance,
+time on the road, cars, and how often the convoy split. When everyone arrived, the banner turns green
+and reads "Everyone made it". `TripRecorder` (shared) builds it from the convoy's states as they
+happen; nothing extra is sent or stored.

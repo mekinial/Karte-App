@@ -94,6 +94,8 @@ data class ConvoyState(
     val connectionLost: Boolean = false,
     /** Quick calls waiting to go out once the signal is back. */
     val queuedMessages: Int = 0,
+    /** How the drive went; set once the convoy has ended (see [TripRecorder]). */
+    val trip: TripSummary? = null,
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -152,7 +154,7 @@ data class ConvoyState(
     val statusTitle: String
         get() = when (phase) {
             ConvoyPhase.GATHERING -> "Gathering at $meetingPointName"
-            ConvoyPhase.ENDED -> "Convoy ended"
+            ConvoyPhase.ENDED -> if (trip?.everyoneArrived == true) "Everyone made it" else "Convoy ended"
             ConvoyPhase.DRIVING -> when (val s = status) {
                 RegroupStatus.Together -> if (allArrived) "Everyone's arrived" else "Convoy together"
                 is RegroupStatus.Spread -> "${cars(s.cutOff.size)} cut off"
@@ -202,6 +204,25 @@ data class ConvoyState(
     val carsInOrder: List<Car> get() = cars.sortedByDescending { it.metersAlongRoute }
 
     // --- Drawing the convoy on a map (both phones draw the same pieces) ---
+
+    /**
+     * Where the map looks: halfway between the front and the back car, so a car that falls behind
+     * stays in view. [viewSpanMeters] is how much road that is; the map zooms out to fit it.
+     */
+    val viewCenterMeters: Double
+        get() {
+            val order = carsInOrder
+            if (order.isEmpty()) return 0.0
+            return (order.first().metersAlongRoute + order.last().metersAlongRoute) / 2
+        }
+
+    val viewSpanMeters: Double
+        get() {
+            val order = carsInOrder
+            if (order.size < 2) return 0.0
+            return order.first().metersAlongRoute - order.last().metersAlongRoute
+        }
+
 
     private val frontMeters: Double? get() = if (phase == ConvoyPhase.DRIVING) carsInOrder.firstOrNull()?.metersAlongRoute else null
     private val tailMeters: Double? get() = if (phase == ConvoyPhase.DRIVING) carsInOrder.lastOrNull()?.metersAlongRoute else null

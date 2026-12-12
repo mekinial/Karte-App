@@ -427,13 +427,17 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             firstCamera = false
             return
         }
-        val middle = state.carsInOrder.getOrNull(state.cars.size / 2) ?: return
-        val at = state.route.pointAt(middle.metersAlongRoute)
-        val ahead = state.route.pointAt(middle.metersAlongRoute + 120)
+        if (state.cars.isEmpty()) return
+        // Halfway between the front and back car, zoomed out to fit both, so a car cut off stays in view.
+        val centre = state.viewCenterMeters
+        val span = state.viewSpanMeters
+        val at = state.route.pointAt(centre)
+        val ahead = state.route.pointAt(centre + 120)
+        val zoomOut = kotlin.math.ln(maxOf(1.0, span / 450.0)) / kotlin.math.ln(2.0)
         val camera = CameraPosition.Builder()
             .target(org.maplibre.android.geometry.LatLng(at.lat, at.lng))
-            .zoom(if (state.isGathering) 16.5 else 15.5)
-            .tilt(if (state.isGathering) 45.0 else 60.0)
+            .zoom(if (state.isGathering) 16.5 else (15.5 - zoomOut).coerceAtLeast(11.0))
+            .tilt(if (state.isGathering) 45.0 else if (span > 900) 40.0 else 60.0)
             .bearing(if (state.isGathering) map.cameraPosition.bearing else bearingDegrees(at, ahead))
             .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
             .build()

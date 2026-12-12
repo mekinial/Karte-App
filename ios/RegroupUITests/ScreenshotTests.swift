@@ -61,6 +61,14 @@ final class ScreenshotTests: XCTestCase {
             }
             app.swipeUp()
             snap("07 Convoy, buttons")
+
+            // The end of the drive: the trip summary.
+            let end = app.buttons["End convoy"].firstMatch
+            if end.waitForExistence(timeout: 3) {
+                end.tap()
+                sleep(2)
+                snap("08 End of drive")
+            }
         }
 
         app.navigationBars.buttons.firstMatch.tap() // back to the meet page

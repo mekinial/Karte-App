@@ -147,8 +147,8 @@ struct ConvoyView: View {
         .onChange(of: state.myCarId) { _, carId in
             if carId != nil && !state.isEnded { location.start() }
         }
-        // Follow the convoy as it moves, without fighting the driver's own pinch and pan too often.
-        .onChange(of: Int(middleMeters(state) / 150)) {
+        // Follow the convoy as it moves or spreads out, without fighting the driver's own pinch and pan too often.
+        .onChange(of: [Int(state.viewCenterMeters / 150), Int(state.viewSpanMeters / 300)]) {
             guard !nav.guidance.active else { return }
             withAnimation(.easeInOut(duration: 0.9)) { camera = followCamera(store.state) }
         }
@@ -170,11 +170,16 @@ struct ConvoyView: View {
     @ViewBuilder
     private func controls(_ state: ConvoyState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(myLine(state))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            if state.trip == nil {
+                Text(myLine(state))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
             if state.isEnded {
+                if let trip = state.trip { TripCard(trip: trip) }
                 Text("Your location is no longer shared with this convoy.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 Button { dismiss() } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -207,10 +212,10 @@ struct ConvoyView: View {
                 let grid = sideways ? [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
                     : Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
                 LazyVGrid(columns: grid, spacing: 6) {
-                    quickButton("Regroup") { ConvoySession.shared.requestRegroup() }
-                    quickButton("Fuel") { quickCall("Need fuel") }
-                    quickButton("Stop") { quickCall("Need a stop") }
-                    quickButton("Pulled over") { quickCall("Pulled over") }
+                    QuickCallButton(icon: "🔄", title: "Regroup") { ConvoySession.shared.requestRegroup() }
+                    QuickCallButton(icon: "⛽", title: "Fuel") { quickCall("Need fuel") }
+                    QuickCallButton(icon: "☕", title: "Stop") { quickCall("Need a stop") }
+                    QuickCallButton(icon: "⚠️", title: "Pulled over") { quickCall("Pulled over") }
                 }
             }
             ForEach(Array(state.messages.prefix(2)), id: \.self) { message in
@@ -233,21 +238,6 @@ struct ConvoyView: View {
         .frame(minHeight: 44)
     }
 
-    private func quickButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            // A tap you can feel, so a driver doesn't need to look at the screen.
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            action()
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, minHeight: 40)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
-    }
 
     private func myLine(_ state: ConvoyState) -> String {
         if state.isEnded { return "Convoy ended." }
@@ -291,22 +281,19 @@ struct ConvoyView: View {
         }
     }
 
-    private func middleMeters(_ state: ConvoyState) -> Double {
-        let cars = state.carsInOrder
-        return cars.isEmpty ? 0 : cars[cars.count / 2].metersAlongRoute
-    }
-
-    /// Tilted 3D view behind the middle of the convoy, facing the way it drives.
+    /// Tilted 3D view of the whole convoy, facing the way it drives: halfway between the front and
+    /// back car, pulled back to fit both, so a car cut off stays in view.
     private func followCamera(_ state: ConvoyState) -> MapCameraPosition {
-        let m = middleMeters(state)
+        let m = state.viewCenterMeters
+        let span = state.viewSpanMeters
         let at = state.route.pointAt(distance: m)
         let ahead = state.route.pointAt(distance: m + 120)
         let gathering = state.isGathering
         return .camera(MapCamera(
             centerCoordinate: coordinate(at),
-            distance: gathering ? 900 : 1400,
+            distance: gathering ? 900 : max(1400, span * 2.4),
             heading: gathering ? 0 : bearing(from: at, to: ahead),
-            pitch: gathering ? 45 : 60
+            pitch: gathering ? 45 : (span > 900 ? 40 : 60)
         ))
     }
 
@@ -352,7 +339,7 @@ private struct StatusBanner: View {
     }
 
     private var background: Color {
-        if state.isEnded { return Brand.ended }
+        if state.isEnded { return state.trip?.everyoneArrived == true ? Brand.together : Brand.ended }
         if state.isGathering { return Brand.gathering }
         return state.isTogether ? Brand.together : Brand.cutOff
     }
@@ -441,5 +428,71 @@ struct TrailingIcon: LabelStyle {
             configuration.title
             configuration.icon.imageScale(.small)
         }
+    }
+}
+
+/// A quick call: an icon you can find without reading, and its word. After a tap it turns green
+/// and says "Sent" for two seconds, with a tap you can feel, so a driver needn't look twice.
+private struct QuickCallButton: View {
+    let icon: String
+    let title: String
+    let action: () -> Void
+    @State private var sent = false
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            action()
+            withAnimation(.easeOut(duration: 0.15)) { sent = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                withAnimation(.easeOut(duration: 0.3)) { sent = false }
+            }
+        } label: {
+            VStack(spacing: 2) {
+                Text(sent ? "✓" : icon).font(.title3)
+                Text(sent ? "Sent" : title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.bordered)
+        .tint(sent ? Brand.together : nil)
+        .accessibilityLabel(sent ? "\(title), sent" : title)
+    }
+}
+
+/// How the drive went: the last thing drivers see, so it should feel like an arrival, not a switch-off.
+private struct TripCard: View {
+    let trip: TripSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(trip.everyoneArrived ? "🏁  \(trip.headline)" : trip.headline)
+                .font(.headline)
+            HStack(spacing: 8) {
+                stat(trip.distanceValue, "driven")
+                stat(trip.durationValue, "on the road")
+                stat(trip.carsValue, trip.cars == 1 ? "car" : "cars")
+            }
+            Text(trip.regroupLine)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }

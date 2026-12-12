@@ -32,6 +32,7 @@ object ConvoySession {
     private val started = MutableStateFlow(false)
     /** Counts Start and End taps, so a slow join that was replaced or cancelled is thrown away. */
     private val attempt = MutableStateFlow(0)
+    private val trip = TripRecorder { Clock.System.now().toEpochMilliseconds() }
 
     /** True while showing a convoy with real drivers. */
     val isLive: Boolean get() = mode != Mode.DEMO
@@ -51,6 +52,7 @@ object ConvoySession {
     /** Starts (or joins) [meet]'s convoy, live when the meet is from the backend. */
     fun startConvoy(meet: Meet) {
         started.value = true
+        trip.reset()
         val mine = attempt.value + 1
         attempt.value = mine
         leaveLive()
@@ -160,11 +162,11 @@ object ConvoySession {
             mode = Mode.DEMO
             // Keep showing the ended state rather than jumping back to the practice convoy.
             following?.cancel()
-            _state.value = convoy.state.value
+            _state.value = trip.record(convoy.state.value)
         } else if (mode == Mode.CONNECTING) {
             attempt.value = attempt.value + 1 // the join still under way is dropped when it finishes
             mode = Mode.DEMO
-            _state.value = _state.value.copy(phase = ConvoyPhase.ENDED)
+            _state.value = trip.record(_state.value.copy(phase = ConvoyPhase.ENDED))
         } else {
             ConvoySimulator.endConvoy()
         }
@@ -176,8 +178,8 @@ object ConvoySession {
 
     private fun follow(source: StateFlow<ConvoyState>) {
         following?.cancel()
-        _state.value = source.value
-        following = sharedScope.launch { source.collect { _state.value = it } }
+        _state.value = trip.record(source.value)
+        following = sharedScope.launch { source.collect { _state.value = trip.record(it) } }
     }
 
     private fun leaveLive() {
