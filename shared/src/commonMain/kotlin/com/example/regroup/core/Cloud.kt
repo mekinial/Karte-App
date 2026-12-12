@@ -176,6 +176,21 @@ class Cloud(private val client: SupabaseClient) {
             .map { it.toPastDrive() }
     }
 
+    /** Invites everyone who came on your earlier drives to this upcoming meet. Returns how many new invites. */
+    suspend fun invitePastDrivers(meetId: String): Int =
+        client.postgrest.rpc("invite_past_drivers", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<Int>()
+
+    /** The meets you're invited to: meet id to the name of who invited you. */
+    suspend fun myInvites(): Map<String, String> {
+        val id = userId ?: return emptyMap()
+        return client.from("invites")
+            .select(Columns.raw("meet_id, inviter:profiles!invites_invited_by_fkey(display_name)")) {
+                filter { eq("user_id", id) }
+            }
+            .decodeList<InviteRow>()
+            .associate { it.meetId to (it.inviter?.displayName ?: "the organiser") }
+    }
+
     /** Deletes this account and everything it owns, then forgets it on this phone. */
     suspend fun deleteMyAccount() {
         client.postgrest.rpc("delete_my_account")
@@ -198,6 +213,23 @@ class Cloud(private val client: SupabaseClient) {
         channel.subscribe()
         awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
     }
+
+    /**
+     * Emits whenever you're invited to a meet. On its own channel, so a problem with invites
+     * can never stop live updates of meets and answers.
+     */
+    fun inviteChanges(): Flow<Unit> = channelFlow {
+        val channel = client.channel("invite-changes")
+        val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
+        launch { invites.collect { send(Unit) } }
+        channel.subscribe()
+        awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
+    }
+
+    /** Who is invited to [meetId], as far as this account may see (for the live test's privacy check). */
+    internal suspend fun invitedTo(meetId: String): List<String> =
+        client.from("invites").select(Columns.list("user_id")) { filter { eq("meet_id", meetId) } }
+            .decodeList<InvitedUserRow>().map { it.userId }
 
     /** Joins a convoy's private channel. Only drivers going to the meet are let in. */
     suspend fun joinConvoy(convoyId: String): SupabaseConvoyBackend {
@@ -409,6 +441,15 @@ internal data class PastMeetRow(
         )
     }
 }
+
+@Serializable
+internal data class InviteRow(
+    @SerialName("meet_id") val meetId: String,
+    val inviter: NameRow? = null,
+)
+
+@Serializable
+internal data class InvitedUserRow(@SerialName("user_id") val userId: String)
 
 @Serializable
 internal data class ConvoyRow(

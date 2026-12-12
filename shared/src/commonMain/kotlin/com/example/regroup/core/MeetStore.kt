@@ -152,6 +152,8 @@ object MeetStore {
     private fun listenForChanges(c: Cloud) {
         if (listening?.isActive == true) return
         listening = sharedScope.launch {
+            // Invites listen on their own channel and loop, so trouble there can't stop the one below.
+            launch { listenForInvites(c) }
             while (isActive) {
                 try {
                     c.meetChanges().debounce(800).collect { refreshNow() }
@@ -166,6 +168,21 @@ object MeetStore {
         }
     }
 
+    /** Reloads the list when you're invited to a meet. Errors stay here; it retries every minute. */
+    @OptIn(FlowPreview::class)
+    private suspend fun listenForInvites(c: Cloud) {
+        while (sharedScope.isActive) {
+            try {
+                c.inviteChanges().debounce(800).collect { refreshNow() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Ignored: invites still load with every refresh of the list.
+            }
+            delay(60_000)
+        }
+    }
+
     /** Reloads meets from the backend. */
     fun refresh() {
         sharedScope.launch { refreshNow() }
@@ -177,7 +194,9 @@ object MeetStore {
         val c = cloud ?: return
         if (!_account.value.online) return
         try {
-            val fromBackend = c.meets(Clock.System.now().toEpochMilliseconds())
+            // Invites only add a label, so the list still loads if they can't be read.
+            val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
+            val fromBackend = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
@@ -300,6 +319,29 @@ object MeetStore {
             }
         }
     }
+
+    /** Whether you can invite past drivers to [meet]: your shared meet, not started yet, while online. */
+    fun canInvitePastDrivers(meet: Meet, nowEpochMs: Long): Boolean =
+        Invites.canInvite(meet, isMine(meet), _account.value.online, nowEpochMs)
+
+    /**
+     * Invites everyone who came on your earlier drives to [meetId]. [onResult] (on a background
+     * thread) gets the words to show: "Invited 6 drivers", or why it didn't work.
+     */
+    fun invitePastDrivers(meetId: String, onResult: (String) -> Unit) {
+        val c = cloud
+        if (c == null || !_account.value.online) return onResult(Invites.errorText("you're offline"))
+        sharedScope.launch {
+            try {
+                onResult(Invites.resultText(c.invitePastDrivers(meetId)))
+            } catch (e: Throwable) {
+                onResult(Invites.errorText(plain(e)))
+            }
+        }
+    }
+
+    /** "Invited by Aisha" on a meet you were invited to and haven't answered yet, else null. */
+    fun invitedLabel(meet: Meet): String? = Invites.label(meet, answered = myRsvp(meet) != null)
 
     /** The same, for Kotlin callers. */
     suspend fun routeFor(draft: MeetDraft): List<LatLng>? {
@@ -512,7 +554,7 @@ object KnownPlaces {
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
     val text = e.message.orEmpty()
-    Regex("(You can |The convoy opens |This meet is over)[^\"\n]*").find(text)?.let { return it.value }
+    Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
         return "no connection"
     }

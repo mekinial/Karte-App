@@ -30,6 +30,8 @@ data class Meet(
     val demo: Boolean = false,
     /** Pass-through points that bend the route (a scenic road), in order. Not stops: nobody stops there. */
     val via: List<LatLng> = emptyList(),
+    /** Who invited you to this meet (see [Invites]), or null if nobody did. */
+    val invitedBy: String? = null,
 ) {
     val going: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.GOING }
     val maybe: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.MAYBE }
