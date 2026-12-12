@@ -55,9 +55,11 @@ class LocationShareService : Service() {
     private var intervalMs = 0L
     private var use: LocationUse? = null
     private var watching = false
+    /** The newest start: stopping with it (not plain stopSelf) never cancels a start that came after. */
+    private var latestStartId = 0
     private val listener = LocationListener { location: Location ->
         // Only ever sends while sharing: directions for a watcher never reach the convoy.
-        if (use != LocationUse.SHARING) return@LocationListener
+        if (!LocationNotice.sendsToConvoy(use)) return@LocationListener
         _gotFix.value = true
         ConvoySession.updateMyPosition(LatLng(location.latitude, location.longitude))
     }
@@ -65,30 +67,26 @@ class LocationShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when (intent?.action) {
             ACTION_END -> {
                 ConvoySession.endConvoy()
-                stopSelf()
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
             // The service stops by itself below if nothing else needs the location.
             ACTION_STOP_DIRECTIONS -> {
                 TurnByTurn.stop()
-                if (!watching) stopSelf()
+                if (!watching) stopSelf(startId)
                 return START_NOT_STICKY
             }
         }
         createChannel()
-        try {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification(currentNotice() ?: (LocationUse.SHARING to LocationNotice.text(LocationUse.SHARING, ConvoySession.current().title, ""))),
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
-            )
-        } catch (e: Exception) {
-            // No location permission, or started from the background (Android 12+): nothing to keep running.
-            stopSelf()
+        val now = currentNotice()
+        // Started with startForegroundService, so Android needs startForeground even if nothing needs the
+        // location any more by now. Then it says plain "Directions", never "Sharing", and stops at once.
+        if (!enterForeground(now ?: (LocationUse.DIRECTIONS to LocationNotice.text(LocationUse.DIRECTIONS, "", ""))) || now == null) {
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (!watching) {
@@ -99,7 +97,7 @@ class LocationShareService : Service() {
                 uses().collect { now ->
                     use = now
                     when (now) {
-                        null -> stopSelf()
+                        null -> stopSelf(latestStartId)
                         LocationUse.SHARING -> if (manager == null) startUpdates(ConvoySession.gpsIntervalMs())
                         // Directions get their fixes from their own listener; this one would only send them.
                         LocationUse.DIRECTIONS -> stopUpdates()
@@ -121,11 +119,35 @@ class LocationShareService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Only reached as the short service from [enterForeground]'s fallback, which stops at once anyway. */
+    override fun onTimeout(startId: Int) {
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         stopUpdates()
         scope.cancel()
         _running.value = false
         super.onDestroy()
+    }
+
+    /**
+     * Shows the notification as a location foreground service. If Android refuses (no location
+     * permission by now), it still has to be shown once, as a short service that needs no permission,
+     * or Android ends the app for not calling startForeground; the caller then stops the service.
+     */
+    private fun enterForeground(notice: Pair<LocationUse, LocationNotice.Text>): Boolean {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(notice), type)
+            true
+        } catch (e: Exception) {
+            runCatching {
+                val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(notice), fallback)
+            }
+            false
+        }
     }
 
     private fun uses(): Flow<LocationUse?> =

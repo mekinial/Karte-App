@@ -423,10 +423,16 @@ private fun rememberNavigateAction(start: () -> Unit): () -> Unit {
         if (location.any { result[it] == true }) start()
     }
     return {
-        val granted = location.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-        if (granted) start()
-        // On Android 13+ the "Directions to …" notice, shown while directions run with the screen off, needs this.
-        else launcher.launch((location + if (android.os.Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()).toTypedArray())
+        fun has(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        // On Android 13+ the "Directions to …" notice, shown while directions run with the screen off, needs
+        // this. Asked for alongside, but directions never wait for it: they work without the notice showing.
+        val notices = if (android.os.Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS)) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+        if (location.any(::has)) {
+            start()
+            if (notices.isNotEmpty()) launcher.launch(notices.toTypedArray()) // its answer starts nothing more
+        } else {
+            launcher.launch((location + notices).toTypedArray())
+        }
     }
 }
 

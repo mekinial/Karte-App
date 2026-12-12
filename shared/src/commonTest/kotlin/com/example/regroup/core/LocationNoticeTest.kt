@@ -2,7 +2,9 @@ package com.example.regroup.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LocationNoticeTest {
     private val route = Route(SampleMeets.sundayRunPath)
@@ -14,6 +16,24 @@ class LocationNoticeTest {
         // A watcher with directions on: the service runs, but nothing goes to the convoy.
         assertEquals(LocationUse.DIRECTIONS, LocationNotice.use(sharing = false, directions = true))
         assertNull(LocationNotice.use(sharing = false, directions = false))
+    }
+
+    @Test
+    fun directionsNeedTheLocationOnlyWhileRunning() {
+        assertTrue(LocationNotice.directionsNeedLocation(active = true, arrived = false, problem = null)) // loading or driving
+        assertFalse(LocationNotice.directionsNeedLocation(active = true, arrived = true, problem = null))
+        assertFalse(LocationNotice.directionsNeedLocation(active = true, arrived = false, problem = "No road route found."))
+        assertFalse(LocationNotice.directionsNeedLocation(active = false, arrived = false, problem = null))
+        assertEquals(120_000L, LocationNotice.ARRIVED_STOP_MS)
+    }
+
+    @Test
+    fun onlySharingSendsAFixToTheConvoy() {
+        assertTrue(LocationNotice.sendsToConvoy(LocationUse.SHARING))
+        assertFalse(LocationNotice.sendsToConvoy(LocationUse.DIRECTIONS))
+        assertFalse(LocationNotice.sendsToConvoy(null))
+        // A watcher with directions on gets the directions reason, so nothing is sent.
+        assertFalse(LocationNotice.sendsToConvoy(LocationNotice.use(sharing = false, directions = true)))
     }
 
     @Test

@@ -13,6 +13,19 @@ enum class LocationUse {
 }
 
 object LocationNotice {
+    /** After arriving, directions (and their GPS) stop by themselves this much later. */
+    const val ARRIVED_STOP_MS = 120_000L
+
+    /**
+     * Directions need GPS fixes in the background while they run or load: not after arriving, nor
+     * while an error is shown (the card then only offers Close).
+     */
+    fun directionsNeedLocation(active: Boolean, arrived: Boolean, problem: String?): Boolean =
+        active && !arrived && problem == null
+
+    /** Only sharing sends your position to the convoy; directions alone keep it on the phone. */
+    fun sendsToConvoy(use: LocationUse?): Boolean = use == LocationUse.SHARING
+
     /** What the notification says, and its one button. */
     data class Text(val title: String, val text: String, val action: String)
 
