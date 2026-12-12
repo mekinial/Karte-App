@@ -140,3 +140,24 @@ Supabase CLI), then turn on anonymous sign-ins (below).
 6. Done: the Android map is MapLibre drawing OpenFreeMap tiles (free, no key). Before launch, check
    OpenFreeMap's terms for the expected number of drivers, or host the tiles yourself. See docs/DESIGN.md.
 7. Done: answers on shared meets match by account, so two drivers with the same name don't clash.
+8. **Tie convoy broadcasts to the sender.** Realtime broadcast doesn't tell a phone who sent a
+   message: any driver let into `convoy:<id>` (anyone going) can put another going driver's car id
+   on a position or message. For now each phone checks what arrives (`ConvoyInput` and `LiveConvoy`):
+   positions and messages are kept only from cars in the meet's Going list (asked for again, at most
+   every 30 s, when an unknown car turns up; up to 20 of its messages wait for the answer), shown under the name the meet has for that car, texts
+   are cut to 200 characters, positions off the map are dropped, speeds kept within 0-400 km/h and
+   times no more than a minute ahead; an End carrying a car id other than the organiser's is dropped,
+   and an End is still only believed once `convoys.ended_at` says so. Messages without a car id
+   (phones on a version before this check) are dropped in meets from the backend. The real fix:
+   key each driver by their auth uid with **Realtime Presence**, and ignore a broadcast whose car
+   doesn't match the presence it came with, or have a server (an Edge Function or a database
+   trigger on `realtime.messages`) stamp each broadcast with the sender's `auth.uid()` so the
+   sender can't be faked.
+9. **Encrypt the stored sign-in on Android.** supabase-kt keeps the session (access and refresh
+   tokens) in the app's default SharedPreferences, in plain text in the app's private storage. It is
+   no longer copied into backups or to a new phone (`allowBackup="false"` and
+   `data_extraction_rules.xml`), but a rooted phone can read it. Moving it to the Android Keystore
+   (a custom `SessionManager`) needs a careful one-time move of existing sessions: a guest account
+   without a linked email that loses its session can never be signed in to again, and Keystore keys
+   are known to break on some phones, so it wasn't done in a hurry. (`androidx.security:security-crypto`
+   is deprecated, so it would be a small Keystore wrapper of our own.) The iPhone has the same gap: supabase-kt's default there is `NSUserDefaults`, which is not the Keychain and is included in iPhone backups (encrypted iCloud/computer backups); moving it to the Keychain is the matching to-do.

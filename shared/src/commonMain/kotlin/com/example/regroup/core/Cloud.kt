@@ -198,7 +198,7 @@ class Cloud(private val client: SupabaseClient) {
                     lt("starts_at", Instant.fromEpochMilliseconds(nowEpochMs).toString())
                 }
                 order("starts_at", Order.DESCENDING)
-                limit(50)
+                limit(MAX_PAST_DRIVES.toLong())
             }
             .decodeList<PastMeetRow>()
             .map { it.toPastDrive() }
@@ -214,6 +214,8 @@ class Cloud(private val client: SupabaseClient) {
         return client.from("invites")
             .select(Columns.raw("meet_id, inviter:profiles!invites_invited_by_fkey(display_name)")) {
                 filter { eq("user_id", id) }
+                order("created_at", Order.DESCENDING)
+                limit(MAX_INVITES.toLong())
             }
             .decodeList<InviteRow>()
             .associate { it.meetId to (it.inviter?.displayName ?: "the organiser") }
@@ -291,6 +293,12 @@ class Cloud(private val client: SupabaseClient) {
         /** The most meets one list load brings back. */
         const val MAX_MEETS = 200
 
+        /** The most drives Past drives loads, newest first. */
+        const val MAX_PAST_DRIVES = 50
+
+        /** The most invites one load brings back, newest first. */
+        const val MAX_INVITES = 200
+
         // The organiser is picked by the foreign key's name: meets also reach profiles through rsvps.
         private const val MEET_COLUMNS =
             "*, organiser:profiles!meets_organiser_id_fkey(display_name), rsvps(status, car, user_id, profiles(display_name))"
@@ -339,11 +347,14 @@ class SupabaseConvoyBackend internal constructor(
     override fun positions(convoyId: String): Flow<PositionUpdate> = positionFlow.map { it.toUpdate() }
 
     override suspend fun send(convoyId: String, message: ConvoyMessage) {
-        channel.broadcast(MESSAGE, MessageWire(message.from, message.text, message.atEpochMs, message.kind))
+        channel.broadcast(
+            MESSAGE,
+            MessageWire(ConvoyInput.name(message.from), ConvoyInput.text(message.text), message.atEpochMs, message.kind, message.carId),
+        )
     }
 
     override fun messages(convoyId: String): Flow<ConvoyMessage> =
-        messageFlow.map { ConvoyMessage(it.from, it.text, it.at, it.kind) }
+        messageFlow.map { ConvoyMessage(it.from, it.text, it.at, it.kind, it.carId) }
 
     suspend fun leave() {
         client.realtime.removeChannel(channel)
@@ -385,7 +396,14 @@ internal data class PositionWire(
 }
 
 @Serializable
-internal data class MessageWire(val from: String, val text: String, val at: Long, val kind: String = ConvoyMessage.CHAT)
+internal data class MessageWire(
+    val from: String,
+    val text: String,
+    val at: Long,
+    val kind: String = ConvoyMessage.CHAT,
+    /** The sender's car (account id). Phones on an older version leave it out; theirs are dropped in meets from the backend. */
+    val carId: String = "",
+)
 
 @Serializable
 internal data class ProfileRow(

@@ -1,6 +1,6 @@
 # Karte privacy policy
 
-_Draft, 12 December 2026. Not yet reviewed by a lawyer; see the notes at the end._
+_Draft, 13 December 2026. Not yet reviewed by a lawyer; see the notes at the end._
 
 Karte helps a group of cars drive together: it plans a meet, shows who's coming, and during the
 drive shows where each car in the convoy is so nobody gets left behind. This page says what the app
@@ -15,8 +15,8 @@ collects to do that, who can see it, and how to remove it.
 | The name and car you type in (for example "Kai", "Civic Type R") | So other drivers in your meets know who you are | Until you change it or delete your account |
 | Meets you create: title, time, meeting point, stops, finish, route, notes | To show the meet to the people you invite | Until you delete the meet or your account |
 | Your answers to meets (going, maybe, can't) | To show the organiser and other drivers who's coming | Until you change it, the meet is deleted, or you delete your account |
-| When a convoy started and ended | To show whether a convoy is running | Until the meet or your account is deleted |
-| That you drove in a meet's convoy, and whether you reached the finish | So the organiser can see who came (Past drives) | Until the meet or your account is deleted |
+| Each convoy of a meet: when it started and ended, and which driver started it | To show whether a convoy is running and who started it | Until the meet is deleted (or the organiser's account, which deletes their meets). If the driver who started it deletes their account, the convoy stays but no longer says who started it |
+| That you drove in a meet's convoy, when you set off, and whether and when you reached the finish | So the organiser can see who came (Past drives) | Until the meet or your account is deleted |
 | Invites to meets: which meet, who invited you and when | So a meet you were invited to shows "Invited by" and the organiser's name | Until the meet, your account or the organiser's account is deleted |
 | Your live location, speed and the time, while you're sharing in a convoy | To show your car on the other drivers' maps and warn if someone falls behind | **Not stored.** Sent live to the drivers in that convoy only, then gone |
 
@@ -30,6 +30,9 @@ starts when you join and stops when the convoy ends or you leave it. While it's 
 with the screen off so the others can still see you; your phone shows a notification (Android) or
 the location indicator (iPhone) the whole time. You can turn location off in your phone's settings
 at any time; the convoy then shows your car as "signal lost".
+
+If you turn on turn-by-turn directions, your position is also sent to the directions service when
+directions start and each time they reroute (see "Services the app uses").
 
 ## Who can see what
 
@@ -60,19 +63,42 @@ The app runs on these services, which handle data on our behalf:
 
 - **Supabase** (database and live updates), servers in Seoul, South Korea: your account, name, car,
   meets and answers, and your email if you linked one (it also sends the code emails); your live
-  position passes through it during a convoy but isn't saved.
+  position passes through it during a convoy but isn't saved. Like most online services, Supabase
+  keeps short-term logs of requests to it (for example the time, your internet address and which
+  part of the service was used) to run and protect it; these are deleted automatically after a
+  limited time.
 - **Maps:** on Android, map pictures come from **OpenFreeMap**; on iPhone, from **Apple Maps**. They
   see which map area is being loaded and your internet address, as any website would.
-- **Directions:** when you ask for directions, the start and end points are sent to a route service
-  (**OSRM** or **Valhalla**, run on OpenStreetMap data).
+- **Road routes for meets:** while a meet is being planned or edited, and when it is saved, its meeting point, stops,
+  pass-through points and finish are sent to OSRM's public route server (`router.project-osrm.org`)
+  to work out the road between them. Nothing about you or where you are is sent, only those places.
+- **Turn-by-turn directions:** only if you turn on directions in a convoy. **Your current position and
+  direction of travel** and the places still ahead (the next stops and the finish) are sent to the public **Valhalla**
+  route server run by FOSSGIS (`valhalla1.openstreetmap.de`, servers in Germany). This happens when
+  directions start, and again each time you leave the route and directions are worked out again
+  ("rerouting"). Like any website, it also sees your internet address. Nothing is sent when
+  directions are off.
 - **Waze and Google Maps:** only if you tap "Open in Waze" or "Google Maps"; the destination is handed
   to that app, under its own privacy policy.
+
+## How long things are kept
+
+Nothing is deleted just because time passes: meets, answers, convoys and who came stay until
+someone deletes them, so the organiser can look back at Past drives. Specifically:
+
+- a meet goes, with its answers, convoys, who came and invites, when its organiser deletes it or
+  deletes their account;
+- your name, car, answers, the record of drives you came on and invites to you go when you delete
+  your account;
+- your live location is never kept;
+- the service's request logs are deleted automatically after a short time (see above).
 
 ## Deleting your information
 
 In the app, tap **Change** next to your name at the top of the meet list, then **Delete my data**. This removes your account, the email linked to it (if any), name and
-car, the meets you organised (with their answers and convoys) and your answers to other meets, at
-once and for good. Removing the app from your phone without doing this leaves the account in place:
+car, the meets you organised (with their answers, convoys, who came and invites), your answers to
+other meets, the record of drives you came on, and invites to or from you, at once and for good.
+A convoy you started on someone else's meet stays on their meet, without your name on it. Removing the app from your phone without doing this leaves the account in place:
 if you linked an email ("Keep my account"), you can get it back on a new phone with **Already have
 an account? Get it back**; if not, nobody can sign in to it again.
 
@@ -92,5 +118,6 @@ _Notes before launch (not part of the policy):_
 - _Have it checked against Singapore's PDPA (and Malaysia's PDPA for drives across the border), and
   the EU/UK GDPR if the app is offered there._
 - _Update the "Services" list if the directions service changes (see LAUNCH.md)._
+- _Check the exact number of days Supabase keeps request logs for this project and put it in._
 - _If code emails go through a separate mail service (custom SMTP, see BACKEND.md), add it to "Services"._
 - _Publish it at a public web address: both app stores ask for one._
