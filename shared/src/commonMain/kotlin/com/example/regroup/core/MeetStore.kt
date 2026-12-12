@@ -70,9 +70,12 @@ object MeetStore {
     /** Meets opened by invite link that you haven't answered yet (so the backend doesn't list them for you). */
     private val linkedMeets = MutableStateFlow<Map<String, Meet>>(emptyMap())
 
+    /** Invite links whose check failed (no connection, say), kept with their token so Try again checks them again. */
+    private val failedLinks = MutableStateFlow<Map<String, MeetLink>>(emptyMap())
+
     private val _linkStatus = MutableStateFlow<Map<String, LinkStatus>>(emptyMap())
 
-    /** Invite links being checked, or found wrong, by meet id. */
+    /** Invite links being checked, found wrong, or that couldn't be checked, by meet id. */
     val linkStatus: StateFlow<Map<String, LinkStatus>> = _linkStatus
 
     private val _account = MutableStateFlow(Account(Profile(ConvoySimulator.ME, "My car")))
@@ -156,10 +159,7 @@ object MeetStore {
                 c.deleteMyAccount()
                 connecting.value = false // so Retry signs in again as a new guest
                 _meets.update { list -> list.filter { it.demo } }
-                linkTokens.value = emptyMap()
-                openedLinks.value = emptyMap()
-                linkedMeets.value = emptyMap()
-                _linkStatus.value = emptyMap()
+                forgetLinks()
                 _account.value = Account(
                     me = Profile(ConvoySimulator.ME, ""),
                     online = false,
@@ -191,10 +191,23 @@ object MeetStore {
         listening?.cancelAndJoin()
         listening = null
         _meets.update { list -> list.filter { it.demo } }
+        forgetLinks()
         _account.value = Account(me = Profile(ConvoySimulator.ME, ""))
         connecting.value = false
         retryDelayMs = FIRST_RETRY_MS / 2
         connect()
+    }
+
+    /**
+     * Forgets everything invite links brought to this phone: the organiser's tokens, links opened
+     * here, meets opened by link and link checks. They belong to the account that's going away.
+     */
+    private fun forgetLinks() {
+        linkTokens.value = emptyMap()
+        openedLinks.value = emptyMap()
+        linkedMeets.value = emptyMap()
+        failedLinks.value = emptyMap()
+        _linkStatus.value = emptyMap()
     }
 
     /** Reloads the list whenever anyone changes a meet or an answer. Reconnects by itself. */
@@ -309,9 +322,14 @@ object MeetStore {
         val parsed = MeetLinks.parse(link) ?: return null
         val id = parsed.meetId
         if (meet(id) != null) return id
-        _linkStatus.update { it + (id to LinkStatus.CHECKING) }
-        sharedScope.launch { checkLink(id, parsed.token) }
+        startLinkCheck(parsed)
         return id
+    }
+
+    private fun startLinkCheck(link: MeetLink) {
+        failedLinks.update { it - link.meetId }
+        _linkStatus.update { it + (link.meetId to LinkStatus.CHECKING) }
+        sharedScope.launch { checkLink(link.meetId, link.token) }
     }
 
     private suspend fun checkLink(id: String, token: String?) {
@@ -334,16 +352,26 @@ object MeetStore {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            _linkStatus.update { it - id }
-            _account.update { it.copy(notice = "Couldn't open the invite link: ${plain(e)}") }
+            // Keep the link, token and all, so Try again checks it again.
+            failedLinks.update { it + (id to MeetLink(id, token)) }
+            _linkStatus.update { it + (id to LinkStatus.FAILED) }
         }
     }
 
     /** What a meet's page says when the meet isn't on this phone: loading, a bad link, or gone. */
     fun missingMeetText(meetId: String): String = MeetLinks.missingText(_linkStatus.value[meetId], _account.value.online)
 
-    /** Whether that page offers "Try again": online, and not waiting on or refused a link. */
-    fun canRetryMissing(meetId: String): Boolean = _account.value.online && meetId !in _linkStatus.value
+    /** Whether that page offers "Try again" (see [MeetLinks.canRetry]). */
+    fun canRetryMissing(meetId: String): Boolean = MeetLinks.canRetry(_linkStatus.value[meetId], _account.value.online)
+
+    /**
+     * "Try again" on a meet's page when the meet isn't here: checks its invite link again (with
+     * the token it came with) if that check failed, otherwise reloads the list.
+     */
+    fun retryMissing(meetId: String) {
+        val failed = failedLinks.value[meetId]
+        if (failed != null) startLinkCheck(failed) else refresh()
+    }
 
     fun current(): List<Meet> = _meets.value
 
@@ -565,7 +593,15 @@ object MeetStore {
 }
 
 /** Where checking an opened invite link has got to. */
-enum class LinkStatus { CHECKING, BAD }
+enum class LinkStatus {
+    CHECKING,
+
+    /** Wrong token, or no token, for a meet you can't otherwise see. */
+    BAD,
+
+    /** Couldn't be checked (no connection, say); Try again checks it again. */
+    FAILED,
+}
 
 /** "m-" and 16 random letters and digits (about 79 bits): unique, and says nothing about the meet. */
 internal fun sharedMeetId(random: Random = Random.Default): String =

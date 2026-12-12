@@ -159,7 +159,12 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     val linkStatus by MeetStore.linkStatus.collectAsStateWithLifecycle()
     val meet = meets.firstOrNull { it.id == meetId }
     if (meet == null) {
-        MissingMeet(MeetLinks.missingText(linkStatus[meetId], account.online), account.online && meetId !in linkStatus, onBack)
+        MissingMeet(
+            MeetLinks.missingText(linkStatus[meetId], account.online),
+            canRetry = MeetLinks.canRetry(linkStatus[meetId], account.online),
+            onRetry = { MeetStore.retryMissing(meetId) },
+            onBack = onBack,
+        )
         return
     }
     val context = LocalContext.current
@@ -300,12 +305,14 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 }
             }
 
-            if (meet.canShareInvite) {
+            // The QR code is the invite link, so only the organiser gets it, as with Invite.
+            val canShowQr = (meet.demo || MeetStore.isMine(meet)) && meet.canShareInvite
+            if (canShowQr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
                 }
             }
-            if (showQr && meet.canShareInvite) {
+            if (showQr && canShowQr) {
                 InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
@@ -413,12 +420,12 @@ private fun label(status: RsvpStatus) = when (status) {
 
 /** An invite link being checked or found wrong, a meet still loading, or one that no longer exists. */
 @Composable
-private fun MissingMeet(text: String, canRetry: Boolean, onBack: () -> Unit) {
+private fun MissingMeet(text: String, canRetry: Boolean, onRetry: () -> Unit, onBack: () -> Unit) {
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = onBack) { Text("‹ All meets") }
             Text(text)
-            if (canRetry) OutlinedButton(onClick = { MeetStore.refresh() }) { Text("Try again") }
+            if (canRetry) OutlinedButton(onClick = onRetry) { Text("Try again") }
         }
     }
 }

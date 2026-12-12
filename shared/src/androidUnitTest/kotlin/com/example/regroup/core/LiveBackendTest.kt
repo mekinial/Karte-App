@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.setMain
 import java.util.concurrent.Executors
@@ -105,6 +106,19 @@ class LiveBackendTest {
             assertFalse(a.state.value.isEnded, "a fake end from another driver is ignored")
             assertFalse(b.state.value.isEnded)
 
+            // The outsider reads the meet's answers and convoys directly: nothing comes back.
+            assertTrue(outsider.visibleAnswerers(id).isEmpty(), "answers are hidden from outsiders")
+            assertEquals(0, outsider.visibleConvoyCount(id), "convoys are hidden from outsiders")
+            assertEquals(2, follower.visibleAnswerers(id).size, "drivers in the meet see its answers")
+            assertEquals(1, follower.visibleConvoyCount(id))
+
+            // The outsider tries the convoy's private channel: whatever happens, nothing they send arrives.
+            val intruder = withTimeoutOrNull(10_000) { runCatching { outsider.joinConvoy(convoyId) }.getOrNull() }
+            runCatching { intruder?.send(convoyId, ConvoyMessage("Outsider", "Intruder here", clock(), ConvoyMessage.CHAT)) }
+            delay(3_000)
+            assertTrue(a.state.value.messages.none { it.endsWith("Intruder here") }, "an outsider can't talk to the convoy")
+            runCatching { intruder?.leave() }
+
             // Only the organiser can end the drive in the backend.
             follower.endConvoy(convoyId)
             assertFalse(follower.convoyEnded(convoyId), "a driver who isn't the organiser can't end it")
@@ -133,6 +147,9 @@ class LiveBackendTest {
             leader.createMeet(draft.copy(id = next, title = "Live test, next"))
             outsider.createMeet(draft.copy(id = outsiders, title = "Live test, outsider's"))
             assertTrue(runCatching { follower.invitePastDrivers(next) }.isFailure, "only the organiser can invite")
+            // One meet's token opens no other meet.
+            assertNull(follower.meetByLink(answered, token), "meet A's token doesn't open meet B")
+            assertTrue(runCatching { follower.rsvp(answered, RsvpStatus.MAYBE, "GR86", token) }.isFailure, "nor answers it")
             // A driver who came and has already answered isn't invited.
             assertTrue(follower.rsvp(answered, RsvpStatus.MAYBE, "GR86", leader.meetLinkToken(answered)))
             assertEquals(0, leader.invitePastDrivers(answered), "the follower already answered")

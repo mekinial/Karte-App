@@ -259,6 +259,16 @@ class Cloud(private val client: SupabaseClient) {
         client.from("invites").select(Columns.list("user_id")) { filter { eq("meet_id", meetId) } }
             .decodeList<InvitedUserRow>().map { it.userId }
 
+    /** The answers to [meetId] this account may read, with no other filter (for the live test's privacy check). */
+    internal suspend fun visibleAnswerers(meetId: String): List<String> =
+        client.from("rsvps").select(Columns.list("user_id")) { filter { eq("meet_id", meetId) } }
+            .decodeList<InvitedUserRow>().map { it.userId }
+
+    /** The convoys of [meetId] this account may read (for the live test's privacy check). */
+    internal suspend fun visibleConvoyCount(meetId: String): Int =
+        client.from("convoys").select(Columns.list("ended_at", "started_at")) { filter { eq("meet_id", meetId) } }
+            .decodeList<ConvoyRow>().size
+
     /** Another account's name, if this account may see it (for the live test's privacy check). */
     internal suspend fun visibleProfileName(userId: String): String? =
         client.from("profiles").select(Columns.list("display_name")) { filter { eq("id", userId) } }

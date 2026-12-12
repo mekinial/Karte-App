@@ -54,7 +54,7 @@ A meet, its answers and its convoys are visible only to:
 - anyone **invited** to it (a row in `invites`);
 - someone holding its **invite link** (`karte://meet/<id>?t=<token>`), through `get_meet_by_link()` only.
 
-The select policies on `meets`, `rsvps` and `convoys` call `private.can_see_meet(meet_id, auth.uid())`
+The select policies on `meets`, `rsvps` and `convoys` call `private.can_see_meet(meet_id)`
 (the `meets` policy also checks `organiser_id` itself, so a meet being inserted passes before the
 function's snapshot can see it). `attendance` and `invites` keep their stricter policies (that driver
 and the organiser only). **Profiles** (name and car) are visible to people who share a meet with you
@@ -81,7 +81,7 @@ no API path (`select *`, embeds, Realtime payloads) can return it, and older app
 - `end_convoy(convoy)`: the organiser only. Ends it for everyone. (Deleting the account of whoever started a convoy keeps the convoy; `started_by` becomes empty.)
 - `delete_my_account()`: "Delete my data" in the apps. Deletes the account; its profile, the meets it organises and its answers go with it.
 - `private.can_use_convoy_channel(topic)`: used by the Realtime policies below; not callable through the API.
-- `private.can_see_meet(meet, user)`, `private.can_see_profile(profile, user)`: used by the select policies; not callable through the API.
+- `private.can_see_meet(meet)`, `private.can_see_profile(profile)`: used by the select policies; they answer only for the caller (`auth.uid()`), and aren't callable through the API.
 
 **Realtime.** `realtime.messages` policies let a signed-in user send and receive on `convoy:<id>` only
 while that convoy is live and they are going to its meet. A stranger's messages are dropped

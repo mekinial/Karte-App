@@ -16,6 +16,9 @@ object MeetLinks {
     /** An old link without a token, or a wrong token, for a meet you can't otherwise see. */
     const val BAD_LINK = "This invite link has expired or is wrong. Ask the organiser for a new one."
 
+    /** The link couldn't be checked (no connection, say); Try again checks it again. */
+    const val CHECK_FAILED = "Couldn't check this invite link. Check your connection and try again."
+
     /** While a link is being checked, or before the phone is online. */
     const val LOADING = "Loading this meet…"
 
@@ -32,9 +35,14 @@ object MeetLinks {
     /** What a meet's page says when the meet isn't on this phone, from its link's [status]. */
     fun missingText(status: LinkStatus?, online: Boolean): String = when {
         status == LinkStatus.BAD -> BAD_LINK
+        status == LinkStatus.FAILED -> CHECK_FAILED
         status == LinkStatus.CHECKING || !online -> LOADING
         else -> NOT_LISTED
     }
+
+    /** Whether that page offers "Try again": not while a link is being checked, nor for a wrong link. */
+    fun canRetry(status: LinkStatus?, online: Boolean): Boolean =
+        status == LinkStatus.FAILED || (online && status == null)
 
     /** `karte://meet/<id>?t=<token>`, or `karte://meet/<id>` without a token. */
     fun build(meetId: String, token: String?): String =

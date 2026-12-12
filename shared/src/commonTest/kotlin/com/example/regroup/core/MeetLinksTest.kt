@@ -65,6 +65,19 @@ class MeetLinksTest {
         assertEquals("Loading this meet…", MeetLinks.missingText(LinkStatus.CHECKING, online = true))
         assertEquals(MeetLinks.LOADING, MeetLinks.missingText(null, online = false))
         assertEquals("This meet isn't listed. It may have been cancelled.", MeetLinks.missingText(null, online = true))
+        assertEquals(
+            "Couldn't check this invite link. Check your connection and try again.",
+            MeetLinks.missingText(LinkStatus.FAILED, online = true),
+        )
+    }
+
+    @Test
+    fun tryAgainOnlyWhenItCanHelp() {
+        assertTrue(MeetLinks.canRetry(LinkStatus.FAILED, online = false), "a failed check can be retried, token and all")
+        assertTrue(MeetLinks.canRetry(null, online = true))
+        assertFalse(MeetLinks.canRetry(null, online = false))
+        assertFalse(MeetLinks.canRetry(LinkStatus.CHECKING, online = true))
+        assertFalse(MeetLinks.canRetry(LinkStatus.BAD, online = true), "a wrong link needs a new one from the organiser")
     }
 
     @Test

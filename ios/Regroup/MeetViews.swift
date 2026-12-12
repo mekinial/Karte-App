@@ -221,7 +221,7 @@ struct MeetDetailView: View {
                 VStack(spacing: 12) {
                     Text(MeetStore.shared.missingMeetText(meetId: meetId))
                         .multilineTextAlignment(.center)
-                    if MeetStore.shared.canRetryMissing(meetId: meetId) { Button("Try again") { MeetStore.shared.refresh() } }
+                    if MeetStore.shared.canRetryMissing(meetId: meetId) { Button("Try again") { MeetStore.shared.retryMissing(meetId: meetId) } }
                 }
                 .padding(24)
             }
@@ -296,8 +296,10 @@ struct MeetDetailView: View {
                 }
             }
             Section {
-                // Only the organiser has the invite link (meets are invite-link only).
-                if meet.canShareInvite { Button("Show QR code") { showingQR = true } }
+                // The QR code is the invite link, so only the organiser gets it, as with Invite.
+                if (meet.demo || MeetStore.shared.isMine(meet: meet)) && meet.canShareInvite {
+                    Button("Show QR code") { showingQR = true }
+                }
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
             }

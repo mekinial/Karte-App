@@ -84,65 +84,67 @@ grant execute on function public.meet_link_token(text) to authenticated;
 
 -- 2. Who can see a meet ----------------------------------------------------------------------
 
--- Security definer, so it reads meets, rsvps and invites without their own policies (which call
--- it: no recursion). In the private schema, which the API doesn't expose, so it can't be called
--- directly to probe other accounts.
-create or replace function private.can_see_meet(p_meet_id text, p_uid uuid)
+-- Whether the signed-in caller may see the meet. It takes no user argument: it always answers for
+-- auth.uid(), so even a caller who could reach it couldn't ask about another account. Security
+-- definer, so it reads meets, rsvps and invites without their own policies (which call it: no
+-- recursion). In the private schema, which the API doesn't expose.
+create or replace function private.can_see_meet(p_meet_id text)
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select p_uid is not null and (
-    exists (select 1 from public.meets m where m.id = p_meet_id and m.organiser_id = p_uid)
-    or exists (select 1 from public.rsvps r where r.meet_id = p_meet_id and r.user_id = p_uid)
-    or exists (select 1 from public.invites i where i.meet_id = p_meet_id and i.user_id = p_uid)
+  select (select auth.uid()) is not null and (
+    exists (select 1 from public.meets m where m.id = p_meet_id and m.organiser_id = (select auth.uid()))
+    or exists (select 1 from public.rsvps r where r.meet_id = p_meet_id and r.user_id = (select auth.uid()))
+    or exists (select 1 from public.invites i where i.meet_id = p_meet_id and i.user_id = (select auth.uid()))
   );
 $$;
-revoke execute on function private.can_see_meet(text, uuid) from public, anon;
-grant execute on function private.can_see_meet(text, uuid) to authenticated;
+revoke execute on function private.can_see_meet(text) from public, anon;
+grant execute on function private.can_see_meet(text) to authenticated;
 
 -- The organiser test is also written out in the meets policy itself: a row being inserted isn't
 -- yet visible to the function's snapshot, and inserts that return the new row need to pass.
 drop policy "meets are visible to signed-in users" on public.meets;
-create policy "meets are visible to their organiser, drivers who answered and invited drivers" on public.meets
+create policy "meets visible to organiser, answerers and invitees" on public.meets
   for select to authenticated
-  using (organiser_id = (select auth.uid()) or private.can_see_meet(id, (select auth.uid())));
+  using (organiser_id = (select auth.uid()) or private.can_see_meet(id));
 
 drop policy "rsvps are visible to signed-in users" on public.rsvps;
 create policy "answers are visible to people who can see the meet" on public.rsvps
   for select to authenticated
-  using (user_id = (select auth.uid()) or private.can_see_meet(meet_id, (select auth.uid())));
+  using (user_id = (select auth.uid()) or private.can_see_meet(meet_id));
 
 drop policy "convoys are visible to signed-in users" on public.convoys;
 create policy "convoys are visible to people who can see the meet" on public.convoys
   for select to authenticated
-  using (private.can_see_meet(meet_id, (select auth.uid())));
+  using (private.can_see_meet(meet_id));
 
 -- 3. Profiles: only people you share a meet with ---------------------------------------------
 
+-- Like can_see_meet, it answers only for the caller (auth.uid()).
 -- You see a profile when it's yours, or when its owner organises or has answered a meet you can
 -- see (organiser, answered or invited), or drove on a convoy of a meet you organise (for Past
 -- drives, even if they later took their answer back). Driven from your own few meets, so it
 -- stays cheap however many meets the other driver has.
-create or replace function private.can_see_profile(p_profile uuid, p_uid uuid)
+create or replace function private.can_see_profile(p_profile uuid)
 returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select p_uid is not null and (
-    p_profile = p_uid
+  select (select auth.uid()) is not null and (
+    p_profile = (select auth.uid())
     or exists (
       select 1
       from (
-        select m.id as meet_id from public.meets m where m.organiser_id = p_uid
+        select m.id as meet_id from public.meets m where m.organiser_id = (select auth.uid())
         union all
-        select r.meet_id from public.rsvps r where r.user_id = p_uid
+        select r.meet_id from public.rsvps r where r.user_id = (select auth.uid())
         union all
-        select i.meet_id from public.invites i where i.user_id = p_uid
+        select i.meet_id from public.invites i where i.user_id = (select auth.uid())
       ) mine
       where exists (select 1 from public.rsvps r where r.meet_id = mine.meet_id and r.user_id = p_profile)
          or exists (select 1 from public.meets m where m.id = mine.meet_id and m.organiser_id = p_profile)
@@ -152,17 +154,17 @@ as $$
       from public.attendance a
         join public.convoys c on c.id = a.convoy_id
         join public.meets m on m.id = c.meet_id
-      where a.user_id = p_profile and m.organiser_id = p_uid
+      where a.user_id = p_profile and m.organiser_id = (select auth.uid())
     )
   );
 $$;
-revoke execute on function private.can_see_profile(uuid, uuid) from public, anon;
-grant execute on function private.can_see_profile(uuid, uuid) to authenticated;
+revoke execute on function private.can_see_profile(uuid) from public, anon;
+grant execute on function private.can_see_profile(uuid) to authenticated;
 
 drop policy "profiles are visible to signed-in users" on public.profiles;
 create policy "profiles are visible to people who share a meet" on public.profiles
   for select to authenticated
-  using (private.can_see_profile(id, (select auth.uid())));
+  using (private.can_see_profile(id));
 
 -- 4. Answers: an opaque key, and only with access ---------------------------------------------
 
@@ -194,7 +196,7 @@ begin
   end if;
   -- The same words whether the meet doesn't exist or you may not see it.
   if not (
-    private.can_see_meet(p_meet_id, v_user)
+    private.can_see_meet(p_meet_id)
     or (p_token is not null and exists (
       select 1 from private.meet_links l where l.meet_id = p_meet_id and l.token = p_token))
   ) then
