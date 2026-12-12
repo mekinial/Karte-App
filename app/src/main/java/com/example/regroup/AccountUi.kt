@@ -90,10 +90,11 @@ fun ProfileDialog(account: Account, onDone: () -> Unit) {
         onDismissRequest = { if (!account.needsProfile) onDone() },
         title = { Text("Your name and car") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Other drivers in your meets see these.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(car, { car = it.take(60) }, label = { Text("Car (optional)") }, singleLine = true)
+                KeepAccountSection(account, onSwitched = onDone)
                 if (account.online && !account.needsProfile) {
                     var confirming by remember { mutableStateOf(false) }
                     TextButton(onClick = { confirming = true }) { Text("Delete my data", color = MaterialTheme.colorScheme.error) }
@@ -162,6 +163,9 @@ fun WelcomeScreen() {
             enabled = name.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) { Text("Let's go", style = MaterialTheme.typography.titleMedium) }
+        var recovering by remember { mutableStateOf(false) }
+        GetAccountBackButton { recovering = true }
+        if (recovering) EmailCodeDialog(EmailFlow.RECOVER, onDismiss = { recovering = false }) { recovering = false }
     }
 }
 
