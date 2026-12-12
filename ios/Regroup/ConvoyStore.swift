@@ -7,6 +7,8 @@ final class ConvoyStore: ObservableObject {
     static let shared = ConvoyStore()
 
     @Published private(set) var state: ConvoyState
+    /// How far along the route each car is drawn, by car id; changes animated so the cars glide.
+    @Published private(set) var carMeters: [String: Double] = [:]
     private var watcher: Watcher?
 
     private init() {
@@ -16,10 +18,12 @@ final class ConvoyStore: ObservableObject {
         watcher = convoy.watch { [weak self] newState in
             // The shared code reports from a background thread; the screen updates on the main one.
             DispatchQueue.main.async {
-                // Animated, so the cars glide to where they are now instead of jumping.
-                withAnimation(.linear(duration: 0.9)) {
-                    self?.state = newState
-                }
+                guard let self else { return }
+                self.state = newState
+                // Only the cars' places animate, so they glide instead of jumping while the rest of
+                // the screen (buttons included) changes at once.
+                let places = Dictionary(newState.cars.map { ($0.id, $0.metersAlongRoute) }, uniquingKeysWith: { first, _ in first })
+                withAnimation(.linear(duration: 0.9)) { self.carMeters = places }
             }
         }
     }

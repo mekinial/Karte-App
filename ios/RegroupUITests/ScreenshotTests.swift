@@ -98,6 +98,8 @@ final class ScreenshotTests: XCTestCase {
 
     /// The main screens with the phone sideways, as in many car mounts.
     func testLandscapeScreens() {
+        // Upright again afterwards even if this test fails, so the next test's screenshots aren't sideways.
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)

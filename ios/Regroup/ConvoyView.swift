@@ -311,7 +311,7 @@ struct ConvoyView: View {
     }
 
     private func position(of car: Car, in state: ConvoyState) -> CLLocationCoordinate2D {
-        coordinate(state.route.pointAt(distance: car.metersAlongRoute))
+        coordinate(state.route.pointAt(distance: store.carMeters[car.id] ?? car.metersAlongRoute))
     }
 
     private func coordinate(_ point: LatLng) -> CLLocationCoordinate2D {
