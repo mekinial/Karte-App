@@ -200,6 +200,7 @@ private fun ShapingMap(
                 m.uiSettings.isTiltGesturesEnabled = false
                 m.uiSettings.isCompassEnabled = false
                 m.uiSettings.isLogoEnabled = false
+                m.uiSettings.setAttributionTintColor(0xFF8A9096.toInt()) // the map credit, in a quiet grey
                 m.addOnMapClickListener { p ->
                     val here = m.projection.toScreenLocation(p)
                     val hit = latestVia.indexOfFirst { v ->

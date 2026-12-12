@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,16 +91,17 @@ fun RouteTimeline(start: String, stops: List<String>, finish: String) {
         places.forEachIndexed { i, name ->
             val first = i == 0
             val last = i == places.lastIndex
-            Row(verticalAlignment = Alignment.Top) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(20.dp)) {
+            // The line runs the full height of each row, so it joins every dot down to the finish.
+            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(20.dp).fillMaxHeight()) {
                     Box(
                         Modifier.size(if (first || last) 14.dp else 10.dp).clip(CircleShape)
                             .background(if (last) signals.cutOff.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary),
                     )
-                    if (!last) Box(Modifier.width(3.dp).height(28.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
+                    if (!last) Box(Modifier.width(3.dp).weight(1f).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.padding(top = 0.dp)) {
+                Column(Modifier.padding(bottom = if (last) 0.dp else 10.dp)) {
                     Text(
                         when {
                             first -> "MEET AT"

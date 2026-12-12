@@ -155,6 +155,8 @@ private fun LiveRouteMap(meet: Meet, dark: Boolean, modifier: Modifier) {
                 map.uiSettings.setAllGesturesEnabled(false)
                 map.uiSettings.isCompassEnabled = false
                 map.uiSettings.isLogoEnabled = false
+                // The required map credit, in a quiet grey instead of the default bright blue.
+                map.uiSettings.setAttributionTintColor(0xFF8A9096.toInt())
                 // The map credit stays (OpenStreetMap asks for it), tucked in the corner, off the route.
                 map.uiSettings.attributionGravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
                 map.uiSettings.setAttributionMargins(0, 0, (6 * resources.displayMetrics.density).toInt(), (6 * resources.displayMetrics.density).toInt())

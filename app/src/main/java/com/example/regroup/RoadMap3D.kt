@@ -316,6 +316,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
     fun attach(map: MapLibreMap, styleUrl: String) {
         this.map = map
         map.uiSettings.isCompassEnabled = false // the camera turns with the convoy by itself
+        map.uiSettings.setAttributionTintColor(0xFF8A9096.toInt()) // the map credit, in a quiet grey
         insets(top, bottom)
         map.uiSettings.isRotateGesturesEnabled = true
         map.uiSettings.isTiltGesturesEnabled = true

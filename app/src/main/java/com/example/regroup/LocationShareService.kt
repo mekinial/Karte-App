@@ -113,7 +113,7 @@ class LocationShareService : Service() {
     }
 
     private fun notification(title: String) = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_launcher_foreground)
+        .setSmallIcon(R.drawable.ic_stat_karte)
         .setContentTitle("Sharing your location")
         .setContentText("With $title until you end the convoy")
         .setOngoing(true)

@@ -140,7 +140,7 @@ object TurnByTurn {
                     speech = it
                 }
                 voice.setMuted(_guidance.value.muted)
-                core.spokenInstructionObserver = CleanSpeech(voice)
+                core.spokenInstructionObserver = CleanSpeech(voice, context.applicationContext)
                 core.startNavigation(route)
                 stateJob?.cancel()
                 stateJob = scope.launch { core.state.collect { show(it) } }
@@ -239,9 +239,33 @@ object TurnByTurn {
     }
 
     /** Speaks each instruction with one name per road (see [TurnByTurnText.clean]). */
-    private class CleanSpeech(private val voice: AndroidTtsObserver) : SpokenInstructionObserver {
-        override fun onSpokenInstructionTrigger(spokenInstruction: SpokenInstruction) =
-            voice.onSpokenInstructionTrigger(spokenInstruction.copy(text = TurnByTurnText.clean(spokenInstruction.text)))
+    /**
+     * Speaks each instruction with one name per road, and lowers music or a podcast while it talks
+     * (instead of talking over it at full volume), as other sat-navs do.
+     */
+    private class CleanSpeech(private val voice: AndroidTtsObserver, context: Context) : SpokenInstructionObserver {
+        private val audio = context.getSystemService(android.media.AudioManager::class.java)
+        private val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .build()
+        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val release = Runnable { audio?.abandonAudioFocusRequest(focus) }
+
+        override fun onSpokenInstructionTrigger(spokenInstruction: SpokenInstruction) {
+            val text = TurnByTurnText.clean(spokenInstruction.text)
+            if (!voice.isMuted) {
+                audio?.requestAudioFocus(focus)
+                // Roughly how long it takes to say, then the music comes back up.
+                handler.removeCallbacks(release)
+                handler.postDelayed(release, 1_500L + text.length * 75L)
+            }
+            voice.onSpokenInstructionTrigger(spokenInstruction.copy(text = text))
+        }
 
         override fun stopAndClearQueue() = voice.stopAndClearQueue()
         override fun setMuted(isMuted: Boolean) = voice.setMuted(isMuted)
