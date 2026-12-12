@@ -117,6 +117,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
             if (guide.active) DirectionsCard(guide)
             StatusBanner(state, compact = guide.active)
             state.connectionNote?.let { SignalNote(it) }
+            state.reportAhead?.let { ReportNote(it) }
             state.myPrompt?.let { LeaderPrompt(it) }
         }
 
@@ -179,16 +180,17 @@ fun ConvoyScreen(onBack: () -> Unit) {
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 QuickCall("☕", "Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
-                                QuickCall("⚠️", "Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
+                                QuickCall("🅿️", "Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 QuickCall("🔄", "Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
                                 QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
                                 QuickCall("☕", "Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
-                                QuickCall("⚠️", "Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
+                                QuickCall("🅿️", "Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
                             }
                         }
+                        ReportRow(columns = if (landscape) 2 else 4)
                     }
                 }
                 state.messages.take(2).forEach {
@@ -427,5 +429,58 @@ private fun TripStat(value: String, label: String, modifier: Modifier) {
     ) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Police, a hazard, an accident or roadworks, for the cars behind: one "Report" button that opens
+ * the four choices, so the drive screen doesn't grow a second row of big buttons. The choices close
+ * again a moment after one is sent.
+ */
+@Composable
+private fun ReportRow(columns: Int) {
+    var open by remember { mutableStateOf(false) }
+    var sentAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(sentAt) {
+        if (sentAt != 0L) {
+            kotlinx.coroutines.delay(2_200)
+            open = false
+            sentAt = 0L
+        }
+    }
+    if (!open) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Text("🚨  Report police or a hazard")
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.example.regroup.core.ReportKind.entries.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { kind ->
+                    QuickCall(kind.emoji, kind.label, Modifier.weight(1f)) {
+                        ConvoySession.report(kind)
+                        sentAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { open = false }, modifier = Modifier.align(Alignment.End)) { Text("Close") }
+    }
+}
+
+/** The next report ahead of you, with a buzz when a new one appears, so you know without looking long. */
+@Composable
+private fun ReportNote(ahead: com.example.regroup.core.ReportAhead) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(ahead.report) {
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+    }
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE08A), contentColor = Color(0xFF3A2A00)),
+    ) {
+        Text(ahead.text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     }
 }

@@ -170,6 +170,10 @@ internal fun markerEmoji(kind: MarkerKind) = when (kind) {
     MarkerKind.FUEL -> "⛽"
     MarkerKind.STOP -> "☕"
     MarkerKind.FINISH -> "🏁"
+    MarkerKind.POLICE -> "🚓"
+    MarkerKind.HAZARD -> "⚠️"
+    MarkerKind.ACCIDENT -> "💥"
+    MarkerKind.ROADWORKS -> "🚧"
 }
 
 internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = FeatureCollection.fromFeatures(
@@ -399,7 +403,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         val together = state.isTogether
         style.getLayer("regroup-convoy")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
         style.getLayer("regroup-convoy-casing")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE_CASING else MapColors.SPREAD_CASING))
-        val markers = state.routeMarkers
+        val markers = state.mapMarkers
         if (markersShown != markers) {
             markersShown = markers
             style.getSourceAs<GeoJsonSource>(MARKERS_SOURCE)?.setGeoJson(markersGeoJson(markers))

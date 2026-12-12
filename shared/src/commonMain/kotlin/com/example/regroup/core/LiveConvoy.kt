@@ -29,6 +29,8 @@ data class ConvoyMessage(val from: String, val text: String, val atEpochMs: Long
         const val CHAT = "chat"
         const val SET_OFF = "set_off"
         const val END = "end"
+        /** A road report (police, hazard…); see [RoadReports]. */
+        const val REPORT = "report"
     }
 }
 
@@ -149,7 +151,9 @@ class LiveConvoy(
      * seconds; positions arriving also refresh it.
      */
     fun refresh() {
-        _state.update { withStaleness(it) }
+        _state.update { s ->
+            withStaleness(s).let { it.copy(reports = RoadReports.prune(it.reports, clock(), it.carsInOrder.lastOrNull()?.metersAlongRoute)) }
+        }
         if (pending.value.isNotEmpty()) scope.launch { flushPending() }
         val me = myCarId
         val fix = lastFix.value
@@ -196,6 +200,12 @@ class LiveConvoy(
     fun sendQuickCall(text: String) = send(text, ConvoyMessage.CHAT)
 
     fun requestRegroup() = send("Regroup: slowing down so everyone can catch up", ConvoyMessage.CHAT)
+
+    /** Reports police, a hazard… where your car is now, to this convoy only. */
+    fun report(kind: ReportKind) {
+        val at = _state.value.myCar?.metersAlongRoute ?: return
+        send(RoadReports.encode(kind, at), ConvoyMessage.REPORT)
+    }
 
     /** Leaves the meeting point now, for everyone. */
     fun setOff() {
@@ -259,8 +269,11 @@ class LiveConvoy(
 
     private fun apply(m: ConvoyMessage) {
         _state.update { s ->
-            val withNote = s.copy(messages = (listOf("${m.from}: ${m.text}") + s.messages).take(5))
+            val text = if (m.kind == ConvoyMessage.REPORT) RoadReports.note(m.text) else m.text
+            val withNote = s.copy(messages = (listOf("${m.from}: $text") + s.messages).take(5))
             when (m.kind) {
+                ConvoyMessage.REPORT -> RoadReports.decode(m.from, m.text, m.atEpochMs)
+                    ?.let { withNote.copy(reports = RoadReports.add(s.reports, it)) } ?: withNote
                 ConvoyMessage.SET_OFF -> if (s.isGathering) withNote.copy(phase = ConvoyPhase.DRIVING) else withNote
                 ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false)
                 else -> withNote

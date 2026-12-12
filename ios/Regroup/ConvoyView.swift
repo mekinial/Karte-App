@@ -48,8 +48,8 @@ struct ConvoyView: View {
                 casing: state.isTogether ? MapInk.routeCasing : MapInk.spreadCasing,
                 width: 8
             )
-            // The meeting point, each stop and the finish.
-            ForEach(Array(state.routeMarkers.enumerated()), id: \.offset) { _, marker in
+            // The meeting point, each stop and the finish, and any police or hazards reported.
+            ForEach(Array(state.mapMarkers.enumerated()), id: \.offset) { _, marker in
                 Annotation(marker.name, coordinate: coordinate(marker.location), anchor: .bottom) {
                     PlaceMarker(kind: marker.kind)
                 }
@@ -97,6 +97,9 @@ struct ConvoyView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Brand.ended, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                if let ahead = state.reportAhead {
+                    ReportNote(ahead: ahead)
                 }
                 if let prompt = state.myPrompt {
                     LeaderPrompt(text: prompt)
@@ -215,8 +218,9 @@ struct ConvoyView: View {
                     QuickCallButton(icon: "🔄", title: "Regroup") { ConvoySession.shared.requestRegroup() }
                     QuickCallButton(icon: "⛽", title: "Fuel") { quickCall("Need fuel") }
                     QuickCallButton(icon: "☕", title: "Stop") { quickCall("Need a stop") }
-                    QuickCallButton(icon: "⚠️", title: "Pulled over") { quickCall("Pulled over") }
+                    QuickCallButton(icon: "🅿️", title: "Pulled over") { quickCall("Pulled over") }
                 }
+                ReportRow(columns: sideways ? 2 : 4)
             }
             ForEach(Array(state.messages.prefix(2)), id: \.self) { message in
                 Text(message).font(.caption).foregroundStyle(.secondary)
@@ -494,5 +498,61 @@ private struct TripCard: View {
         .padding(.vertical, 12)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/**
+ * Police, a hazard, an accident or roadworks, for the cars behind: one "Report" button that opens
+ * the four choices, so the drive screen doesn't grow a second row of big buttons. The choices close
+ * again a moment after one is sent.
+ */
+private struct ReportRow: View {
+    let columns: Int
+    @State private var open = false
+
+    private let kinds = [ReportKind.police, ReportKind.hazard, ReportKind.accident, ReportKind.roadworks]
+
+    var body: some View {
+        if open {
+            VStack(alignment: .trailing, spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+                    ForEach(kinds, id: \.name) { kind in
+                        QuickCallButton(icon: kind.emoji, title: kind.label) {
+                            ConvoySession.shared.report(kind: kind)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                                withAnimation { open = false }
+                            }
+                        }
+                    }
+                }
+                Button("Close") { withAnimation { open = false } }
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+            }
+        } else {
+            Button { withAnimation { open = true } } label: {
+                Text("🚨  Report police or a hazard")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+}
+
+/** The next report ahead of you, with a tap you can feel when a new one appears. */
+private struct ReportNote: View {
+    let ahead: ReportAhead
+
+    var body: some View {
+        Text(ahead.text)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .onAppear { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            .onChange(of: ahead.report) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }

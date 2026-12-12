@@ -62,6 +62,14 @@ final class ScreenshotTests: XCTestCase {
             app.swipeUp()
             snap("07 Convoy, buttons")
 
+            // Reporting police or a hazard: the four choices.
+            let report = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Report police'")).firstMatch
+            if report.waitForExistence(timeout: 3) {
+                report.tap()
+                sleep(1)
+                snap("07b Report choices")
+            }
+
             // The end of the drive: the trip summary.
             let end = app.buttons["End convoy"].firstMatch
             if end.waitForExistence(timeout: 3) {

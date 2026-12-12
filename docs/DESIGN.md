@@ -130,3 +130,13 @@ Ending a convoy that set off shows a trip card: a headline ("Everyone made it to
 time on the road, cars, and how often the convoy split. When everyone arrived, the banner turns green
 and reads "Everyone made it". `TripRecorder` (shared) builds it from the convoy's states as they
 happen; nothing extra is sent or stored.
+
+## Police and hazard reports, for this convoy only
+
+Under the quick calls, "Report police or a hazard" opens four choices: 🚓 Police, ⚠️ Hazard,
+💥 Accident, 🚧 Roadworks. A report goes to this convoy only (like a quick call), is pinned on the
+route where the reporting car was, and the cars behind see a yellow "⚠️ Hazard 800 m ahead, reported
+by Aisha" card with a buzz from 3 km out. The same thing reported twice nearby is one pin. Pins fade
+after 45 minutes or once every car is 300 m past. We don't use Waze's reports: there is no public API
+for them, and Waze's terms don't allow showing them in another app. (Pulled over's icon is now 🅿️ so
+it doesn't look like Hazard.) In a practice drive, the leader reports a hazard 1.5 km ahead of you.

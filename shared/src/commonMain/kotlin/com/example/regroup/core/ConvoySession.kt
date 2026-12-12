@@ -138,6 +138,12 @@ object ConvoySession {
             ?: ConvoySimulator.sendQuickCall(MeetStore.myName(), text)
     }
 
+    /** Reports police, a hazard… where your car is, to this convoy only. */
+    fun report(kind: ReportKind) {
+        live?.takeIf { mode == Mode.LIVE }?.report(kind)
+            ?: ConvoySimulator.report(MeetStore.myName(), kind)
+    }
+
     fun setOff() {
         live?.takeIf { mode == Mode.LIVE }?.setOff() ?: ConvoySimulator.setOff()
     }

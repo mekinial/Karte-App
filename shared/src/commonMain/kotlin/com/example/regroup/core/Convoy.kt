@@ -96,6 +96,8 @@ data class ConvoyState(
     val queuedMessages: Int = 0,
     /** How the drive went; set once the convoy has ended (see [TripRecorder]). */
     val trip: TripSummary? = null,
+    /** Police, hazards and the like reported by drivers in this convoy (see [RoadReports]). */
+    val reports: List<RoadReport> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -325,6 +327,23 @@ data class ConvoyState(
     val routeMarkers: List<RouteMarker>
         get() = routeMarkersFor(Place(meetingPointName, route.start), stops, Place(destinationName, destination))
 
+    /** Route markers plus a pin for each road report, for the live convoy map. */
+    val mapMarkers: List<RouteMarker>
+        get() = routeMarkers + reports.map {
+            RouteMarker("${it.kind.label}, reported by ${it.from}", route.pointAt(it.metersAlongRoute), it.kind.marker)
+        }
+
+    /** The nearest report ahead of you (or of the leader, when you're only watching), within [RoadReports.WARN_METERS]. */
+    val reportAhead: ReportAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING) return null
+            val at = referenceMeters
+            return reports
+                .map { ReportAhead(it, it.metersAlongRoute - at) }
+                .filter { it.metersAhead > 30 && it.metersAhead <= RoadReports.WARN_METERS }
+                .minByOrNull { it.metersAhead }
+        }
+
     // --- Handing the drive to Waze or Google Maps ---
 
     /** Where you are on the route: your car, or the leader's if you're only watching. */
@@ -393,7 +412,7 @@ fun formatGap(gap: Gap): String {
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"
 
-enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH }
+enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS }
 
 /** A place on the route the maps mark with an icon: a pin, a fuel pump, a flag. */
 data class RouteMarker(val name: String, val location: LatLng, val kind: MarkerKind)

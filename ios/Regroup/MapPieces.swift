@@ -15,6 +15,10 @@ enum MapInk {
         if kind == MarkerKind.meetingPoint { return "📍" }
         if kind == MarkerKind.fuel { return "⛽" }
         if kind == MarkerKind.finish { return "🏁" }
+        if kind == MarkerKind.police { return "🚓" }
+        if kind == MarkerKind.hazard { return "⚠️" }
+        if kind == MarkerKind.accident { return "💥" }
+        if kind == MarkerKind.roadworks { return "🚧" }
         return "☕"
     }
 

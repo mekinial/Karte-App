@@ -42,6 +42,7 @@ object ConvoySimulator {
     private val ticking = MutableStateFlow(false)
     private val regroupSecondsLeft = MutableStateFlow(0)
     private val tick = MutableStateFlow(0)
+    private val demoReported = MutableStateFlow(false)
 
     /** The latest state. Swift reads this instead of the StateFlow. */
     fun current(): ConvoyState = _state.value
@@ -62,6 +63,7 @@ object ConvoySimulator {
     /** Starts a fresh convoy for [meet], with everyone who said they're going, gathering at the meeting point. */
     fun startConvoy(meet: Meet) {
         regroupSecondsLeft.value = 0
+        demoReported.value = false
         tick.value = 0
         _state.value = stateFor(meet, ConvoyPhase.GATHERING)
         start()
@@ -124,6 +126,44 @@ object ConvoySimulator {
     fun sendQuickCall(from: String, text: String) {
         _state.update { it.copy(messages = (listOf("$from: $text") + it.messages).take(5)) }
     }
+
+    /**
+     * Reports police, a hazard… where your car is. In practice, when you're only watching, it's
+     * placed at the leader's car so the feature can still be tried.
+     */
+    fun report(from: String, kind: ReportKind) {
+        _state.update { s ->
+            if (s.phase != ConvoyPhase.DRIVING) return@update s
+            val at = (s.myCar ?: s.carsInOrder.firstOrNull())?.metersAlongRoute ?: return@update s
+            s.copy(
+                reports = RoadReports.add(s.reports, RoadReport(kind, from, at, now())),
+                messages = (listOf("$from: ${kind.emoji} ${kind.label} reported") + s.messages).take(5),
+            )
+        }
+    }
+
+    /**
+     * About 1.5 km into the drive the leader "reports" a hazard 1.5 km ahead of your car (or of the
+     * last car, when you're watching), so a practice drive shows the pin and the warning in time to
+     * read them; at practice speed a report right behind the leader would be passed in seconds.
+     * Real reports are always where the reporting car was. Once per drive.
+     */
+    private fun withDemoReport(s: ConvoyState): ConvoyState {
+        if (demoReported.value) return s
+        val leader = s.carsInOrder.firstOrNull() ?: return s
+        if (leader.metersAlongRoute < 1500) return s
+        val behind = (s.myCar ?: s.carsInOrder.last()).metersAlongRoute
+        val at = behind + 1500
+        if (at > s.route.lengthMeters - 500) return s
+        demoReported.value = true
+        val name = leader.driver.removeSuffix(" (leader)")
+        return s.copy(
+            reports = RoadReports.add(s.reports, RoadReport(ReportKind.HAZARD, name, at, now())),
+            messages = (listOf("$name: ${ReportKind.HAZARD.emoji} ${ReportKind.HAZARD.label} reported") + s.messages).take(5),
+        )
+    }
+
+    private fun now(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 
     private fun stateFor(meet: Meet, phase: ConvoyPhase): ConvoyState {
         // The organiser leads; everyone else follows in the order they said yes.
@@ -203,7 +243,9 @@ object ConvoySimulator {
                 speedKmh = speed,
             )
         }
-        val next = s.copy(cars = cars)
+        var next = s.copy(cars = cars)
+        next = withDemoReport(next)
+        next = next.copy(reports = RoadReports.prune(next.reports, now(), next.carsInOrder.lastOrNull()?.metersAlongRoute))
         return if (!wasAllArrived && next.allArrived) {
             next.copy(messages = (listOf("Everyone has arrived at ${s.destinationName}") + s.messages).take(5))
         } else {
