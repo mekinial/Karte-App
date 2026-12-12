@@ -10,7 +10,9 @@
 - Colours live in one place per platform: `app/.../Theme.kt` (Android) and `ios/Regroup/Brand.swift`
   (iPhone). Shared bits (date tile, tags, driver initials, route timeline) are in
   `app/.../DesignBits.kt` and `Brand.swift`.
-- **Thumb reach**: the main action of each screen (Start convoy, Set off, Waze) sits at the bottom.
+- **Thumb reach**: the main action of each screen (Start convoy, Set off, Create meet) sits at the bottom. On the meet page, Start convoy and Invite are pinned there on both phones.
+- **One main action per screen**: Waze and Google Maps are a quiet link line ("To the start:" on the meet page, "Or open in" in the convoy), never buttons beside the main action.
+- **Meet page order**: your answer (Going / Maybe / Can't, Add to calendar), then the route, then who's going. The QR code is one tap away (Show QR code), not taking up the page.
 - **Convoy screen = sat-nav**: full-screen 3D map, status floating on top, controls in a bottom panel.
 
 ## Logo

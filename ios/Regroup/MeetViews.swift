@@ -141,6 +141,7 @@ struct MeetDetailView: View {
     @State private var confirmingCancel = false
     @State private var editing = false
     @State private var addingToCalendar = false
+    @State private var showingQR = false
 
     var body: some View {
         Group {
@@ -170,23 +171,13 @@ struct MeetDetailView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                Button("Add to calendar") { addingToCalendar = true }
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
                 if meet.demo {
                     Text("Practice meet: only on this phone, and its convoy is simulated.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("Route · \(meet.routeSummary)") {
-                RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
-                    .padding(.vertical, 4)
-                HStack {
-                    Button("Waze to start") { openURL(NavigationHandoff.waze(to: meet.meetingPoint.location)) }
-                    Spacer()
-                    Button("Maps to start") { openGoogleMaps(meet.meetingPoint.location) }
-                }
-                .buttonStyle(.bordered)
-            }
+            // Your answer comes first: it's the one thing most people open the page to do.
             Section("Are you coming?") {
                 HStack {
                     answerButton(MeetStore.shared.canIGo(meet: meet) ? "Going" : "Full", .going, mine, meet)
@@ -194,6 +185,25 @@ struct MeetDetailView: View {
                     answerButton("Maybe", .maybe, mine, meet)
                     answerButton("Can't", .notGoing, mine, meet)
                 }
+                Button("Add to calendar") { addingToCalendar = true }
+            }
+            Section("Route · \(meet.routeSummary)") {
+                RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
+                    .padding(.vertical, 4)
+                // The same quiet link line as on the convoy screen, so it doesn't compete with the answers.
+                HStack(spacing: 16) {
+                    Text("To the start:").foregroundStyle(.secondary)
+                    Button { openURL(NavigationHandoff.waze(to: meet.meetingPoint.location)) } label: {
+                        Label("Waze", systemImage: "arrow.up.right")
+                    }
+                    Button { openGoogleMaps(meet.meetingPoint.location) } label: {
+                        Label("Google Maps", systemImage: "arrow.up.right")
+                    }
+                }
+                .font(.subheadline)
+                .labelStyle(TrailingIcon())
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
             }
             Section("\(meet.going.count) of \(meet.maxCars) cars going") {
                 ProgressView(value: Double(meet.going.count), total: Double(max(meet.maxCars, 1)))
@@ -212,16 +222,7 @@ struct MeetDetailView: View {
                 }
             }
             Section {
-                Button("Start convoy") {
-                    ConvoySession.shared.startConvoy(meet: meet)
-                    router.path.append(.convoy)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                // A shared meet's convoy is for drivers who are going; practice meets can be watched.
-                .disabled(!meet.demo && mine != .going)
-                ShareLink("Invite drivers", item: "Join \"\(meet.title)\" on Regroup: \(meet.inviteLink)")
+                Button("Show QR code") { showingQR = true }
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
             }
@@ -231,10 +232,43 @@ struct MeetDetailView: View {
                     Button("Cancel this meet", role: .destructive) { confirmingCancel = true }
                 }
             }
-            Section("Scan to open this meet") {
-                InviteQRView(link: meet.inviteLink)
-                    .frame(maxWidth: .infinity)
+        }
+        // The main action stays in reach of your thumb, as on Android, instead of below the fold.
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 12) {
+                Button {
+                    ConvoySession.shared.startConvoy(meet: meet)
+                    router.path.append(.convoy)
+                } label: {
+                    Text("Start convoy").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                // A shared meet's convoy is for drivers who are going; practice meets can be watched.
+                .disabled(!meet.demo && mine != .going)
+                ShareLink(item: "Join \"\(meet.title)\" on Regroup: \(meet.inviteLink)") {
+                    Text("Invite").frame(minHeight: 34)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.bar)
+        }
+        .sheet(isPresented: $showingQR) {
+            NavigationStack {
+                VStack(spacing: 16) {
+                    InviteQRView(link: meet.inviteLink).frame(maxWidth: 280)
+                    Text("Drivers scan this with their camera to open the meet.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .navigationTitle("Scan to open this meet")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingQR = false } } }
+            }
+            .presentationDetents([.medium, .large])
         }
         .navigationTitle(meet.title)
         .navigationBarTitleDisplayMode(.inline)

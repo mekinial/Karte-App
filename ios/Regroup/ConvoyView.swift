@@ -375,7 +375,7 @@ private func cardPill(_ title: String, action: @escaping () -> Void) -> some Vie
 }
 
 /// "Waze ↗": the text first, then a small arrow saying it leaves the app.
-private struct TrailingIcon: LabelStyle {
+struct TrailingIcon: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 3) {
             configuration.title

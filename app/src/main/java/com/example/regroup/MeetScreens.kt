@@ -214,10 +214,11 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             SectionCard {
                 SectionLabel("Route · ${meet.routeSummary}")
                 RouteTimeline(meet.meetingPoint.name, meet.stops.map { it.name }, meet.destination.name)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) }) { Text("Waze to start") }
-                    OutlinedButton(onClick = { NavigationHandoff.openGoogleMaps(context, meet.meetingPoint.location) }) { Text("Maps to start") }
-                }
+                OtherApps(
+                    onWaze = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) },
+                    onMaps = { NavigationHandoff.openGoogleMaps(context, meet.meetingPoint.location) },
+                    lead = "To the start:",
+                )
             }
 
             SectionCard {

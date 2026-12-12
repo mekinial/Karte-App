@@ -52,8 +52,9 @@ struct CreateMeetView: View {
                     ForEach(problems, id: \.self) { Text($0).foregroundStyle(.red) }
                 }
             }
+            // The form's one action, drawn as a filled button (as on Android) rather than a row of text.
             Section {
-                Button("Create meet") {
+                Button {
                     tried = true
                     if let meet = MeetStore.shared.create(
                         draft: draft,
@@ -63,7 +64,13 @@ struct CreateMeetView: View {
                     ) {
                         router.path = [.meet(meet.id)]
                     }
+                } label: {
+                    Text("Create meet").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
         }
         .navigationTitle("New meet")

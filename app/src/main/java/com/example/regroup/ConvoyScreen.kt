@@ -308,9 +308,9 @@ private fun CardPill(text: String, onClick: () -> Unit) {
  * links, so the quick calls (the convoy's own buttons) stand out.
  */
 @Composable
-private fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit) {
+internal fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit, lead: String = "Or open in") {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Or open in", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
         TextButton(onClick = onWaze, modifier = Modifier.height(44.dp)) { Text("Waze ↗") }
         TextButton(onClick = onMaps, modifier = Modifier.height(44.dp)) { Text("Google Maps ↗") }

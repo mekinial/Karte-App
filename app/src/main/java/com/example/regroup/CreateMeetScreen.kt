@@ -62,7 +62,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             Modifier.fillMaxSize().padding(padding).padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(onClick = onCancel) { Text("‹ Cancel") }
+            TextButton(onClick = onCancel) { Text("Cancel") }
             Text("New meet", style = MaterialTheme.typography.headlineSmall)
 
             OutlinedTextField(title, { title = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
