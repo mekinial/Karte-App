@@ -17,7 +17,13 @@
     <!-- Meet reminders are alarms on the phone; they are set again after it restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- No backups: the stored sign-in works like a password, so it must never reach a cloud backup
+         or another phone. allowBackup covers Android 11 and earlier (and cloud backups on 12+);
+         dataExtractionRules also stops device-to-device transfers on Android 12+. -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Regroup">

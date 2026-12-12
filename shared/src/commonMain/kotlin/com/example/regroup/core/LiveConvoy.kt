@@ -26,15 +26,66 @@ data class PositionUpdate(
 /**
  * A short message to the whole convoy ("Need fuel"). [kind] marks the ones that change the
  * convoy for everyone: setting off from the meeting point, or the organiser ending it.
+ * [carId] is the sender's car (their account id), so the others can show the name they know.
  */
-data class ConvoyMessage(val from: String, val text: String, val atEpochMs: Long, val kind: String = CHAT) {
+data class ConvoyMessage(
+    val from: String,
+    val text: String,
+    val atEpochMs: Long,
+    val kind: String = CHAT,
+    val carId: String = "",
+) {
     companion object {
         const val CHAT = "chat"
         const val SET_OFF = "set_off"
         const val END = "end"
         /** A road report (police, hazard…); see [RoadReports]. */
         const val REPORT = "report"
+        val KINDS = setOf(CHAT, SET_OFF, END, REPORT)
     }
+}
+
+/**
+ * Checks what arrives over a convoy's channel before it is used. The channel only lets in drivers
+ * going to the meet, but it can't tell who sent what, so everything on it is treated as untrusted:
+ * texts and names are cut short, numbers are kept in range, and anything that makes no sense is dropped.
+ */
+object ConvoyInput {
+    /** The longest chat or quick message, sent or shown. */
+    const val MAX_TEXT = 200
+    /** The longest name shown (profiles allow 40). */
+    const val MAX_NAME = 40
+    const val MAX_ID = 64
+    /** Faster than any car on a road: a higher speed is a bad reading. */
+    const val MAX_SPEED_KMH = 400.0
+    /** How far ahead of this phone's clock a sender's time may be (clocks differ a little). */
+    const val MAX_CLOCK_AHEAD_MS = 60_000L
+
+    fun text(t: String): String = t.take(MAX_TEXT)
+
+    fun name(n: String): String = n.trim().take(MAX_NAME)
+
+    /** [u] made safe to use, or null when it can't be: no car id, or a position off the map. */
+    fun position(u: PositionUpdate, now: Long): PositionUpdate? {
+        val id = u.carId.trim()
+        if (id.isEmpty() || id.length > MAX_ID) return null
+        val lat = u.position.lat
+        val lng = u.position.lng
+        if (!lat.isFinite() || !lng.isFinite() || lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+        val speed = u.speedKmh.takeIf { it.isFinite() }?.coerceIn(0.0, MAX_SPEED_KMH) ?: 0.0
+        return PositionUpdate(id, name(u.driver), u.position, speed, time(u.atEpochMs, now))
+    }
+
+    /** [m] made safe to use, or null when its kind is unknown. */
+    fun message(m: ConvoyMessage, now: Long): ConvoyMessage? {
+        if (m.kind !in ConvoyMessage.KINDS) return null
+        val id = m.carId.trim()
+        if (id.length > MAX_ID) return null
+        return ConvoyMessage(name(m.from), text(m.text), time(m.atEpochMs, now), m.kind, id)
+    }
+
+    // A time far in the future would keep a car looking "heard from" for ever.
+    private fun time(at: Long, now: Long) = if (at < 0 || at > now + MAX_CLOCK_AHEAD_MS) now else at
 }
 
 /**
@@ -102,7 +153,17 @@ class LiveConvoy(
      * if this confirms it, so another driver in the channel can't end the convoy for everyone.
      */
     private val isEndedInBackend: (suspend () -> Boolean)? = null,
+    /**
+     * The meet's latest Going list from the backend. Asked (now and then) when a car the convoy
+     * doesn't know turns up, so someone who said Going after the convoy started is let in.
+     */
+    private val latestGoing: (suspend () -> List<Rsvp>)? = null,
 ) {
+    // Who may be in this convoy: car id to the name the meet knows them by. Only meets from the
+    // backend (whose answers carry account ids) are checked; practice meets have no accounts.
+    private val checksRoster = meet.going.any { it.userId.isNotEmpty() }
+    private val roster = MutableStateFlow(rosterOf(meet.going))
+    private var lastRosterAskAt: Long? = null
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
@@ -148,8 +209,8 @@ class LiveConvoy(
     fun start() {
         if (jobs.isNotEmpty()) return
         jobs = listOf(
-            scope.launch { backend.positions(convoyId).collect { onPosition(it) } },
-            scope.launch { backend.messages(convoyId).collect { onMessage(it) } },
+            scope.launch { backend.positions(convoyId).collect { onRemotePosition(it) } },
+            scope.launch { backend.messages(convoyId).collect { onRemoteMessage(it) } },
         )
     }
 
@@ -259,7 +320,8 @@ class LiveConvoy(
                 }
                 for (wait in listOf(0L, 2_000L)) {
                     delay(wait)
-                    if (runCatching { backend.send(convoyId, ConvoyMessage(myName, "Ended the convoy", clock(), ConvoyMessage.END)) }.isSuccess) break
+                    val message = ConvoyMessage(ConvoyInput.name(myName), "Ended the convoy", clock(), ConvoyMessage.END, myCarId.orEmpty())
+                    if (runCatching { backend.send(convoyId, message) }.isSuccess) break
                 }
             }
         }
@@ -273,7 +335,7 @@ class LiveConvoy(
     }
 
     private fun send(text: String, kind: String) {
-        val message = ConvoyMessage(myName, text, clock(), kind)
+        val message = ConvoyMessage(ConvoyInput.name(myName), ConvoyInput.text(text), clock(), kind, myCarId.orEmpty())
         scope.launch {
             sending.withLock { sendNow(message) }
         }
@@ -304,6 +366,64 @@ class LiveConvoy(
     private fun setConnected(ok: Boolean) {
         _state.update { it.copy(connectionLost = !ok, queuedMessages = pending.value.size) }
     }
+
+    /**
+     * A message from the channel. In a meet from the backend it must come from a car in the meet,
+     * and is shown under the name the meet knows that car by, not the name it claims.
+     */
+    private fun onRemoteMessage(raw: ConvoyMessage) {
+        val clean = ConvoyInput.message(raw, clock()) ?: return
+        val m = if (checksRoster) {
+            val name = roster.value[clean.carId]
+            if (name == null) {
+                if (clean.carId.isNotEmpty()) askForLatestGoing()
+                return
+            }
+            // Only the organiser can end the convoy for everyone: an End signed by another car is plainly not theirs.
+            if (clean.kind == ConvoyMessage.END && leaderCarId != null && clean.carId != leaderCarId) return
+            clean.copy(from = name)
+        } else {
+            clean
+        }
+        onMessage(m)
+    }
+
+    /**
+     * A position from the channel. Your own car is placed from your GPS, so the channel's copy of it
+     * is ignored (and nobody else can move it on your screen). In a meet from the backend, positions
+     * from a car that isn't going are dropped, and the meet's name for the car is shown.
+     */
+    private fun onRemotePosition(raw: PositionUpdate) {
+        val clean = ConvoyInput.position(raw, clock()) ?: return
+        if (clean.carId == myCarId) return
+        val update = if (checksRoster) {
+            val name = roster.value[clean.carId]
+            if (name == null) {
+                askForLatestGoing()
+                return
+            }
+            clean.copy(driver = name)
+        } else {
+            clean
+        }
+        onPosition(update)
+    }
+
+    private fun askForLatestGoing() {
+        val ask = latestGoing ?: return
+        val now = clock()
+        val last = lastRosterAskAt
+        if (last != null && now - last < ROSTER_ASK_MS) return
+        lastRosterAskAt = now
+        scope.launch {
+            val going = runCatching { ask() }.getOrNull() ?: return@launch
+            roster.update { it + rosterOf(going) }
+        }
+    }
+
+    private fun rosterOf(going: List<Rsvp>): Map<String, String> =
+        going.associate { carIdOf(it) to ConvoyInput.name(it.driver) } +
+            listOfNotNull(myCarId?.let { it to ConvoyInput.name(myName) })
 
     private fun onMessage(m: ConvoyMessage) {
         val check = isEndedInBackend
@@ -336,8 +456,6 @@ class LiveConvoy(
     }
 
     private fun onPosition(update: PositionUpdate) {
-        // Your own position echoed back by the channel is older than what the GPS already showed.
-        if (update.carId == myCarId && update.atEpochMs < (lastHeard.value[update.carId] ?: 0L)) return
         val previous = _state.value.cars.firstOrNull { it.id == update.carId }?.metersAlongRoute
         val onRoute = meet.route.projectNear(update.position, previous ?: 0.0)
         lastHeard.update { it + (update.carId to update.atEpochMs) }
@@ -384,5 +502,7 @@ class LiveConvoy(
         const val END_CHECK_MS = 60_000L
         /** While gathering, your position is shared only this close to the meeting point (or on the route). */
         const val GATHER_SHARE_METERS = 2_000.0
+        /** How often an unknown car may make this phone ask the backend for the meet's latest Going list. */
+        const val ROSTER_ASK_MS = 30_000L
     }
 }
