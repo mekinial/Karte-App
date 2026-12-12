@@ -101,6 +101,13 @@ class LiveConvoy(
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
+    private val pacer = SendPacer()
+    // Quick calls that failed to send, oldest first; retried when the signal is back.
+    private val pending = MutableStateFlow<List<ConvoyMessage>>(emptyList())
+
+    /** Your speed from the last two GPS fixes, km/h. */
+    var mySpeedKmh: Double = 0.0
+        private set
     private val _state = MutableStateFlow(
         ConvoyState(
             route = meet.route,
@@ -137,8 +144,23 @@ class LiveConvoy(
         jobs = emptyList()
     }
 
-    /** Re-checks who has gone quiet. Call every few seconds; positions arriving also refresh it. */
-    fun refresh() = _state.update { withStaleness(it) }
+    /**
+     * Re-checks who has gone quiet, and retries quick calls that couldn't be sent. Call every few
+     * seconds; positions arriving also refresh it.
+     */
+    fun refresh() {
+        _state.update { withStaleness(it) }
+        if (pending.value.isNotEmpty()) scope.launch { flushPending() }
+        val me = myCarId
+        val fix = lastFix.value
+        val now = clock()
+        if (me != null && fix != null && !_state.value.isEnded && pacer.heartbeatDue(now)) {
+            pacer.sent(now, fix.first)
+            val update = PositionUpdate(me, myName, fix.first, 0.0, now)
+            onPosition(update)
+            scope.launch { setConnected(runCatching { backend.publish(convoyId, update) }.isSuccess) }
+        }
+    }
 
     /**
      * Sends your GPS fix to the convoy. Returns false (and sends nothing) once the convoy has ended,
@@ -156,7 +178,18 @@ class LiveConvoy(
             ?.takeIf { now > it.second }
             ?.let { (p, t) -> distanceMeters(p, position) / ((now - t) / 1000.0) * 3.6 }
             ?: 0.0
-        scope.launch { backend.publish(convoyId, PositionUpdate(me, myName, position, speedKmh, now)) }
+        mySpeedKmh = speedKmh
+        val update = PositionUpdate(me, myName, position, speedKmh, now)
+        // Your own car moves on your screen with every fix; the convoy hears from you at the pacer's rate.
+        onPosition(update)
+        if (pacer.shouldSend(now, position, speedKmh, s)) {
+            pacer.sent(now, position)
+            scope.launch {
+                val ok = runCatching { backend.publish(convoyId, update) }.isSuccess
+                setConnected(ok)
+                if (ok && pending.value.isNotEmpty()) flushPending()
+            }
+        }
         return true
     }
 
@@ -187,7 +220,32 @@ class LiveConvoy(
     }
 
     private fun send(text: String, kind: String) {
-        scope.launch { backend.send(convoyId, ConvoyMessage(myName, text, clock(), kind)) }
+        val message = ConvoyMessage(myName, text, clock(), kind)
+        scope.launch {
+            if (pending.value.isNotEmpty() || runCatching { backend.send(convoyId, message) }.isFailure) {
+                // Offline: keep it, in order, and show it as waiting.
+                pending.update { it + message }
+                setConnected(false)
+            } else {
+                setConnected(true)
+            }
+        }
+    }
+
+    private suspend fun flushPending() {
+        while (true) {
+            val next = pending.value.firstOrNull() ?: break
+            if (runCatching { backend.send(convoyId, next) }.isFailure) {
+                setConnected(false)
+                return
+            }
+            pending.update { it.drop(1) }
+        }
+        setConnected(true)
+    }
+
+    private fun setConnected(ok: Boolean) {
+        _state.update { it.copy(connectionLost = !ok, queuedMessages = pending.value.size) }
     }
 
     private fun onMessage(m: ConvoyMessage) {
@@ -211,6 +269,8 @@ class LiveConvoy(
     }
 
     private fun onPosition(update: PositionUpdate) {
+        // Your own position echoed back by the channel is older than what the GPS already showed.
+        if (update.carId == myCarId && update.atEpochMs < (lastHeard.value[update.carId] ?: 0L)) return
         val onRoute = meet.route.project(update.position)
         lastHeard.update { it + (update.carId to update.atEpochMs) }
         _state.update { s ->

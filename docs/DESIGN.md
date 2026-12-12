@@ -81,3 +81,33 @@ Notes:
 - Directions run only while the convoy screen is open; they stop when you leave it or the convoy ends.
 - The directions card says what to do ("Turn left onto Raffles Avenue", from `TurnByTurnText.instruction`) and holds its own Mute and End buttons, so the bottom panel stays for the convoy: Waze / Google Maps, then the quick calls.
 - While directions are on, the convoy banner below the card shows only its headline ("1 car cut off").
+
+## Battery, data and weak signal
+
+- **Sending less:** `SendPacer` (shared) decides when your position goes to the convoy: every 2 s
+  when the convoy is spread or a car has gone quiet, every 4 s when it's together, every 10 s
+  while gathering, and a 20 s heartbeat when parked (a parked phone gets no new GPS fixes, so
+  without it the others would see "signal lost"). Moving 150 m always sends at once. Your own car
+  still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
+- **GPS rate:** the phone asks for a fix every 2 s on the road (turn-by-turn needs it) and every
+  5 s, coarser, while gathering or stopped.
+- **No signal:** cars stay where they were last seen, and a grey note under the status banner says
+  so. Quick calls made offline wait and go out in order when the signal is back. The note also
+  shows when every other car (two or more) goes quiet at once, which is almost always your signal.
+
+## Map badges at the meeting point
+
+Cars within 15 m of the car ahead are drawn under it, so a car park full of cars shows one badge
+labelled "Aisha (leader) +4", not a pile of rings. Your own car, and any car cut off or out of
+signal, is always drawn.
+
+## First open
+
+A new driver sees a welcome screen (what Karte does, in three lines) with their name and car on
+the same page, instead of a bare name prompt over the meet list.
+
+## Release build
+
+Release builds shrink the code (R8, rules in `app/proguard-rules.pro`) and drop unused resources,
+other languages and chips no Android 8+ phone uses. One phone's download is about 20 MB (the debug
+build was 31 MB). Turn-by-turn directions, the map and sign-in were checked on the shrunk build.

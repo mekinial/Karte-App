@@ -1,0 +1,122 @@
+package com.example.regroup.core
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BatteryAndSignalTest {
+    private val meet = SampleMeets.sundayRun(0)
+    private val route = Route(SampleMeets.sundayRunPath)
+    private fun at(m: Double) = route.pointAt(m)
+
+    /** Counts what is sent, and fails while [offline] is true. */
+    private class FlakyBackend : ConvoyBackend {
+        val inner = InMemoryConvoyBackend()
+        var offline = false
+        var published = 0
+        val sent = mutableListOf<String>()
+        override suspend fun publish(convoyId: String, update: PositionUpdate) {
+            if (offline) error("no signal")
+            published++
+            inner.publish(convoyId, update)
+        }
+        override fun positions(convoyId: String): Flow<PositionUpdate> = inner.positions(convoyId)
+        override suspend fun send(convoyId: String, message: ConvoyMessage) {
+            if (offline) error("no signal")
+            sent += message.text
+            inner.send(convoyId, message)
+        }
+        override fun messages(convoyId: String): Flow<ConvoyMessage> = inner.messages(convoyId)
+    }
+
+    private fun state(phase: ConvoyPhase = ConvoyPhase.DRIVING, cars: List<Car> = emptyList(), lost: Set<String> = emptySet()) =
+        ConvoyState(route, cars, 600.0, phase = phase, signalLostIds = lost, myCarId = "me")
+
+    @Test
+    fun sendsLessWhenTogetherOrStoppedAndMoreWhenSpread() {
+        val together = state(cars = listOf(Car("a", "A", 1000.0, 60.0), Car("b", "B", 900.0, 60.0)))
+        val spread = state(cars = listOf(Car("a", "A", 3000.0, 60.0), Car("b", "B", 900.0, 60.0)))
+        assertEquals(SendPacer.NORMAL_MS, SendPacer.intervalMs(together, 60.0))
+        assertEquals(SendPacer.STOPPED_MS, SendPacer.intervalMs(together, 0.0))
+        assertEquals(SendPacer.URGENT_MS, SendPacer.intervalMs(spread, 60.0))
+        assertEquals(SendPacer.GATHERING_MS, SendPacer.intervalMs(state(ConvoyPhase.GATHERING), 0.0))
+        assertEquals(SendPacer.URGENT_MS, SendPacer.intervalMs(state(lost = setOf("b")), 60.0))
+    }
+
+    @Test
+    fun aLongDriveSendsAboutAQuarterOfTheFixes() = runTest {
+        var now = 0L
+        val backend = FlakyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        live.start()
+        runCurrent()
+        // 60 s at about 50 km/h, a fix every second: the old code sent all 60.
+        repeat(60) { i ->
+            now = i * 1_000L
+            live.updateMyPosition(at(i * 14.0))
+            runCurrent()
+        }
+        assertTrue(backend.published in 14..17, "sent ${backend.published}")
+        // Your own car still moved with every fix.
+        assertEquals(59 * 14.0, live.state.value.myCar!!.metersAlongRoute, 1.0)
+    }
+
+    @Test
+    fun quickCallsWaitForTheSignalAndGoOutInOrder() = runTest {
+        var now = 0L
+        val backend = FlakyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        live.start()
+        runCurrent()
+
+        backend.offline = true
+        live.sendQuickCall("Need fuel")
+        live.sendQuickCall("Need a stop")
+        runCurrent()
+        assertTrue(live.state.value.reconnecting)
+        assertEquals(2, live.state.value.queuedMessages)
+        assertTrue(live.state.value.connectionNote!!.contains("2 calls"))
+
+        backend.offline = false
+        now = 5_000
+        live.refresh()
+        runCurrent()
+        assertEquals(listOf("Need fuel", "Need a stop"), backend.sent)
+        assertFalse(live.state.value.reconnecting)
+        assertNull(live.state.value.connectionNote)
+    }
+
+    @Test
+    fun aParkedPhoneKeepsSayingItIsThere() = runTest {
+        var now = 0L
+        val backend = FlakyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        live.start()
+        runCurrent()
+        live.updateMyPosition(at(500.0))
+        runCurrent()
+        // Parked for two minutes: the GPS gives no new fixes, the convoy's 5-second check runs.
+        while (now < 120_000) {
+            now += 5_000
+            live.refresh()
+            runCurrent()
+        }
+        assertEquals(7, backend.published) // the first fix, then one every 20 s
+        assertTrue(live.state.value.signalLostIds.isEmpty())
+    }
+
+    @Test
+    fun everyoneElseGoingQuietMeansYourSignal() {
+        val cars = listOf(Car("me", "Me", 1000.0, 50.0), Car("a", "A", 1100.0, 50.0), Car("b", "B", 900.0, 50.0))
+        assertTrue(state(cars = cars, lost = setOf("a", "b")).reconnecting)
+        // One car in a tunnel is their signal, not yours.
+        assertFalse(state(cars = cars, lost = setOf("a")).reconnecting)
+    }
+}

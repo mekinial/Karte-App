@@ -118,6 +118,15 @@ object ConvoySession {
         Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
     }
 
+    /**
+     * How often the phone's GPS should give a fix right now (ms): slower while gathering or
+     * stopped, to save battery. The location code asks again whenever the convoy changes.
+     */
+    fun gpsIntervalMs(): Long = when (mode) {
+        Mode.LIVE -> live?.let { SendPacer.gpsIntervalMs(it.state.value, it.mySpeedKmh) } ?: 2_000L
+        else -> 2_000L
+    }
+
     fun requestRegroup() {
         live?.takeIf { mode == Mode.LIVE }?.requestRegroup() ?: ConvoySimulator.requestRegroup()
     }

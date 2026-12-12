@@ -2,6 +2,7 @@
 #   docs/brand/logo.svg                                         (master, 108-unit grid)
 #   app/src/main/res/drawable/ic_launcher_foreground.xml        (Android icon)
 #   ios/Regroup/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png  (iPhone icon)
+#   ios/Regroup/Assets.xcassets/Logo.imageset/Logo.png               (iPhone welcome screen)
 # The picture: a road in perspective winding away into the distance, two cars together ahead,
 # a third (amber) closer to you and catching up. Run from the repo folder:
 #   powershell -File docs/brand/make-logo.ps1
@@ -100,4 +101,6 @@ foreach ($c in $cars) {
     $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($c[1]))), [single]($x - $r), [single]($y - $r), [single](2 * $r), [single](2 * $r))
 }
 $bmp.Save((Join-Path (Get-Location) 'ios/Regroup/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+# The same picture for the iPhone welcome screen.
+$bmp.Save((Join-Path (Get-Location) 'ios/Regroup/Assets.xcassets/Logo.imageset/Logo.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 "Logo written: $count road points, $($dashes.Count) dashes"

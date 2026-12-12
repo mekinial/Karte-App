@@ -90,6 +90,10 @@ data class ConvoyState(
     /** The organiser's car, which leads. */
     val leaderCarId: String? = null,
     val stops: List<Place> = emptyList(),
+    /** True while this phone can't reach the convoy (sending failed). Cars stay where they were last seen. */
+    val connectionLost: Boolean = false,
+    /** Quick calls waiting to go out once the signal is back. */
+    val queuedMessages: Int = 0,
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -105,6 +109,27 @@ data class ConvoyState(
 
     val isGathering: Boolean get() = phase == ConvoyPhase.GATHERING
     val isEnded: Boolean get() = phase == ConvoyPhase.ENDED
+
+    /**
+     * Your phone seems to be offline: sending failed, or on the road every other car (at least two)
+     * went quiet at once, which is far likelier to be your signal than all of theirs.
+     */
+    val reconnecting: Boolean
+        get() {
+            if (isEnded) return false
+            if (connectionLost) return true
+            val others = cars.filter { it.id != myCarId }
+            return phase == ConvoyPhase.DRIVING && others.size >= 2 && others.all { it.id in signalLostIds }
+        }
+
+    /** "Reconnecting… 2 calls waiting" for the banner, or null when connected. */
+    val connectionNote: String?
+        get() = when {
+            !reconnecting -> null
+            queuedMessages == 1 -> "No signal. Cars show where they were last seen; 1 call will send when you're back"
+            queuedMessages > 1 -> "No signal. Cars show where they were last seen; $queuedMessages calls will send when you're back"
+            else -> "No signal. Cars show where they were last seen until you're back online"
+        }
 
     val arrived: List<Car> get() = cars.filter { it.metersAlongRoute >= route.lengthMeters }
     val allArrived: Boolean get() = cars.isNotEmpty() && arrived.size == cars.size
@@ -221,12 +246,14 @@ data class ConvoyState(
     val mapLabels: Map<String, String>
         get() {
             val labels = HashMap<String, String>()
+            val hidden = mapHiddenIds
             val bunch = ArrayList<Car>()
             fun finish() {
                 if (bunch.isEmpty()) return
                 val named = bunch.firstOrNull { it.id == myCarId } ?: bunch.first()
                 bunch.forEach { labels[it.id] = "" }
-                labels[bunch.last().id] = mapLabel(named) + if (bunch.size > 1) " +${bunch.size - 1}" else ""
+                // On the back car the map still draws (a stacked car isn't drawn).
+                labels[(bunch.lastOrNull { it.id !in hidden } ?: bunch.last()).id] = mapLabel(named) + if (bunch.size > 1) " +${bunch.size - 1}" else ""
                 bunch.clear()
             }
             for (car in cars.sortedByDescending { it.metersAlongRoute }) {
@@ -236,6 +263,27 @@ data class ConvoyState(
             }
             finish()
             return labels
+        }
+
+    /**
+     * Cars practically on top of the car ahead (within [STACK_METERS], as at the meeting point)
+     * that the map leaves out, so six cars in one car park draw as one badge labelled "+5", not a
+     * pile of rings. Your car, and any car cut off or out of signal, is always drawn.
+     */
+    val mapHiddenIds: Set<String>
+        get() {
+            val hidden = HashSet<String>()
+            var shown: Car? = null
+            val special = cutOffIds + signalLostIds + setOfNotNull(myCarId)
+            for (car in cars.sortedByDescending { it.metersAlongRoute }) {
+                val anchor = shown
+                if (anchor != null && car.id !in special && anchor.metersAlongRoute - car.metersAlongRoute <= STACK_METERS) {
+                    hidden += car.id
+                } else {
+                    shown = car
+                }
+            }
+            return hidden
         }
 
     /**
@@ -291,6 +339,8 @@ data class ConvoyState(
 
         /** Cars closer than this to the car in front share one name label on the map. */
         const val BUNCH_METERS = 60.0
+        /** Closer than this to the car ahead, a car is drawn under it ([mapHiddenIds]). */
+        const val STACK_METERS = 15.0
     }
 }
 

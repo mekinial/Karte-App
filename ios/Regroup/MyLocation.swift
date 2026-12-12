@@ -29,6 +29,9 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
             let ended = state.isEnded
             if ended && !wasEnded { DispatchQueue.main.async { self?.stop() } }
             wasEnded = ended
+            // Ease off the GPS while gathering or stopped, to save battery.
+            let ms = ConvoySession.shared.gpsIntervalMs()
+            DispatchQueue.main.async { self?.pace(ms) }
         }
     }
 
@@ -46,6 +49,17 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         status = .waiting
+    }
+
+    private var pacedMs: Int64 = 2000
+
+    /// Quick fixes on the road (turn-by-turn needs them); coarser and rarer while gathering or stopped.
+    private func pace(_ ms: Int64) {
+        guard ms != pacedMs else { return }
+        pacedMs = ms
+        let onTheRoad = ms <= 2000
+        manager.desiredAccuracy = onTheRoad ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = onTheRoad ? 5 : 15
     }
 
     private func begin() {

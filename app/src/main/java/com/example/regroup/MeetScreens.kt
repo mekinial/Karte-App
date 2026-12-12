@@ -65,7 +65,11 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
     val account by MeetStore.account.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
-    if (editing || account.needsProfile) ProfileDialog(account) { editing = false }
+    if (account.needsProfile) {
+        WelcomeScreen()
+        return
+    }
+    if (editing) ProfileDialog(account) { editing = false }
     Scaffold(
         floatingActionButton = {
             ExtendedFloatingActionButton(

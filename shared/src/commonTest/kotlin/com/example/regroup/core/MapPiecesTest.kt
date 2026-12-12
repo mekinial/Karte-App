@@ -72,4 +72,18 @@ class MapPiecesTest {
         assertEquals("Dev · last", labels["d"])
         assertEquals("You +2", state.copy(myCarId = "b").mapLabels["c"])
     }
+
+    @Test
+    fun carsParkedTogetherDrawAsOneBadge() {
+        // Six cars in one car park, a few metres apart.
+        val cars = (0 until 6).map { Car("c$it", "Driver $it", 10.0 - it * 2, 0.0) }
+        val state = ConvoyState(route, cars, maxGapMeters = 600.0, phase = ConvoyPhase.GATHERING, leaderCarId = "c0")
+        assertEquals(setOf("c1", "c2", "c3", "c4", "c5"), state.mapHiddenIds)
+        // The label goes on the one badge that is drawn.
+        assertEquals("Driver 0 · lead +5", state.mapLabels["c0"])
+        // Your own car is always drawn.
+        val mine = state.copy(myCarId = "c3")
+        assertEquals(setOf("c1", "c2", "c4", "c5"), mine.mapHiddenIds)
+        assertEquals("You +5", mine.mapLabels["c3"])
+    }
 }

@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 class LocationShareService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var manager: LocationManager? = null
+    private var intervalMs = 0L
     private val listener = LocationListener { location: Location ->
         _gotFix.value = true
         ConvoySession.updateMyPosition(LatLng(location.latitude, location.longitude))
@@ -58,10 +59,16 @@ class LocationShareService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
         )
         if (manager == null) {
-            startUpdates()
+            startUpdates(2_000L)
             // Stop as soon as the convoy ends, however it ended (this phone, the organiser, or the car screen).
             scope.launch {
                 ConvoySession.state.map { it.isEnded }.distinctUntilChanged().collect { ended -> if (ended) stopSelf() }
+            }
+            // Ask the GPS for fixes less often while gathering or stopped, to save battery.
+            scope.launch {
+                ConvoySession.state.map { ConvoySession.gpsIntervalMs() }.distinctUntilChanged().collect { ms ->
+                    if (ms != intervalMs) startUpdates(ms)
+                }
             }
         }
         _running.value = true
@@ -78,14 +85,17 @@ class LocationShareService : Service() {
     }
 
     @SuppressLint("MissingPermission") // started only once permission is granted
-    private fun startUpdates() {
-        val m = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private fun startUpdates(ms: Long) {
+        val first = manager == null
+        val m = manager ?: getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        m.removeUpdates(listener)
         manager = m
+        intervalMs = ms
         listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { runCatching { m.isProviderEnabled(it) }.getOrDefault(false) }
             .forEach { provider ->
-                m.requestLocationUpdates(provider, 2_000L, 5f, listener, Looper.getMainLooper())
-                m.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
+                m.requestLocationUpdates(provider, ms, 5f, listener, Looper.getMainLooper())
+                if (first) m.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
             }
     }
 

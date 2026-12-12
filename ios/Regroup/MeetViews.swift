@@ -11,8 +11,18 @@ private var me: String { MeetStore.shared.myName() }
 struct MeetListView: View {
     @ObservedObject private var store = MeetsObserver.shared
     @State private var editingProfile = false
+    // For the iPhone screenshot run, which has no backend: shows the welcome screen once.
+    @State private var welcomePreview = ProcessInfo.processInfo.environment["KARTE_SHOW_WELCOME"] == "1"
 
     var body: some View {
+        if store.account.needsProfile || welcomePreview {
+            WelcomeView { welcomePreview = false }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         List {
             Section {
                 AccountRow(account: store.account) { editingProfile = true }
@@ -29,11 +39,10 @@ struct MeetListView: View {
             }
         }
         .sheet(isPresented: Binding(
-            get: { editingProfile || store.account.needsProfile },
+            get: { editingProfile },
             set: { if !$0 { editingProfile = false } }
         )) {
             ProfileSheet(account: store.account) { editingProfile = false }
-                .interactiveDismissDisabled(store.account.needsProfile)
         }
     }
 }

@@ -15,6 +15,29 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // English only for now; drops other languages bundled by the libraries.
+        resourceConfigurations += "en"
+    }
+
+    buildTypes {
+        release {
+            // Shrinks the code and drops unused resources: a smaller download that opens faster.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the debug key only until the store signing key exists (docs/LAUNCH.md).
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    packaging {
+        // No phone on Android 8 or later uses these chips; JNA still ships code for them.
+        jniLibs.excludes += listOf("lib/mips/**", "lib/mips64/**", "lib/armeabi/**", "lib/x86/**")
+    }
+
+    lint {
+        // This lifecycle check crashes with Kotlin 2.1 (a lint bug); the app uses no LiveData.
+        disable += "NullSafeMutableLiveData"
     }
 
     buildFeatures {

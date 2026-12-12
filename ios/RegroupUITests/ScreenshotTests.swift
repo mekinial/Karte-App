@@ -19,6 +19,14 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// What a new driver sees the first time they open Karte.
+    func testWelcomeScreen() {
+        app.launchEnvironment["KARTE_SHOW_WELCOME"] = "1"
+        app.launch()
+        _ = app.staticTexts["Drive together. Nobody lost."].waitForExistence(timeout: 5)
+        snap("00 Welcome")
+    }
+
     func testMainScreens() {
         app.launch()
         snap("01 Meet list")

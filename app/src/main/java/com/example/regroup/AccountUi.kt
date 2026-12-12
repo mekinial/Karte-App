@@ -25,6 +25,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import com.example.regroup.core.Account
 import com.example.regroup.core.MeetStore
 
@@ -112,4 +122,59 @@ fun ProfileDialog(account: Account, onDone: () -> Unit) {
         },
         dismissButton = { if (!account.needsProfile) TextButton(onClick = onDone) { Text("Cancel") } },
     )
+}
+
+/**
+ * The first thing a new driver sees: what Karte is, in three lines, then their name and car.
+ * Replaces the bare name prompt, so nobody lands on a list of meets with no idea what this is.
+ */
+@Composable
+fun WelcomeScreen() {
+    var name by remember { mutableStateOf("") }
+    var car by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState()).systemBarsPadding().imePadding().readableWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier.size(88.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(Brand.Asphalt),
+        ) {
+            Image(
+                painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text("Karte", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        Text("Drive together. Nobody lost.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            WelcomePoint("📍", "Plan a meet", "Meeting point, stops and finish. Friends answer Going, Maybe or Can't.")
+            WelcomePoint("🚗", "See the whole convoy", "Every car on one map, and a warning the moment someone falls behind.")
+            WelcomePoint("🔒", "Private", "No sign-up. Your location goes only to your convoy, and is never stored.")
+        }
+        Text("What should other drivers call you?", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(name, { name = it.take(40) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(car, { car = it.take(60) }, label = { Text("Your car (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(
+            onClick = { MeetStore.saveProfile(name.trim(), car.trim()) },
+            enabled = name.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("Let's go", style = MaterialTheme.typography.titleMedium) }
+    }
+}
+
+@Composable
+private fun WelcomePoint(emoji: String, title: String, body: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) { Text(emoji, style = MaterialTheme.typography.titleMedium) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

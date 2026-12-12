@@ -69,7 +69,8 @@ struct ConvoyView: View {
             // Each car: a badge with the driver's initial and a pointer turned the way it drives.
             // The cars glide to each new position (ConvoyStore animates the change).
             let labels = state.mapLabels
-            ForEach(state.cars, id: \.id) { car in
+            let hidden = state.mapHiddenIds // cars stacked under the one ahead, as at the meeting point
+            ForEach(state.cars.filter { !hidden.contains($0.id) }, id: \.id) { car in
                 Annotation(labels[car.id] ?? "", coordinate: position(of: car, in: state)) {
                     CarBadge(
                         initial: String(car.driver.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased(),
@@ -91,6 +92,12 @@ struct ConvoyView: View {
                     DirectionsCard(guidance: nav.guidance)
                 }
                 StatusBanner(state: state, compact: nav.guidance.active)
+                if let note = state.connectionNote {
+                    Text(note).font(.subheadline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Brand.ended, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
                 if let prompt = state.myPrompt {
                     LeaderPrompt(text: prompt)
                 }

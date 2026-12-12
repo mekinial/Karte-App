@@ -461,13 +461,14 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             car.id to if (was == null || abs(was - car.metersAlongRoute) > 1_500) car.metersAlongRoute else was
         }
         drawnAt.keys.retainAll(state.cars.map { it.id }.toSet())
+        val hidden = state.mapHiddenIds
         val labels = state.mapLabels
         fun draw(t: Float) {
             val features = state.cars.map { car ->
                 val m = from.getValue(car.id) + (car.metersAlongRoute - from.getValue(car.id)) * t
                 drawnAt[car.id] = m
-                carFeature(state, car, m, style, labels[car.id].orEmpty())
-            }
+                if (car.id in hidden) null else carFeature(state, car, m, style, labels[car.id].orEmpty())
+            }.filterNotNull()
             // With directions on, show where you are even when you're only watching the convoy.
             val meDot = guide.me?.takeIf { guide.active && state.myCarId == null }?.let { me ->
                 Feature.fromGeometry(Point.fromLngLat(me.lng, me.lat)).apply {

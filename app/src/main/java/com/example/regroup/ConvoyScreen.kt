@@ -115,6 +115,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
             }
             if (guide.active) DirectionsCard(guide)
             StatusBanner(state, compact = guide.active)
+            state.connectionNote?.let { SignalNote(it) }
             state.myPrompt?.let { LeaderPrompt(it) }
         }
 
@@ -266,6 +267,18 @@ private fun StatusBanner(state: ConvoyState, compact: Boolean = false) {
                 Text(state.statusDetail, style = MaterialTheme.typography.bodyLarge)
             }
         }
+    }
+}
+
+/** Shown while this phone is offline: the map keeps the last positions, calls wait to be sent. */
+@Composable
+private fun SignalNote(text: String) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = signals.ended, contentColor = Color.White),
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
 
