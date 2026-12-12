@@ -55,4 +55,21 @@ class MapPiecesTest {
             markers.map { it.kind },
         )
     }
+
+    @Test
+    fun bunchedCarsShareOneLabel() {
+        val cars = listOf(
+            Car("a", "Aisha", 1000.0, 50.0),
+            Car("b", "Ben", 980.0, 50.0),
+            Car("c", "Chen", 950.0, 50.0),
+            Car("d", "Dev", 500.0, 50.0),
+        )
+        val state = ConvoyState(route, cars, maxGapMeters = 1e9, phase = ConvoyPhase.DRIVING, leaderCarId = "a")
+        val labels = state.mapLabels
+        assertEquals("Aisha · lead +2", labels["c"])
+        assertEquals("", labels["a"])
+        assertEquals("", labels["b"])
+        assertEquals("Dev · last", labels["d"])
+        assertEquals("You +2", state.copy(myCarId = "b").mapLabels["c"])
+    }
 }

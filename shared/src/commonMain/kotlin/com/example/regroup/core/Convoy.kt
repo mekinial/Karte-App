@@ -213,6 +213,32 @@ data class ConvoyState(
     }
 
     /**
+     * One label per bunch of cars, so names don't pile on top of each other: cars within
+     * [BUNCH_METERS] of the car in front of them share a label like "Aisha +2", naming you if
+     * you're in the bunch, otherwise the front car. It hangs under the back car of the bunch, where
+     * the road is clear of the other badges; the others get "". By car id.
+     */
+    val mapLabels: Map<String, String>
+        get() {
+            val labels = HashMap<String, String>()
+            val bunch = ArrayList<Car>()
+            fun finish() {
+                if (bunch.isEmpty()) return
+                val named = bunch.firstOrNull { it.id == myCarId } ?: bunch.first()
+                bunch.forEach { labels[it.id] = "" }
+                labels[bunch.last().id] = mapLabel(named) + if (bunch.size > 1) " +${bunch.size - 1}" else ""
+                bunch.clear()
+            }
+            for (car in cars.sortedByDescending { it.metersAlongRoute }) {
+                val last = bunch.lastOrNull()
+                if (last != null && last.metersAlongRoute - car.metersAlongRoute > BUNCH_METERS) finish()
+                bunch.add(car)
+            }
+            finish()
+            return labels
+        }
+
+    /**
      * Arrows along the road ahead, for maps that can't space them along a line by themselves
      * (the iPhone's): one every 250 m or so, at most 60.
      */
@@ -262,6 +288,9 @@ data class ConvoyState(
     companion object {
         /** A stop this far behind you counts as passed. */
         const val STOP_PASSED_METERS = 100.0
+
+        /** Cars closer than this to the car in front share one name label on the map. */
+        const val BUNCH_METERS = 60.0
     }
 }
 

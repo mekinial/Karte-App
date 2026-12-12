@@ -68,8 +68,9 @@ struct ConvoyView: View {
             }
             // Each car: a badge with the driver's initial and a pointer turned the way it drives.
             // The cars glide to each new position (ConvoyStore animates the change).
+            let labels = state.mapLabels
             ForEach(state.cars, id: \.id) { car in
-                Annotation(state.mapLabel(car: car), coordinate: position(of: car, in: state)) {
+                Annotation(labels[car.id] ?? "", coordinate: position(of: car, in: state)) {
                     CarBadge(
                         initial: String(car.driver.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased(),
                         color: color(of: car, in: state),

@@ -1,0 +1,46 @@
+# Launch checklist
+
+Things to sort out before Regroup is in the app stores. Checked 12 December 2026.
+
+## Must do
+
+- [ ] **Directions service.** Turn-by-turn calls the public demo servers `router.project-osrm.org`
+      (OSRM) and `valhalla1.openstreetmap.de` (Valhalla). These are run by volunteers for light use
+      and are not meant for an app in the stores. Before launch: read their current usage policies,
+      then either run our own Valhalla (open source; needs a small server) or use a routing provider
+      with a free tier and a commercial licence. Update docs/PRIVACY.md to match.
+- [ ] **Privacy policy online.** Both stores need a public web address. Free options: GitHub Pages
+      from this repo, or a page on the app's own site later. Add a contact email that isn't a
+      personal address (docs/PRIVACY.md has a placeholder).
+- [ ] **Store accounts.** Google Play Console (one-off fee) and the Apple Developer Program (yearly
+      fee), both in the owner's name. Needed before anything can be published.
+- [ ] **App signing.** A release signing key for Android (kept out of this repo), and an Apple
+      distribution certificate. The iPhone build on GitHub would need these as repository secrets.
+- [ ] **Real accounts.** Today everyone is a guest on their phone; reinstalling loses your meets.
+      Consider "Sign in with Apple" / Google so drivers keep their meets across phones (Apple
+      requires Sign in with Apple if any other third-party sign-in is offered).
+- [ ] **Store forms:** Data safety / App Privacy, background location declaration, age rating
+      (drafts in docs/STORE_LISTING.md).
+
+## Maps (Android)
+
+- OpenFreeMap allows commercial use, has no key and no request limit, and asks that the map
+  credits stay visible (they do: the ⓘ on every map).
+- It has **no uptime promise** and can change or stop at any time. Keep a fallback ready: the same
+  styles can be self-hosted from its weekly downloads, or another tile provider swapped in
+  (`LIGHT_STYLE` / `DARK_STYLE` in `RoadMap3D.kt`).
+- Don't add automatic bulk downloading of map tiles (for offline maps) without staying inside its
+  offline-download limits; its terms forbid other automated fetching.
+- Before the paid plans, email the OpenFreeMap maintainer about expected traffic, and consider
+  sponsoring it.
+- iPhone uses Apple Maps, which is free for apps.
+
+## Should do
+
+- [ ] Test drives on real phones, Android and iPhone, with 3+ cars: location with the screen off,
+      battery use over 2 hours, poor signal, crossing into Malaysia.
+- [ ] Crash reporting that respects the privacy policy (or none, and rely on store crash reports).
+- [ ] Supabase: check the free plan's limits (realtime connections and messages) against the
+      expected number of convoys at once; the database is in Seoul, so consider Singapore
+      (ap-southeast-1) for lower delay in the region.
+- [ ] Have the privacy policy checked against Singapore's and Malaysia's PDPA.

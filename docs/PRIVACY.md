@@ -1,0 +1,73 @@
+# Regroup privacy policy
+
+_Draft, 12 December 2026. Not yet reviewed by a lawyer; see the notes at the end._
+
+Regroup helps a group of cars drive together: it plans a meet, shows who's coming, and during the
+drive shows where each car in the convoy is so nobody gets left behind. This page says what the app
+collects to do that, who can see it, and how to remove it.
+
+## What we collect
+
+| What | Why | Kept |
+|---|---|---|
+| A guest account (a random ID made by the app; no email, phone number or password) | So the app knows which meets and answers are yours | Until you delete your account |
+| The name and car you type in (for example "Kai", "Civic Type R") | So other drivers in your meets know who you are | Until you change it or delete your account |
+| Meets you create: title, time, meeting point, stops, finish, route, notes | To show the meet to the people you invite | Until you delete the meet or your account |
+| Your answers to meets (going, maybe, can't) | To show the organiser and other drivers who's coming | Until you change it, the meet is deleted, or you delete your account |
+| When a convoy started and ended | To show whether a convoy is running | Until the meet or your account is deleted |
+| Your live location, speed and the time, while you're sharing in a convoy | To show your car on the other drivers' maps and warn if someone falls behind | **Not stored.** Sent live to the drivers in that convoy only, then gone |
+
+We don't collect contacts, photos, advertising IDs or your browsing, and the app has no adverts,
+analytics or tracking.
+
+## When your location is shared
+
+Only while you're in a convoy you've joined, and only with the drivers in that convoy. Sharing
+starts when you join and stops when the convoy ends or you leave it. While it's on, it carries on
+with the screen off so the others can still see you; your phone shows a notification (Android) or
+the location indicator (iPhone) the whole time. You can turn location off in your phone's settings
+at any time; the convoy then shows your car as "signal lost".
+
+## Who can see what
+
+- **Other drivers in your meets:** your name, car and answer; during a convoy, your live position.
+- **People with a meet's invite link:** that meet's details and who's coming.
+- **Nobody else.** We don't sell or share your information, and we don't use it for advertising.
+
+## Services the app uses
+
+The app runs on these services, which handle data on our behalf:
+
+- **Supabase** (database and live updates), servers in Seoul, South Korea: your account, name, car,
+  meets and answers; your live position passes through it during a convoy but isn't saved.
+- **Maps:** on Android, map pictures come from **OpenFreeMap**; on iPhone, from **Apple Maps**. They
+  see which map area is being loaded and your internet address, as any website would.
+- **Directions:** when you ask for directions, the start and end points are sent to a route service
+  (**OSRM** or **Valhalla**, run on OpenStreetMap data).
+- **Waze and Google Maps:** only if you tap "Open in Waze" or "Google Maps"; the destination is handed
+  to that app, under its own privacy policy.
+
+## Deleting your information
+
+In the app, tap **Change** next to your name at the top of the meet list, then **Delete my data**. This removes your account, name and
+car, the meets you organised (with their answers and convoys) and your answers to other meets, at
+once and for good. Removing the app from your phone without doing this leaves the account in place
+but nobody can sign in to it again.
+
+## Children
+
+Regroup is for drivers and isn't meant for anyone under 18.
+
+## Changes and contact
+
+If this policy changes, the new version will be posted here with a new date, and big changes will
+be shown in the app. Questions or requests: _[contact email to add before launch]_.
+
+---
+
+_Notes before launch (not part of the policy):_
+- _Add a contact email that isn't a personal address._
+- _Have it checked against Singapore's PDPA (and Malaysia's PDPA for drives across the border), and
+  the EU/UK GDPR if the app is offered there._
+- _Update the "Services" list if the directions service changes (see LAUNCH.md)._
+- _Publish it at a public web address: both app stores ask for one._

@@ -461,11 +461,12 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             car.id to if (was == null || abs(was - car.metersAlongRoute) > 1_500) car.metersAlongRoute else was
         }
         drawnAt.keys.retainAll(state.cars.map { it.id }.toSet())
+        val labels = state.mapLabels
         fun draw(t: Float) {
             val features = state.cars.map { car ->
                 val m = from.getValue(car.id) + (car.metersAlongRoute - from.getValue(car.id)) * t
                 drawnAt[car.id] = m
-                carFeature(state, car, m, style)
+                carFeature(state, car, m, style, labels[car.id].orEmpty())
             }
             // With directions on, show where you are even when you're only watching the convoy.
             val meDot = guide.me?.takeIf { guide.active && state.myCarId == null }?.let { me ->
@@ -491,7 +492,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         }
     }
 
-    private fun carFeature(state: ConvoyState, car: Car, meters: Double, style: Style): Feature {
+    private fun carFeature(state: ConvoyState, car: Car, meters: Double, style: Style, label: String): Feature {
         val p = state.route.pointAt(meters)
         val mine = car.id == state.myCarId
         val color = when {
@@ -505,7 +506,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             addStringProperty("color", color)
             addNumberProperty("heading", state.route.headingAt(meters))
             addStringProperty("badge", badge(style, color, car.initial, big = mine))
-            addStringProperty("name", state.mapLabel(car))
+            addStringProperty("name", label)
         }
     }
 
