@@ -67,6 +67,35 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The same main screens in dark mode, to check contrast at night.
+    func testDarkScreens() {
+        app.launchEnvironment["REGROUP_DARK"] = "1"
+        app.launch()
+        snap("D1 Meet list, dark")
+        app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
+        sleep(1)
+        snap("D2 Meet page, dark")
+        app.swipeUp()
+        snap("D3 Meet page lower, dark")
+        let start = app.buttons["Start convoy"].firstMatch
+        if start.waitForExistence(timeout: 3) {
+            start.tap()
+            sleep(3)
+            app.tap() // lets the permission monitor answer a prompt, if one is showing
+            snap("D4 Convoy, dark")
+            app.navigationBars.buttons.firstMatch.tap() // back to the meet page
+            sleep(1)
+        }
+        app.navigationBars.buttons.firstMatch.tap() // back to the list
+        sleep(1)
+        let newMeet = app.buttons["New meet"].firstMatch
+        if newMeet.waitForExistence(timeout: 3) {
+            newMeet.tap()
+            sleep(1)
+            snap("D5 New meet, dark")
+        }
+    }
+
     private func snap(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name

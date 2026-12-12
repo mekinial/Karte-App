@@ -1,6 +1,7 @@
 package com.example.regroup
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -26,6 +27,13 @@ sealed interface PhoneScreen {
 
 class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf<PhoneScreen>(PhoneScreen.Meets)
+
+    // The app handles light/dark switches itself (uiMode in the manifest), so the bar icons must be
+    // set again: otherwise they stay dark on a dark screen when the phone turns dark at sunset.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

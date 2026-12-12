@@ -30,6 +30,8 @@ struct RegroupApp: App {
             }
             .environmentObject(router)
             .tint(Brand.green)
+            // Lets the screenshot test take the same pictures in dark mode.
+            .preferredColorScheme(ProcessInfo.processInfo.environment["REGROUP_DARK"] == "1" ? .dark : nil)
             // Invite links look like regroup://meet/<id>.
             .onOpenURL { url in
                 guard url.scheme == "regroup", url.host == "meet" else { return }
