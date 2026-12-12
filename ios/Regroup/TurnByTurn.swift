@@ -89,7 +89,7 @@ final class TurnByTurn: ObservableObject {
     }
 
     /// Directions through `targets` in order (the next stop, the ones after, then the finish).
-    func start(targets: [LatLng]) {
+    func start(targets: [NavPoint]) {
         guard !targets.isEmpty else { return }
         task?.cancel()
         guidance = Guidance(active: true, loading: true, muted: guidance.muted)
@@ -101,8 +101,13 @@ final class TurnByTurn: ObservableObject {
                     fail("Waiting for your location. Check Location is on for Karte, then try again.")
                     return
                 }
+                // Pass-through points shape a scenic route: driven through, never announced as an arrival.
                 let waypoints = targets.map {
-                    Waypoint(coordinate: GeographicCoordinate(lat: $0.lat, lng: $0.lng), kind: .break, properties: nil)
+                    Waypoint(
+                        coordinate: GeographicCoordinate(lat: $0.location.lat, lng: $0.location.lng),
+                        kind: $0.passThrough ? .via : .break,
+                        properties: nil
+                    )
                 }
                 guard let route = try await core.getRoutes(initialLocation: here, waypoints: waypoints).first else {
                     fail("No road route found. Try Waze or Google Maps.")

@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.regroup.core.GpxRoute
 import com.example.regroup.core.KnownPlaces
+import com.example.regroup.core.LatLng
 import com.example.regroup.core.MeetDraft
 import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Place
@@ -49,12 +51,14 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
     var start by remember { mutableStateOf<Place?>(null) }
     var stop by remember { mutableStateOf<Place?>(null) }
     var finish by remember { mutableStateOf<Place?>(null) }
+    var via by remember { mutableStateOf<List<LatLng>>(emptyList()) }
+    var loaded by remember { mutableStateOf<GpxRoute?>(null) }
     var maxCars by remember { mutableIntStateOf(10) }
     var notes by remember { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
 
     val startsAt = startTime(daysAhead, hour)
-    val draft = MeetDraft(title, startsAt, start, finish, listOfNotNull(stop), maxCars, notes)
+    val draft = MeetDraft(title, startsAt, start, finish, listOfNotNull(stop), maxCars, notes, via, loaded)
     val problems = draft.problems(System.currentTimeMillis())
 
     Scaffold { padding ->
@@ -78,6 +82,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             PlacePicker("Meet at", start) { start = it }
             PlacePicker("Stop on the way (optional)", stop, optional = true) { stop = it }
             PlacePicker("Finish", finish) { finish = it }
+            RouteShaper(start, listOfNotNull(stop), finish, via, { via = it }, loaded, { loaded = it })
 
             Stepper(
                 "Most cars",

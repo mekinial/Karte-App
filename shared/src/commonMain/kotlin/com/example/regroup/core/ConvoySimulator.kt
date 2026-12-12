@@ -188,6 +188,7 @@ object ConvoySimulator {
             meetingPointName = meet.meetingPoint.name,
             leaderCarId = cars.firstOrNull()?.id,
             stops = meet.stops,
+            via = meet.via,
         )
     }
 

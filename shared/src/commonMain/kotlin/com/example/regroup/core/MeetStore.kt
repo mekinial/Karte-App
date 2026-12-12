@@ -237,6 +237,8 @@ object MeetStore {
             destination = draft.destination!!,
             maxCars = draft.maxCars,
             notes = draft.notes.trim(),
+            via = draft.loadedRoute?.let { ScenicRoutes.viaAlong(it.points, max = ScenicRoutes.MAX_PLACES - draft.stops.size) } ?: draft.via,
+            path = draft.loadedRoute?.let { ScenicRoutes.simplify(it.points) } ?: emptyList(),
             rsvps = listOf(Rsvp(organiser, organiserCar, RsvpStatus.GOING, myId)),
             demo = !online,
         )
@@ -244,8 +246,8 @@ object MeetStore {
         // Apps (which have called connect) look up the road route; tests stay offline.
         if (c == null) return meet
         sharedScope.launch {
-            val places = listOf(meet.meetingPoint.location) + meet.stops.map { it.location } + meet.destination.location
-            val path = withTimeoutOrNull(8_000) { RoadRoutes.fetch(places) }
+            // A loaded route is kept as it is; otherwise the road route through every place, in order.
+            val path = if (meet.path.isNotEmpty()) null else withTimeoutOrNull(8_000) { RoadRoutes.fetch(placesOf(meet)) }?.let { ScenicRoutes.simplify(it) }
             val routed = if (path != null) meet.copy(path = path) else meet
             if (path != null) _meets.update { list -> list.map { if (it.id == meet.id) it.copy(path = path) else it } }
             if (online) {
@@ -258,6 +260,27 @@ object MeetStore {
             }
         }
         return meet
+    }
+
+    private fun placesOf(meet: Meet): List<LatLng> =
+        ScenicRoutes.orderedPlaces(meet.meetingPoint.location, meet.stops.map { it.location }, meet.via, meet.destination.location)
+
+    /**
+     * The road line [draft] would follow, for the new-meet map: the loaded route, or the road through
+     * every place in order. [onResult] gets null when it can't be fetched (no signal); call it again
+     * after each change. Runs in the background; Swift hops back to the main thread itself.
+     */
+    fun previewRoute(draft: MeetDraft, onResult: (List<LatLng>?) -> Unit) {
+        sharedScope.launch { onResult(routeFor(draft)) }
+    }
+
+    /** The same, for Kotlin callers. */
+    suspend fun routeFor(draft: MeetDraft): List<LatLng>? {
+        draft.loadedRoute?.let { return ScenicRoutes.simplify(it.points) }
+        val start = draft.meetingPoint ?: return null
+        val finish = draft.destination ?: return null
+        val places = ScenicRoutes.orderedPlaces(start.location, draft.stops.map { it.location }, draft.via, finish.location)
+        return withTimeoutOrNull(8_000) { RoadRoutes.fetch(places) }?.let { ScenicRoutes.simplify(it) }
     }
 
     /** Your answer to [meet], if any. */
@@ -418,6 +441,10 @@ data class MeetDraft(
     val stops: List<Place>,
     val maxCars: Int,
     val notes: String,
+    /** Pass-through points dropped on the map, in order (see [ScenicRoutes]). */
+    val via: List<LatLng> = emptyList(),
+    /** A route loaded from a GPX file; when set, the meet follows it exactly. */
+    val loadedRoute: GpxRoute? = null,
 ) {
     /** What still needs fixing, in words for the organiser. Empty means it can be created. */
     fun problems(nowEpochMs: Long): List<String> = buildList {
@@ -427,6 +454,7 @@ data class MeetDraft(
         if (destination == null) add("Choose where it ends")
         if (meetingPoint != null && meetingPoint == destination && stops.isEmpty()) add("Start and finish are the same place: add a stop")
         if (maxCars !in MIN_CARS..MAX_CARS) add("Allow between $MIN_CARS and $MAX_CARS cars")
+        if (stops.size + via.size > ScenicRoutes.MAX_PLACES) add("Use up to ${ScenicRoutes.MAX_PLACES} stops and pass-through points")
     }
 
     companion object {

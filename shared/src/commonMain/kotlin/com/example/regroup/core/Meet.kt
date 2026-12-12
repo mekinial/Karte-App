@@ -28,6 +28,8 @@ data class Meet(
     val organiserId: String = "",
     /** A practice meet that lives only on this phone; its convoy is simulated. */
     val demo: Boolean = false,
+    /** Pass-through points that bend the route (a scenic road), in order. Not stops: nobody stops there. */
+    val via: List<LatLng> = emptyList(),
 ) {
     val going: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.GOING }
     val maybe: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.MAYBE }
@@ -35,7 +37,7 @@ data class Meet(
     val isFull: Boolean get() = spotsLeft == 0
 
     val route: Route
-        get() = Route(path.ifEmpty { listOf(meetingPoint.location) + stops.map { it.location } + destination.location })
+        get() = Route(path.ifEmpty { ScenicRoutes.orderedPlaces(meetingPoint.location, stops.map { it.location }, via, destination.location) })
 
     /** The meeting point, each stop and the finish, for markers on the route map. */
     val routeMarkers: List<RouteMarker> get() = routeMarkersFor(meetingPoint, stops, destination)

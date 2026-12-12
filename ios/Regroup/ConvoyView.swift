@@ -191,7 +191,7 @@ struct ConvoyView: View {
                     Button { ConvoySession.shared.setOff() } label: { Text("Set off now").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                     if !nav.guidance.active {
-                        Button("Directions") { nav.start(targets: state.navigationTargets) }.buttonStyle(.bordered)
+                        Button("Directions") { nav.start(targets: state.navigationPoints) }.buttonStyle(.bordered)
                     }
                 }
                 .controlSize(.large)
@@ -202,13 +202,18 @@ struct ConvoyView: View {
                 // In-app turn-by-turn first (its controls are on the directions card); Waze and
                 // Google Maps stay one tap away.
                 if !nav.guidance.active {
-                    Button { nav.start(targets: state.navigationTargets) } label: {
+                    Button { nav.start(targets: state.navigationPoints) } label: {
                         Text("Navigate to \(state.nextTargetName)").lineLimit(1).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                 }
                 otherApps(waze: URL(string: state.wazeUrl)!) { openGoogleMaps(state.googleMapsUrl) }
+                if state.isScenic {
+                    Text("Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 // Quick calls: one tap, big targets, the same order as on the car screen. In the
                 // narrower side panel they go two by two, so no word is shrunk or cut off.

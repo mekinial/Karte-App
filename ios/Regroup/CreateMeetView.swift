@@ -10,6 +10,8 @@ struct CreateMeetView: View {
     @State private var start: Place?
     @State private var stop: Place?
     @State private var finish: Place?
+    @State private var via: [LatLng] = []
+    @State private var loaded: GpxRoute?
     @State private var maxCars = 10
     @State private var notes = ""
     @State private var tried = false
@@ -22,7 +24,9 @@ struct CreateMeetView: View {
             destination: finish,
             stops: stop.map { [$0] } ?? [],
             maxCars: Int32(maxCars),
-            notes: notes
+            notes: notes,
+            via: via,
+            loadedRoute: loaded
         )
     }
 
@@ -37,6 +41,7 @@ struct CreateMeetView: View {
                 placePicker("Meet at", $start, optional: false)
                 placePicker("Stop on the way", $stop, optional: true)
                 placePicker("Finish", $finish, optional: false)
+                RouteShaperView(start: start, stops: stop.map { [$0] } ?? [], finish: finish, via: $via, loaded: $loaded)
             }
             Section {
                 Stepper(

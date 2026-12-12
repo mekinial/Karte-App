@@ -81,7 +81,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
     val guide by TurnByTurn.guidance.collectAsStateWithLifecycle()
 
     // In-app directions need your location even when you're only watching the convoy.
-    val navigate = rememberNavigateAction { TurnByTurn.start(context, state.navigationTargets) }
+    val navigate = rememberNavigateAction { TurnByTurn.start(context, state.navigationPoints) }
     // Directions end with the convoy, and when you leave this screen.
     LaunchedEffect(state.isEnded) { if (state.isEnded) TurnByTurn.stop() }
     DisposableEffect(Unit) { onDispose { TurnByTurn.stop() } }
@@ -171,6 +171,13 @@ fun ConvoyScreen(onBack: () -> Unit) {
                             onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
                             onMaps = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
                         )
+                        if (state.isScenic) {
+                            Text(
+                                "Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         // Quick calls: one tap, big targets, the same order as on the car screen.
                         // In the narrower side panel (landscape) they go two by two so no word is cut off.
                         if (landscape) {

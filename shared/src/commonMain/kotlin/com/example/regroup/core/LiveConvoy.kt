@@ -128,6 +128,7 @@ class LiveConvoy(
             meetingPointName = meet.meetingPoint.name,
             leaderCarId = leaderCarId,
             stops = meet.stops,
+            via = meet.via,
         ),
     )
     val state: StateFlow<ConvoyState> = _state

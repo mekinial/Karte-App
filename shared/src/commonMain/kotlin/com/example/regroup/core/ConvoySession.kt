@@ -209,5 +209,6 @@ object ConvoySession {
         phase = phase,
         meetingPointName = meet.meetingPoint.name,
         stops = meet.stops,
+        via = meet.via,
     )
 }

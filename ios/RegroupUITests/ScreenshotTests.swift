@@ -88,7 +88,34 @@ final class ScreenshotTests: XCTestCase {
             newMeet.tap()
             sleep(1)
             snap("08 New meet")
+            // Pick a start and a finish so the route map shows, then bend it with one tap.
+            if pick("Meet at", "Marina Bay car park"), pick("Finish", "Changi Village") {
+                sleep(5)
+                // Scroll the form (dragging near the top, off the map) to bring the whole map into view.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
+                sleep(1)
+                let map = app.maps.firstMatch
+                if map.waitForExistence(timeout: 5) {
+                    snap("09 New meet, route")
+                    map.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.25)).tap()
+                    sleep(5)
+                    snap("09b New meet, scenic route")
+                }
+            }
         }
+    }
+
+    /// Opens the picker whose label contains [label] and chooses [place]; false if it isn't there.
+    private func pick(_ label: String, _ place: String) -> Bool {
+        let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        guard picker.waitForExistence(timeout: 3) else { return false }
+        picker.tap()
+        let choice = app.buttons[place].firstMatch
+        guard choice.waitForExistence(timeout: 3) else { return false }
+        choice.tap()
+        sleep(1)
+        return true
     }
 
     /// The same main screens in dark mode, to check contrast at night.

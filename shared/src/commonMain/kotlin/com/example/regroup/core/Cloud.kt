@@ -100,7 +100,7 @@ class Cloud(private val client: SupabaseClient) {
                 title = meet.title,
                 startsAt = Instant.fromEpochMilliseconds(meet.startsAtEpochMs).toString(),
                 meetingPoint = PlaceJson.of(meet.meetingPoint),
-                stops = meet.stops.map(PlaceJson::of),
+                stops = meet.stops.map(PlaceJson::of) + meet.via.map { PlaceJson("", it.lat, it.lng, via = true) },
                 destination = PlaceJson.of(meet.destination),
                 path = meet.path.map { LatLngJson(it.lat, it.lng) },
                 maxCars = meet.maxCars,
@@ -292,7 +292,8 @@ internal data class NameRow(@SerialName("display_name") val displayName: String)
 internal data class LatLngJson(val lat: Double, val lng: Double)
 
 @Serializable
-internal data class PlaceJson(val name: String, val lat: Double, val lng: Double) {
+/** A place in a meet. [via] marks a pass-through point, kept in the stops list so the table needs no new column. */
+internal data class PlaceJson(val name: String, val lat: Double, val lng: Double, val via: Boolean = false) {
     fun toPlace() = Place(name, LatLng(lat, lng))
 
     companion object {
@@ -330,7 +331,8 @@ internal data class MeetRow(
         organiserId = organiserId,
         startsAtEpochMs = Instant.parse(startsAt).toEpochMilliseconds(),
         meetingPoint = meetingPoint.toPlace(),
-        stops = stops.map { it.toPlace() },
+        stops = stops.filterNot { it.via }.map { it.toPlace() },
+        via = stops.filter { it.via }.map { LatLng(it.lat, it.lng) },
         destination = destination.toPlace(),
         maxCars = maxCars,
         notes = notes,

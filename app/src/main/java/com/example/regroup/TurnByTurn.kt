@@ -3,6 +3,7 @@ package com.example.regroup
 import android.content.Context
 import android.util.Log
 import com.example.regroup.core.LatLng
+import com.example.regroup.core.NavPoint
 import com.example.regroup.core.TurnByTurnText
 import com.stadiamaps.ferrostar.core.AndroidSystemLocationProvider
 import com.stadiamaps.ferrostar.core.AndroidTtsObserver
@@ -115,7 +116,7 @@ object TurnByTurn {
     }
 
     /** Directions through [targets] in order (the next stop, the ones after, then the finish). */
-    fun start(context: Context, targets: List<LatLng>) {
+    fun start(context: Context, targets: List<NavPoint>) {
         if (targets.isEmpty()) return
         val core = core(context)
         job?.cancel()
@@ -126,7 +127,10 @@ object TurnByTurn {
                     fail("Waiting for your location. Check location is on, then try again.")
                     return@launch
                 }
-                val waypoints = targets.map { Waypoint(GeographicCoordinate(it.lat, it.lng), WaypointKind.BREAK) }
+                // Pass-through points shape a scenic route: driven through, never announced as an arrival.
+                val waypoints = targets.map {
+                    Waypoint(GeographicCoordinate(it.location.lat, it.location.lng), if (it.passThrough) WaypointKind.VIA else WaypointKind.BREAK)
+                }
                 val route = core.getRoutes(here, waypoints).firstOrNull() ?: run {
                     fail("No road route found. Try Waze or Google Maps.")
                     return@launch

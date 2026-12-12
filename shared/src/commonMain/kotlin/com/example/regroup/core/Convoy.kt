@@ -98,6 +98,8 @@ data class ConvoyState(
     val trip: TripSummary? = null,
     /** Police, hazards and the like reported by drivers in this convoy (see [RoadReports]). */
     val reports: List<RoadReport> = emptyList(),
+    /** Pass-through points that shape a scenic route (see [ScenicRoutes]); directions go through them. */
+    val via: List<LatLng> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -364,14 +366,36 @@ data class ConvoyState(
     val nextTarget: LatLng
         get() = if (isGathering) route.points.first() else stopsAhead.firstOrNull()?.location ?: destination
 
-    /** Google Maps directions through every stop still ahead, then the finish. */
-    val googleMapsUrl: String get() = Handoff.googleMapsDirections(destination, stopsAhead.map { it.location })
+    /**
+     * Google Maps directions through every stop and pass-through point still ahead, then the finish.
+     * Google takes a handful of waypoints, so a long scenic route keeps the stops and an even spread
+     * of its pass-through points.
+     */
+    val googleMapsUrl: String
+        get() = Handoff.googleMapsDirections(destination, Handoff.fitWaypoints(navigationPoints.dropLast(1), Handoff.GOOGLE_MAX_WAYPOINTS))
+
+    /** True when the route has pass-through points: Waze, which only takes a destination, won't follow it. */
+    val isScenic: Boolean get() = via.isNotEmpty()
     val wazeUrl: String get() = Handoff.waze(nextTarget)
 
     /** Every place still to drive to, in order, for in-app turn-by-turn: the meeting point while
      *  gathering, then each stop still ahead and the finish. */
-    val navigationTargets: List<LatLng>
-        get() = if (isGathering) listOf(route.points.first()) else stopsAhead.map { it.location } + destination
+    val navigationTargets: List<LatLng> get() = navigationPoints.map { it.location }
+
+    /**
+     * The same, with the pass-through points still ahead in their place on the route, marked so
+     * directions drive through them without announcing an arrival.
+     */
+    val navigationPoints: List<NavPoint>
+        get() {
+            if (isGathering) return listOf(NavPoint(route.points.first(), passThrough = false))
+            val ahead = stops.map { NavPoint(it.location, false) } + via.map { NavPoint(it, true) }
+            return ahead
+                .map { it to route.project(it.location).metersAlong }
+                .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
+                .sortedBy { it.second }
+                .map { it.first } + NavPoint(destination, passThrough = false)
+        }
 
     companion object {
         /** A stop this far behind you counts as passed. */
@@ -389,6 +413,19 @@ object Handoff {
     fun googleMapsDirections(destination: LatLng, via: List<LatLng>): String {
         val waypoints = if (via.isEmpty()) "" else "&waypoints=" + via.joinToString("%7C") { coords(it) }
         return "https://www.google.com/maps/dir/?api=1&destination=${coords(destination)}$waypoints&travelmode=driving&dir_action=navigate"
+    }
+
+    /** Google Maps links take this many waypoints at most. */
+    const val GOOGLE_MAX_WAYPOINTS = 9
+
+    /** Up to [max] of [points], in order: every stop, then pass-through points spread evenly in what's left. */
+    fun fitWaypoints(points: List<NavPoint>, max: Int): List<LatLng> {
+        if (points.size <= max) return points.map { it.location }
+        val stopCount = points.count { !it.passThrough }
+        val room = (max - stopCount).coerceAtLeast(0)
+        val vias = points.withIndex().filter { it.value.passThrough }
+        val keptVias = if (room == 0) emptySet() else (0 until room).map { vias[(it + 1) * vias.size / (room + 1)].index }.toSet()
+        return points.withIndex().filter { !it.value.passThrough || it.index in keptVias }.map { it.value.location }.take(max)
     }
 
     fun waze(to: LatLng): String = "https://waze.com/ul?ll=${coords(to)}&navigate=yes"
@@ -425,6 +462,9 @@ fun routeMarkersFor(meetingPoint: Place, stops: List<Place>, finish: Place): Lis
 private val FUEL_WORDS = listOf("fuel", "petrol", "esso", "shell", "caltex", "spc", "sinopec", "gas station", "petronas")
 
 internal fun looksLikeFuel(name: String): Boolean = name.lowercase().let { n -> FUEL_WORDS.any { it in n } }
+
+/** A place directions go to: a stop or the finish, or a [passThrough] point the route only drives through. */
+data class NavPoint(val location: LatLng, val passThrough: Boolean)
 
 /** A direction arrow on the route: where, and which way it points (degrees from north). */
 data class RouteArrow(val location: LatLng, val heading: Double)

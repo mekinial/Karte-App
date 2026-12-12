@@ -140,3 +140,23 @@ by Aisha" card with a buzz from 3 km out. The same thing reported twice nearby i
 after 45 minutes or once every car is 300 m past. We don't use Waze's reports: there is no public API
 for them, and Waze's terms don't allow showing them in another app. (Pulled over's icon is now 🅿️ so
 it doesn't look like Hazard.) In a practice drive, the leader reports a hazard 1.5 km ahead of you.
+
+## Scenic routes, for tour operators
+
+By default a meet's route is the fastest road through the meeting point, the stops and the finish.
+Under "Route" in New meet, a map shows that road. The organiser taps the map to add a pass-through
+point ("go along the coast road"): the route is fetched again through it, and the line under the map
+says "Scenic route through 2 points, 168.6 km". Tap a point again to remove it; "Undo point" and
+"Fastest way" are there too. Up to 10 stops and pass-through points in all (the backend's limit).
+
+"Load GPX file" takes a route planned elsewhere (route planners export GPX). The meet follows that
+exact line, thinned to at most 1800 points without changing its shape, and gets a pass-through point
+every 8 km or so, so turn-by-turn directions keep to it. If it starts more than 1 km from the meeting
+point, the organiser is told.
+
+Pass-through points are not stops: they aren't listed or announced, nobody checks in there. They're
+kept in the meet's stops list with `"via": true`, so the table needed no new column (older app
+versions read them as unnamed stops). In the convoy, Karte's own directions drive through the ones
+still ahead (Ferrostar `VIA` waypoints, no "you have arrived"), and the Google Maps link carries the
+stops plus an even spread of them (Google takes 9 waypoints). Waze takes only a destination, so on a
+scenic route the convoy screen says "Karte and Google Maps follow it, Waze takes the fastest way."
