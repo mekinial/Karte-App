@@ -11,6 +11,7 @@ collects to do that, who can see it, and how to remove it.
 | What | Why | Kept |
 |---|---|---|
 | A guest account (a random ID made by the app; no email, phone number or password) | So the app knows which meets and answers are yours | Until you delete your account |
+| Your email, **only if you choose** "Keep my account" | Only to send you a code so you can get your account back on a new phone. Not shown to other drivers or organisers, and never used for news or adverts | Until you delete your account |
 | The name and car you type in (for example "Kai", "Civic Type R") | So other drivers in your meets know who you are | Until you change it or delete your account |
 | Meets you create: title, time, meeting point, stops, finish, route, notes | To show the meet to the people you invite | Until you delete the meet or your account |
 | Your answers to meets (going, maybe, can't) | To show the organiser and other drivers who's coming | Until you change it, the meet is deleted, or you delete your account |
@@ -34,6 +35,8 @@ at any time; the convoy then shows your car as "signal lost".
 - **Other drivers in your meets:** your name, car and answer; during a convoy, your live position.
 - **The organiser of a meet you drove in:** that you came, and whether you reached the finish.
 - **People with a meet's invite link:** that meet's details and who's coming.
+- **Your email** (if you linked one): nobody but you. Other drivers and organisers never see it; the
+  app shows it to you only shortened, like k•••@example.com.
 - **Nobody else.** We don't sell or share your information, and we don't use it for advertising.
 
 ## Services the app uses
@@ -41,7 +44,8 @@ at any time; the convoy then shows your car as "signal lost".
 The app runs on these services, which handle data on our behalf:
 
 - **Supabase** (database and live updates), servers in Seoul, South Korea: your account, name, car,
-  meets and answers; your live position passes through it during a convoy but isn't saved.
+  meets and answers, and your email if you linked one (it also sends the code emails); your live
+  position passes through it during a convoy but isn't saved.
 - **Maps:** on Android, map pictures come from **OpenFreeMap**; on iPhone, from **Apple Maps**. They
   see which map area is being loaded and your internet address, as any website would.
 - **Directions:** when you ask for directions, the start and end points are sent to a route service
@@ -51,10 +55,11 @@ The app runs on these services, which handle data on our behalf:
 
 ## Deleting your information
 
-In the app, tap **Change** next to your name at the top of the meet list, then **Delete my data**. This removes your account, name and
+In the app, tap **Change** next to your name at the top of the meet list, then **Delete my data**. This removes your account, the email linked to it (if any), name and
 car, the meets you organised (with their answers and convoys) and your answers to other meets, at
-once and for good. Removing the app from your phone without doing this leaves the account in place
-but nobody can sign in to it again.
+once and for good. Removing the app from your phone without doing this leaves the account in place:
+if you linked an email ("Keep my account"), you can get it back on a new phone with **Already have
+an account? Get it back**; if not, nobody can sign in to it again.
 
 ## Children
 
@@ -72,4 +77,5 @@ _Notes before launch (not part of the policy):_
 - _Have it checked against Singapore's PDPA (and Malaysia's PDPA for drives across the border), and
   the EU/UK GDPR if the app is offered there._
 - _Update the "Services" list if the directions service changes (see LAUNCH.md)._
+- _If code emails go through a separate mail service (custom SMTP, see BACKEND.md), add it to "Services"._
 - _Publish it at a public web address: both app stores ask for one._

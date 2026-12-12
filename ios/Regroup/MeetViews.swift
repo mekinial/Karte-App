@@ -146,6 +146,7 @@ private struct ProfileSheet: View {
                     TextField("Name", text: $name)
                     TextField("Car (optional)", text: $car)
                 }
+                KeepAccountSection(account: account, onSwitched: onDone)
                 if account.online && !account.needsProfile {
                     Section {
                         Button("Delete my data", role: .destructive) { confirmingDelete = true }
