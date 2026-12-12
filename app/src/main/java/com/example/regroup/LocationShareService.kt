@@ -60,9 +60,16 @@ class LocationShareService : Service() {
         )
         if (manager == null) {
             startUpdates(2_000L)
-            // Stop as soon as the convoy ends, however it ended (this phone, the organiser, or the car screen).
+            // Stop as soon as the convoy ends, however it ended (this phone, the organiser, or the car screen),
+            // or when you switch to a convoy you're not driving in.
             scope.launch {
-                ConvoySession.state.map { it.isEnded }.distinctUntilChanged().collect { ended -> if (ended) stopSelf() }
+                ConvoySession.state.map { ConvoySession.wantsLocation() }.distinctUntilChanged().collect { wanted -> if (!wanted) stopSelf() }
+            }
+            // The notification names the convoy you're sharing with.
+            scope.launch {
+                ConvoySession.state.map { it.title }.distinctUntilChanged().collect { title ->
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(title))
+                }
             }
             // Ask the GPS for fixes less often while gathering or stopped, to save battery.
             scope.launch {
@@ -100,7 +107,6 @@ class LocationShareService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(CHANNEL, "Convoy location sharing", NotificationManager.IMPORTANCE_LOW)
         channel.description = "Shown while your location is shared with a convoy"
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlin.concurrent.Volatile
 
@@ -28,6 +29,8 @@ object ConvoySession {
     @Volatile private var liveId: String? = null
     @Volatile private var channel: SupabaseConvoyBackend? = null
     @Volatile private var following: Job? = null
+    // The meet whose convoy you started; null until Start convoy (the practice convoy at launch isn't one).
+    @Volatile private var runningMeetId: String? = null
     @Volatile private var ticker: Job? = null
     private val started = MutableStateFlow(false)
     /** Counts Start and End taps, so a slow join that was replaced or cancelled is thrown away. */
@@ -36,6 +39,18 @@ object ConvoySession {
 
     /** True while showing a convoy with real drivers. */
     val isLive: Boolean get() = mode != Mode.DEMO
+
+    /**
+     * Whether this phone should be sharing its location now: while joining a live convoy, and while
+     * your car is in a convoy that hasn't ended. Both phones start and stop location sharing from this.
+     */
+    fun wantsLocation(): Boolean = mode == Mode.CONNECTING || _state.value.let { it.myCarId != null && !it.isEnded }
+
+    /** True while the convoy you started for [meetId] is running: its page then offers a way back instead of a restart. */
+    fun isRunning(meetId: String): Boolean = runningMeetId == meetId && !_state.value.isEnded
+
+    /** True while a convoy you started is running, so the meet list can offer a way back to it. */
+    fun isAnyRunning(): Boolean = runningMeetId != null && !_state.value.isEnded
 
     /** The latest state. Swift reads this instead of the StateFlow. */
     fun current(): ConvoyState = _state.value
@@ -52,6 +67,8 @@ object ConvoySession {
     /** Starts (or joins) [meet]'s convoy, live when the meet is from the backend. */
     fun startConvoy(meet: Meet) {
         started.value = true
+        runningMeetId = meet.id
+        following?.cancel() // before the reset, so a late update from the old convoy can't land in the new trip
         trip.reset()
         val mine = attempt.value + 1
         attempt.value = mine
@@ -153,13 +170,17 @@ object ConvoySession {
         val convoy = live
         if (mode == Mode.LIVE && convoy != null) {
             val forEveryone = convoy.end()
-            val id = liveId
             val backend = channel
+            val shown = attempt.value
             sharedScope.launch {
-                // The leader's LiveConvoy ends it in the backend, then tells everyone; give that time to go out.
-                delay(if (forEveryone) 3_000 else 500)
+                // The leader.s LiveConvoy ends it in the backend, then tells everyone; wait for that to go out.
+                if (forEveryone) withTimeoutOrNull(15_000) { convoy.awaitEnd() } else delay(500)
                 convoy.stop()
                 runCatching { backend?.leave() }
+                if (forEveryone && !convoy.endedForEveryone && shown == attempt.value) {
+                    val s = _state.value
+                    _state.value = s.copy(messages = (listOf(END_FAILED) + s.messages).take(5))
+                }
             }
             ticker?.cancel()
             live = null
@@ -198,6 +219,9 @@ object ConvoySession {
         channel = null
         liveId = null
     }
+
+    /** Shown to the organiser when End couldn't reach the others. */
+    const val END_FAILED = "No signal: the others weren't told the convoy ended. They can tap End, or it ends by itself after 12 hours"
 
     private fun placeholder(meet: Meet, phase: ConvoyPhase, note: String) = ConvoyState(
         route = meet.route,

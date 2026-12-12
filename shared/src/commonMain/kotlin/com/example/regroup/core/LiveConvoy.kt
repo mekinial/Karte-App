@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** One car's position, as each phone sends it to the rest of the convoy. */
 data class PositionUpdate(
@@ -106,6 +109,14 @@ class LiveConvoy(
     private val pacer = SendPacer()
     // Quick calls that failed to send, oldest first; retried when the signal is back.
     private val pending = MutableStateFlow<List<ConvoyMessage>>(emptyList())
+    // One send at a time, so queued calls go out once each and in order.
+    private val sending = Mutex()
+    private var endJob: Job? = null
+    private var lastEndCheckAt = 0L
+
+    /** False when the organiser's End couldn't reach the backend, so the others weren't told. */
+    var endedForEveryone: Boolean = true
+        private set
 
     /** Your speed from the last two GPS fixes, km/h. */
     var mySpeedKmh: Double = 0.0
@@ -165,6 +176,12 @@ class LiveConvoy(
             onPosition(update)
             scope.launch { setConnected(runCatching { backend.publish(convoyId, update) }.isSuccess) }
         }
+        // An End sent while this phone had no signal is never repeated, so ask the backend now and then.
+        val check = isEndedInBackend
+        if (check != null && !_state.value.isEnded && now - lastEndCheckAt >= END_CHECK_MS) {
+            lastEndCheckAt = now
+            scope.launch { if (runCatching { check() }.getOrDefault(false)) apply(ConvoyMessage("Organiser", "Ended the convoy", now, ConvoyMessage.END)) }
+        }
     }
 
     /**
@@ -175,7 +192,14 @@ class LiveConvoy(
         val s = _state.value
         val me = myCarId ?: return false
         if (s.isEnded) return false
-        if (!s.isGathering && s.route.project(position).metersOffRoute > ConvoySimulator.MAX_METERS_OFF_ROUTE) return false
+        val farOff = s.route.project(position).metersOffRoute > ConvoySimulator.MAX_METERS_OFF_ROUTE
+        // On the way to the meeting point (from home, say) nothing is sent until you're close.
+        val notShared = if (s.isGathering) farOff && distanceMeters(meet.meetingPoint.location, position) > GATHER_SHARE_METERS else farOff
+        if (notShared) {
+            // The heartbeat would keep showing you where you were; let the others see you've gone quiet instead.
+            lastFix.value = null
+            return false
+        }
         val now = clock()
         val previous = lastFix.value
         lastFix.value = position to now
@@ -220,35 +244,57 @@ class LiveConvoy(
     fun end(): Boolean {
         val forEveryone = myCarId != null && myCarId == leaderCarId
         if (forEveryone) {
-            scope.launch {
+            endJob = scope.launch {
                 val end = endInBackend
-                if (end != null && runCatching { end() }.isFailure) return@launch
-                backend.send(convoyId, ConvoyMessage(myName, "Ended the convoy", clock(), ConvoyMessage.END))
+                // A weak signal often fails once; try a few times before giving up.
+                var ok = end == null
+                for (wait in listOf(0L, 2_000L, 5_000L)) {
+                    if (ok) break
+                    delay(wait)
+                    ok = runCatching { end!!() }.isSuccess
+                }
+                if (!ok) {
+                    endedForEveryone = false
+                    return@launch
+                }
+                for (wait in listOf(0L, 2_000L)) {
+                    delay(wait)
+                    if (runCatching { backend.send(convoyId, ConvoyMessage(myName, "Ended the convoy", clock(), ConvoyMessage.END)) }.isSuccess) break
+                }
             }
         }
         _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false) }
         return forEveryone
     }
 
+    /** Waits until the organiser's End has gone out (or failed); see [endedForEveryone]. */
+    suspend fun awaitEnd() {
+        endJob?.join()
+    }
+
     private fun send(text: String, kind: String) {
         val message = ConvoyMessage(myName, text, clock(), kind)
         scope.launch {
-            if (pending.value.isNotEmpty() || runCatching { backend.send(convoyId, message) }.isFailure) {
-                // Offline: keep it, in order, and show it as waiting.
-                pending.update { it + message }
-                setConnected(false)
-            } else {
-                setConnected(true)
-            }
+            sending.withLock { sendNow(message) }
         }
     }
 
-    private suspend fun flushPending() {
+    private suspend fun sendNow(message: ConvoyMessage) {
+        if (pending.value.isNotEmpty() || runCatching { backend.send(convoyId, message) }.isFailure) {
+            // Offline: keep it, in order, and show it as waiting.
+            pending.update { it + message }
+            setConnected(false)
+        } else {
+            setConnected(true)
+        }
+    }
+
+    private suspend fun flushPending() = sending.withLock {
         while (true) {
             val next = pending.value.firstOrNull() ?: break
             if (runCatching { backend.send(convoyId, next) }.isFailure) {
                 setConnected(false)
-                return
+                return@withLock
             }
             pending.update { it.drop(1) }
         }
@@ -262,7 +308,14 @@ class LiveConvoy(
     private fun onMessage(m: ConvoyMessage) {
         val check = isEndedInBackend
         if (m.kind == ConvoyMessage.END && check != null) {
-            scope.launch { if (runCatching { check() }.getOrDefault(false)) apply(m) }
+            scope.launch {
+                for (wait in listOf(0L, 2_000L, 5_000L)) {
+                    delay(wait)
+                    val ended = runCatching { check() }
+                    if (ended.getOrNull() == true) return@launch apply(m)
+                    if (ended.isSuccess) return@launch // the backend says it's still on: someone else sent it
+                }
+            }
             return
         }
         apply(m)
@@ -275,7 +328,7 @@ class LiveConvoy(
             when (m.kind) {
                 ConvoyMessage.REPORT -> RoadReports.decode(m.from, m.text, m.atEpochMs)
                     ?.let { withNote.copy(reports = RoadReports.add(s.reports, it)) } ?: withNote
-                ConvoyMessage.SET_OFF -> if (s.isGathering) withNote.copy(phase = ConvoyPhase.DRIVING) else withNote
+                ConvoyMessage.SET_OFF -> if (s.isGathering) withoutNoShows(withNote.copy(phase = ConvoyPhase.DRIVING)) else withNote
                 ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false)
                 else -> withNote
             }
@@ -285,7 +338,8 @@ class LiveConvoy(
     private fun onPosition(update: PositionUpdate) {
         // Your own position echoed back by the channel is older than what the GPS already showed.
         if (update.carId == myCarId && update.atEpochMs < (lastHeard.value[update.carId] ?: 0L)) return
-        val onRoute = meet.route.project(update.position)
+        val previous = _state.value.cars.firstOrNull { it.id == update.carId }?.metersAlongRoute
+        val onRoute = meet.route.projectNear(update.position, previous ?: 0.0)
         lastHeard.update { it + (update.carId to update.atEpochMs) }
         _state.update { s ->
             if (s.isEnded) return@update s
@@ -307,6 +361,13 @@ class LiveConvoy(
         }
     }
 
+    // Someone who said Going but never opened the convoy isn't driving; counting them would leave
+    // a car parked at the meeting point for the rest of the drive. They're added back if they turn up.
+    private fun withoutNoShows(s: ConvoyState): ConvoyState {
+        val heard = lastHeard.value
+        return s.copy(cars = s.cars.filter { it.id in heard })
+    }
+
     private fun withStaleness(s: ConvoyState): ConvoyState {
         val now = clock()
         val heard = lastHeard.value
@@ -317,4 +378,11 @@ class LiveConvoy(
     }
 
     private fun carIdOf(rsvp: Rsvp) = rsvp.userId.ifEmpty { rsvp.driver }
+
+    companion object {
+        /** How often a phone asks the backend whether the convoy has ended. */
+        const val END_CHECK_MS = 60_000L
+        /** While gathering, your position is shared only this close to the meeting point (or on the route). */
+        const val GATHER_SHARE_METERS = 2_000.0
+    }
 }

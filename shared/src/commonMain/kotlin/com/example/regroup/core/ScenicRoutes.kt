@@ -108,18 +108,15 @@ data class GpxRoute(val name: String, val points: List<LatLng>)
  * planners export. Returns null when it has fewer than two points.
  */
 object Gpx {
-    private val point = Regex("""<(?:trkpt|rtept)\b([^>]*)>""")
+    private val trackPoint = Regex("""<trkpt\b([^>]*)>""")
+    private val routePoint = Regex("""<rtept\b([^>]*)>""")
     private val lat = Regex("""\blat\s*=\s*["']([-0-9.eE+]+)["']""")
     private val lon = Regex("""\blon\s*=\s*["']([-0-9.eE+]+)["']""")
     private val name = Regex("""<name>\s*(?:<!\[CDATA\[)?(.*?)(?:]]>)?\s*</name>""", RegexOption.DOT_MATCHES_ALL)
 
     fun parse(text: String): GpxRoute? {
-        val tracks = point.findAll(text).mapNotNull { m ->
-            val attrs = m.groupValues[1]
-            val la = lat.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
-            val lo = lon.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
-            if (abs(la) > 90 || abs(lo) > 180) null else LatLng(la, lo)
-        }.toList()
+        // Many planners export both a track and a route of the same drive: the track follows the roads, so it wins.
+        val tracks = read(trackPoint, text).ifEmpty { read(routePoint, text) }
         // Drop repeated points (some planners write each point twice).
         val points = tracks.filterIndexed { i, p -> i == 0 || distanceMeters(tracks[i - 1], p) > 0.5 }
         if (points.size < 2) return null
@@ -127,6 +124,13 @@ object Gpx {
             .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").take(60)
         return GpxRoute(title.ifBlank { "Loaded route" }, points)
     }
+
+    private fun read(pattern: Regex, text: String): List<LatLng> = pattern.findAll(text).mapNotNull { m ->
+        val attrs = m.groupValues[1]
+        val la = lat.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
+        val lo = lon.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
+        if (abs(la) > 90 || abs(lo) > 180) null else LatLng(la, lo)
+    }.toList()
 }
 
 /** The words and limits of the new-meet route editor, the same on both phones. */

@@ -54,7 +54,7 @@ object RoadReports {
         val parts = text.split(SEPARATOR)
         if (parts.size != 3) return null
         val kind = ReportKind.entries.firstOrNull { it.name == parts[1] } ?: return null
-        val meters = parts[2].toDoubleOrNull() ?: return null
+        val meters = parts[2].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return null
         return RoadReport(kind, from, meters, atEpochMs)
     }
 

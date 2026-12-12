@@ -49,6 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.Meet
 import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Rsvp
@@ -61,8 +64,9 @@ private fun whenText(meet: Meet): String =
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class) // PullToRefreshBox
 @Composable
-fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
+fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy: () -> Unit) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
+    val convoy by ConvoySession.state.collectAsStateWithLifecycle()
     val account by MeetStore.account.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
     if (account.needsProfile) {
@@ -104,10 +108,33 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit) {
                     )
                     AccountBar(account) { editing = true }
                 }
+                // The way back to a convoy that is still running (and sharing your location).
+                if (!convoy.isEnded && ConvoySession.isAnyRunning()) {
+                    item(key = "running-convoy") { RunningConvoyCard(convoy.title, convoy.statusTitle, onOpenConvoy) }
+                }
                 items(meets, key = { it.id }) { meet ->
                     MeetCard(meet) { onOpen(meet.id) }
                 }
             }
+        }
+    }
+}
+
+/** "Convoy running", at the top of the meet list while you're in one. */
+@Composable
+private fun RunningConvoyCard(title: String, detail: String, onOpen: () -> Unit) {
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Convoy running", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("$title · $detail", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("Open", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -149,12 +176,15 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Already running: go back to it instead of starting it again (which would reset the trip).
+                    val convoyState by ConvoySession.state.collectAsStateWithLifecycle()
+                    val running = !convoyState.isEnded && ConvoySession.isRunning(meet.id)
                     // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                     Button(
                         enabled = meet.demo || mine == RsvpStatus.GOING,
                         onClick = { onStartConvoy(meet) },
                         modifier = Modifier.weight(1f).height(52.dp),
-                    ) { Text("Start convoy", style = MaterialTheme.typography.titleMedium) }
+                    ) { Text(if (running) "Back to convoy" else "Start convoy", style = MaterialTheme.typography.titleMedium) }
                     OutlinedButton(
                         onClick = {
                             val text = "Join \"${meet.title}\" on Karte: ${meet.inviteLink}"

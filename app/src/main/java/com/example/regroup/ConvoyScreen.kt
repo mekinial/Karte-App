@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.defaultMinSize
@@ -80,7 +81,8 @@ fun ConvoyScreen(onBack: () -> Unit) {
     val state by ConvoySession.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Location is used only while a convoy you're in is running; ending it switches GPS off.
-    val gps = rememberMyLocation(enabled = state.myCarId != null && !state.isEnded)
+    // It starts while joining, so a join that finishes with Waze in front still shares.
+    val gps = rememberMyLocation(enabled = state.myCarId != null && !state.isEnded || ConvoySession.wantsLocation())
     val guide by TurnByTurn.guidance.collectAsStateWithLifecycle()
 
     // In-app directions need your location even when you're only watching the convoy.
@@ -134,7 +136,9 @@ fun ConvoyScreen(onBack: () -> Unit) {
             Column(
                 (if (landscape) Modifier.verticalScroll(rememberScrollState())
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
-                else Modifier.navigationBarsPadding())
+                // On a small phone or with large text the panel scrolls, so the map keeps some of the screen.
+                else Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
+                    .verticalScroll(rememberScrollState()).navigationBarsPadding())
                     .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -255,7 +259,11 @@ private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
     if (state.isGathering) {
         return when {
             state.myCarId in state.checkedInIds -> "You're checked in at ${state.meetingPointName}."
-            gps == MyLocationStatus.DENIED -> "Location is off, so you'll be checked in automatically in the demo."
+            gps == MyLocationStatus.DENIED -> if (ConvoySession.isLive) {
+                "Location is off, so you can't be checked in. Anyone can tap Set off now when you're all here."
+            } else {
+                "Location is off, so you'll be checked in automatically in the practice convoy."
+            }
             else -> "You'll be checked in when you reach ${state.meetingPointName}."
         }
     }
@@ -341,8 +349,16 @@ private fun DirectionsCard(guide: TurnByTurn.Guidance) {
         colors = CardDefaults.cardColors(containerColor = Color(0xFF111417), contentColor = Color.White),
     ) {
         when {
-            guide.problem != null -> Text(guide.problem, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
-            guide.loading -> Text("Getting directions…", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+            // Loading or failed, the card still has a way out, and Navigate comes back once it's closed.
+            guide.problem != null || guide.loading -> Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    guide.problem ?: "Getting directions…",
+                    Modifier.weight(1f),
+                    style = if (guide.problem != null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.width(8.dp))
+                CardPill(if (guide.problem != null) "Close" else "Cancel") { TurnByTurn.stop() }
+            }
             else -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(guide.arrow, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5CD68A))
                 Spacer(Modifier.width(14.dp))

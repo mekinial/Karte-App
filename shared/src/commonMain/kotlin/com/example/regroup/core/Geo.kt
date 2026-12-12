@@ -84,7 +84,22 @@ class Route(val points: List<LatLng>) {
      * Snaps a GPS position onto the route: the nearest point on any leg.
      * Uses a flat-earth approximation per leg, which is accurate over a few kilometres.
      */
-    fun project(position: LatLng): RoutePosition {
+    fun project(position: LatLng): RoutePosition = projectNear(position, null)
+
+    /**
+     * Like [project], but on a route that loops back or doubles back on itself it keeps the car
+     * near [previousMeters] (where it was last), so a car at the start of a loop isn't placed at the
+     * finish. Falls back to the closest point anywhere when nothing near fits (a long gap in signal).
+     */
+    fun projectNear(position: LatLng, previousMeters: Double?): RoutePosition {
+        if (previousMeters != null) {
+            val near = closest(position) { along -> along in (previousMeters - 500.0)..(previousMeters + 3_000.0) }
+            if (near.metersOffRoute <= 300.0) return near
+        }
+        return closest(position) { true }
+    }
+
+    private inline fun closest(position: LatLng, keep: (Double) -> Boolean): RoutePosition {
         var best = RoutePosition(0.0, Double.MAX_VALUE)
         for (i in 0 until points.size - 1) {
             val a = points[i]
@@ -102,7 +117,8 @@ class Route(val points: List<LatLng>) {
             val off = sqrt(dx * dx + dy * dy)
             if (off < best.metersOffRoute) {
                 val segment = cumulative[i + 1] - cumulative[i]
-                best = RoutePosition(cumulative[i] + segment * t, off)
+                val along = cumulative[i] + segment * t
+                if (keep(along)) best = RoutePosition(along, off)
             }
         }
         return best

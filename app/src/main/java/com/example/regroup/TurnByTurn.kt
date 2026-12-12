@@ -144,6 +144,8 @@ object TurnByTurn {
                 core.startNavigation(route)
                 stateJob?.cancel()
                 stateJob = scope.launch { core.state.collect { show(it) } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e // stopped while loading: show nothing
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't start directions", e)
                 fail("Couldn't get directions (no internet?). Try Waze or Google Maps.")

@@ -11,6 +11,8 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let shared = MyLocation()
 
     @Published private(set) var status: Status = .waiting
+    /// True from Start convoy until the convoy ends: the meet list then offers a way back to it.
+    @Published private(set) var sharing = false
     private let manager = CLLocationManager()
     private var running = false
     private var watcher: Watcher?
@@ -22,13 +24,16 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.distanceFilter = 5
         manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
-        // Stop as soon as the convoy ends, however it ended (this phone, the organiser, or CarPlay).
-        // Only a change to "ended" counts, so an old ended convoy can't stop a new one.
-        var wasEnded = ConvoySession.shared.current().isEnded
-        watcher = ConvoySession.shared.watch { [weak self] state in
-            let ended = state.isEnded
-            if ended && !wasEnded { DispatchQueue.main.async { self?.stop() } }
-            wasEnded = ended
+        // Once sharing has started, the shared convoy decides: it carries on while your car is in a
+        // convoy that hasn't ended (also when a live join finishes after you left the screen), and
+        // stops however the convoy ended (this phone, the organiser, or CarPlay) or when you switch to
+        // a convoy you're not driving in.
+        watcher = ConvoySession.shared.watch { [weak self] _ in
+            let wanted = ConvoySession.shared.wantsLocation()
+            DispatchQueue.main.async {
+                guard let self, self.sharing else { return }
+                if wanted { self.start() } else { self.stop() }
+            }
             // Ease off the GPS while gathering or stopped, to save battery.
             let ms = ConvoySession.shared.gpsIntervalMs()
             DispatchQueue.main.async { self?.pace(ms) }
@@ -36,7 +41,9 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func start() {
+        guard !running else { return }
         running = true
+        sharing = true
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .denied, .restricted: status = .denied
@@ -44,8 +51,14 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Asks for "While Using" location without sharing anything (in-app directions for someone only watching).
+    func askPermission() {
+        manager.requestWhenInUseAuthorization()
+    }
+
     func stop() {
         running = false
+        sharing = false
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         status = .waiting

@@ -9,7 +9,7 @@ struct ConvoyView: View {
     @ObservedObject private var location = MyLocation.shared
     @ObservedObject private var nav = TurnByTurn.shared
     @Environment(\.openURL) private var openURL
-    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var router: Router
     @State private var camera: MapCameraPosition = .automatic
     /// Which way the map faces (degrees from north), so arrows and car pointers can turn to match it.
     @State private var mapHeading: Double = 0
@@ -110,10 +110,15 @@ struct ConvoyView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !sideways {
-                controls(state)
+                // On a small iPhone or with large text the controls scroll, so the map keeps at least half the screen.
+                ViewThatFits(in: .vertical) {
+                    controls(state)
+                    ScrollView { controls(state) }
+                }
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
                     .padding(.bottom, 8)
+                    .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
                     .frame(maxWidth: .infinity)
                     .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
             }
@@ -139,7 +144,8 @@ struct ConvoyView: View {
         }
         .onAppear {
             camera = followCamera(state)
-            if state.myCarId != nil && !state.isEnded { location.start() }
+            // Starts while a live convoy is still joining too, so sharing begins even if you leave this screen first.
+            if ConvoySession.shared.wantsLocation() { location.start() }
         }
         // Sharing carries on after this screen closes, until the convoy ends (see MyLocation).
         // Ending the convoy switches location off straight away.
@@ -186,7 +192,7 @@ struct ConvoyView: View {
                 Text("Your location is no longer shared with this convoy.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Button { dismiss() } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
+                Button { router.path = [] } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
             } else if state.isGathering {
@@ -230,7 +236,7 @@ struct ConvoyView: View {
                 }
                 ReportRow(columns: sideways ? 2 : 4)
             }
-            ForEach(Array(state.messages.prefix(2)), id: \.self) { message in
+            ForEach(Array(state.messages.prefix(2).enumerated()), id: \.offset) { _, message in
                 Text(message).font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -259,6 +265,11 @@ struct ConvoyView: View {
         if state.isGathering {
             if let mine = state.myCarId, state.checkedInIds.contains(mine) {
                 return "You're checked in at \(state.meetingPointName)."
+            }
+            if location.status == .denied {
+                return ConvoySession.shared.isLive
+                    ? "Location is off, so you can't be checked in. Anyone can tap Set off now when you're all here."
+                    : "Location is off, so you'll be checked in automatically in the practice convoy."
             }
             return "You'll be checked in when you reach \(state.meetingPointName)."
         }
@@ -380,10 +391,17 @@ private struct DirectionsCard: View {
 
     var body: some View {
         Group {
-            if let problem = guidance.problem {
-                Text(problem).font(.body)
-            } else if guidance.loading {
-                Text("Getting directions…").font(.headline)
+            if guidance.problem != nil || guidance.loading {
+                // Loading or failed, the card still has a way out, and Navigate comes back once it's closed.
+                HStack(spacing: 12) {
+                    if let problem = guidance.problem {
+                        Text(problem).font(.body)
+                    } else {
+                        Text("Getting directions…").font(.headline)
+                    }
+                    Spacer(minLength: 0)
+                    cardPill(guidance.problem != nil ? "Close" : "Cancel") { TurnByTurn.shared.stop() }
+                }
             } else {
                 HStack(spacing: 14) {
                     Image(systemName: guidance.symbol)

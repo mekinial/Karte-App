@@ -89,8 +89,22 @@ fun RoadMap3D(
     leftPx: Int = 0,
     guide: TurnByTurn.Guidance = TurnByTurn.Guidance(),
 ) {
-    val context = LocalContext.current
+    // The map style is set once per map, so a switch to dark at sunset builds the map again.
     val dark = isSystemInDarkTheme()
+    androidx.compose.runtime.key(dark) { RoadMapView(state, modifier, topPx, bottomPx, leftPx, guide, dark) }
+}
+
+@Composable
+private fun RoadMapView(
+    state: ConvoyState,
+    modifier: Modifier,
+    topPx: Int,
+    bottomPx: Int,
+    leftPx: Int,
+    guide: TurnByTurn.Guidance,
+    dark: Boolean,
+) {
+    val context = LocalContext.current
     val holder = remember { MapHolder(dark, context.resources.displayMetrics.density) }
     val view = remember {
         MapView(context).apply {

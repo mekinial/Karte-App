@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,28 +72,32 @@ fun RouteShaper(
 ) {
     val context = LocalContext.current
     var problem by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                // Read at most 5 MB (readNBytes needs Android 13).
-                val out = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(64 * 1024)
-                while (out.size() <= RouteShaping.MAX_GPX_BYTES) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    out.write(buffer, 0, n)
+        // Off the main thread: a file in Drive or another cloud is downloaded as it is read.
+        scope.launch {
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    // Read at most 5 MB (readNBytes needs Android 13).
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (out.size() <= RouteShaping.MAX_GPX_BYTES) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                    }
+                    if (out.size() > RouteShaping.MAX_GPX_BYTES) null else out.toString(Charsets.UTF_8.name())
                 }
-                if (out.size() > RouteShaping.MAX_GPX_BYTES) null else out.toString(Charsets.UTF_8.name())
+            }.getOrNull() }
+            val route = text?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Gpx.parse(it) } }
+            if (route == null) {
+                problem = if (text == null) RouteShaping.UNREADABLE_FILE else RouteShaping.NO_ROUTE_IN_FILE
+            } else {
+                problem = null
+                onVia(emptyList())
+                onLoaded(route)
             }
-        }.getOrNull()
-        val route = text?.let { Gpx.parse(it) }
-        if (route == null) {
-            problem = if (text == null) RouteShaping.UNREADABLE_FILE else RouteShaping.NO_ROUTE_IN_FILE
-        } else {
-            problem = null
-            onVia(emptyList())
-            onLoaded(route)
         }
     }
 
@@ -230,12 +235,13 @@ private fun ShapingMap(
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        view.onStart()
-        view.onResume()
+        // Adding the observer replays the screen's current state (start, then resume).
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> view.onStart()
                 Lifecycle.Event.ON_RESUME -> view.onResume()
                 Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_STOP -> view.onStop()
                 else -> {}
             }
         }

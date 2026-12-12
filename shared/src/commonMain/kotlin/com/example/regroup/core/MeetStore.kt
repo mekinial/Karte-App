@@ -171,12 +171,19 @@ object MeetStore {
         sharedScope.launch { refreshNow() }
     }
 
+    private val savingIds = MutableStateFlow<Set<String>>(emptySet())
+
     private suspend fun refreshNow() {
         val c = cloud ?: return
         if (!_account.value.online) return
         try {
             val fromBackend = c.meets(Clock.System.now().toEpochMilliseconds())
-            _meets.update { list -> (fromBackend + list.filter { it.demo }).sortedBy { it.startsAtEpochMs } }
+            // Meets created here that are still being saved stay in the list until the backend has them.
+            val saving = savingIds.value
+            _meets.update { list ->
+                val stillSaving = list.filter { it.id in saving && fromBackend.none { b -> b.id == it.id } }
+                (fromBackend + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
+            }
         } catch (e: Throwable) {
             _account.update { it.copy(notice = "Couldn't load meets: ${plain(e)}") }
         }
@@ -236,13 +243,14 @@ object MeetStore {
             stops = draft.stops,
             destination = draft.destination!!,
             maxCars = draft.maxCars,
-            notes = draft.notes.trim(),
+            notes = draft.notes.trim().take(500),
             via = draft.loadedRoute?.let { ScenicRoutes.viaAlong(it.points, max = ScenicRoutes.MAX_PLACES - draft.stops.size) } ?: draft.via,
             path = draft.loadedRoute?.let { ScenicRoutes.simplify(it.points) } ?: emptyList(),
             rsvps = listOf(Rsvp(organiser, organiserCar, RsvpStatus.GOING, myId)),
             demo = !online,
         )
         _meets.update { list -> (list + meet).sortedBy { it.startsAtEpochMs } }
+        if (online) savingIds.update { it + meet.id }
         // Apps (which have called connect) look up the road route; tests stay offline.
         if (c == null) return meet
         sharedScope.launch {
@@ -254,8 +262,11 @@ object MeetStore {
                 try {
                     c.createMeet(routed)
                 } catch (e: Throwable) {
-                    _account.update { it.copy(notice = "Couldn't save ${meet.title}: ${plain(e)}") }
+                    // Nothing typed is lost: the meet stays on this phone as a practice meet.
+                    _meets.update { list -> list.map { if (it.id == meet.id) it.copy(demo = true) else it } }
+                    _account.update { it.copy(notice = "Couldn't save ${meet.title} for others (${plain(e)}). It's kept on this phone as a practice meet") }
                 }
+                savingIds.update { it - meet.id }
                 refreshNow()
             }
         }

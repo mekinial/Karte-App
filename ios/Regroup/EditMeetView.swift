@@ -29,6 +29,8 @@ struct EditMeetView: View {
                 Stepper("Most cars: \(maxCars)", value: $maxCars, in: 2...50)
                 Section("Notes for drivers") {
                     TextField("Notes", text: $notes, axis: .vertical)
+                    // The same limit as Android and the backend.
+                    .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
                 }
                 Section {
                     ForEach(problems, id: \.self) { Text($0).foregroundStyle(.red) }

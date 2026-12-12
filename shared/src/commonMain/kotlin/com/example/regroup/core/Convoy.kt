@@ -32,9 +32,9 @@ sealed interface RegroupStatus {
 
     /**
      * The convoy has split. [cutOff] are the cars behind the first gap that is too big,
-     * and [widest] is the biggest gap in the convoy.
+     * [widest] is the biggest gap in the convoy, and [firstBreak] is the gap in front of [cutOff].
      */
-    data class Spread(val widest: Gap, val cutOff: List<Car>) : RegroupStatus
+    data class Spread(val widest: Gap, val cutOff: List<Car>, val firstBreak: Gap = widest) : RegroupStatus
 }
 
 object RegroupDetector {
@@ -55,6 +55,7 @@ object RegroupDetector {
         return RegroupStatus.Spread(
             widest = gaps.maxBy { it.meters },
             cutOff = ordered.drop(firstBreak + 1),
+            firstBreak = gaps[firstBreak],
         )
     }
 }
@@ -171,9 +172,10 @@ data class ConvoyState(
             ConvoyPhase.ENDED -> "Location sharing is off"
             ConvoyPhase.DRIVING -> when (val s = status) {
                 RegroupStatus.Together -> when {
-                    allArrived -> "All ${cars.size} cars at $destinationName"
+                    allArrived -> if (cars.size == 1) "At $destinationName" else "All ${cars.size} cars at $destinationName"
                     arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
                     signalLostIds.isNotEmpty() -> "${cars(signalLostIds.size)} lost signal"
+                    cars.size <= 1 -> "${cars(cars.size)} on the road"
                     else -> "${cars.size} cars, no big gaps"
                 }
                 is RegroupStatus.Spread ->
@@ -195,9 +197,11 @@ data class ConvoyState(
         get() {
             val s = status as? RegroupStatus.Spread ?: return null
             val me = myCarId ?: return null
-            if (s.cutOff.any { it.id == me }) {
-                val ahead = s.widest.ahead.driver
-                return "You're ${formatDistance(s.widest.meters)} behind $ahead. Catch up safely, or tap Regroup to ask them to wait"
+            val mine = s.cutOff.firstOrNull { it.id == me }
+            if (mine != null) {
+                // The car to catch is the one in front of the break, which may be well ahead of the widest gap.
+                val ahead = s.firstBreak.ahead
+                return "You're ${formatDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${ahead.driver}. Catch up safely, or tap Regroup to ask them to wait"
             }
             return if (amLeader) leaderPrompt else null
         }
@@ -372,7 +376,7 @@ data class ConvoyState(
      * of its pass-through points.
      */
     val googleMapsUrl: String
-        get() = Handoff.googleMapsDirections(destination, Handoff.fitWaypoints(navigationPoints.dropLast(1), Handoff.GOOGLE_MAX_WAYPOINTS))
+        get() = if (isGathering) Handoff.googleMapsDirections(nextTarget, emptyList()) else Handoff.googleMapsDirections(destination, Handoff.fitWaypoints(navigationPoints.dropLast(1), Handoff.GOOGLE_MAX_WAYPOINTS))
 
     /** True when the route has pass-through points: Waze, which only takes a destination, won't follow it. */
     val isScenic: Boolean get() = via.isNotEmpty()

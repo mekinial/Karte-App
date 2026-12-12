@@ -174,12 +174,13 @@ private fun LiveRouteMap(meet: Meet, dark: Boolean, modifier: Modifier) {
     val frame = remember { PassThroughFrame(context).apply { addView(mapView) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
-        mapView.onStart()
-        mapView.onResume()
+        // Adding the observer replays the screen's current state (start, then resume).
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> {}
             }
         }

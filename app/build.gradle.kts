@@ -38,6 +38,8 @@ android {
     lint {
         // This lifecycle check crashes with Kotlin 2.1 (a lint bug); the app uses no LiveData.
         disable += "NullSafeMutableLiveData"
+        // The same Kotlin 2.1 lint bug crashes these Compose checks.
+        disable += listOf("RememberInComposition", "FrequentlyChangingValue", "AutoboxingStateCreation")
     }
 
     buildFeatures {

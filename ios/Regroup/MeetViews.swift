@@ -10,6 +10,7 @@ private var me: String { MeetStore.shared.myName() }
 
 struct MeetListView: View {
     @ObservedObject private var store = MeetsObserver.shared
+    @ObservedObject private var convoy = ConvoyStore.shared
     @State private var editingProfile = false
     // For the iPhone screenshot run, which has no backend: shows the welcome screen once.
     @State private var welcomePreview = ProcessInfo.processInfo.environment["KARTE_SHOW_WELCOME"] == "1"
@@ -26,6 +27,14 @@ struct MeetListView: View {
         List {
             Section {
                 AccountRow(account: store.account) { editingProfile = true }
+            }
+            // The way back to a convoy that is still running (and sharing your location).
+            if convoy.state.isEnded == false && ConvoySession.shared.isAnyRunning() {
+                Section {
+                    NavigationLink(value: Screen.convoy) {
+                        RunningConvoyRow(title: convoy.state.title, detail: convoy.state.statusTitle)
+                    }
+                }
             }
             ForEach(store.meets, id: \.id) { meet in
                 NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) }
@@ -44,6 +53,29 @@ struct MeetListView: View {
         )) {
             ProfileSheet(account: store.account) { editingProfile = false }
         }
+    }
+}
+
+/// "Convoy running", at the top of the meet list while you're in one.
+private struct RunningConvoyRow: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "location.fill")
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Brand.green, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Convoy running").font(.headline)
+                Text("\(title) · \(detail)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.green)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -144,6 +176,7 @@ private struct ProfileSheet: View {
 struct MeetDetailView: View {
     let meetId: String
     @ObservedObject private var store = MeetsObserver.shared
+    @ObservedObject private var convoy = ConvoyStore.shared
     @EnvironmentObject private var router: Router
     @Environment(\.openURL) private var openURL
     @State private var fullAlert = false
@@ -218,7 +251,7 @@ struct MeetDetailView: View {
             }
             Section("\(meet.going.count) of \(meet.maxCars) cars going") {
                 ProgressView(value: Double(meet.going.count), total: Double(max(meet.maxCars, 1)))
-                ForEach(meet.going, id: \.driver) { r in
+                ForEach(Array(meet.going.enumerated()), id: \.offset) { _, r in
                     HStack(spacing: 12) {
                         Initials(name: r.driver)
                         VStack(alignment: .leading, spacing: 1) {
@@ -247,11 +280,13 @@ struct MeetDetailView: View {
         // The main action stays in reach of your thumb, as on Android, instead of below the fold.
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 12) {
+                // Already running: go back to it instead of starting it again (which would reset the trip).
+                let running = ConvoySession.shared.isRunning(meetId: meet.id) && !convoy.state.isEnded
                 Button {
-                    ConvoySession.shared.startConvoy(meet: meet)
+                    if !running { ConvoySession.shared.startConvoy(meet: meet) }
                     router.path.append(.convoy)
                 } label: {
-                    Text("Start convoy").font(.headline).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
+                    Text(running ? "Back to convoy" : "Start convoy").font(.headline).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

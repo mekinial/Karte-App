@@ -35,6 +35,16 @@ fun rememberMyLocation(enabled: Boolean): MyLocationStatus {
         asked = true
     }
 
+    // Location may be switched on in Settings while the app is in the background.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) granted = hasPermission(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(enabled) {
         if (enabled && !granted && !asked) {
             val wanted = buildList {

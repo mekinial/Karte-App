@@ -93,7 +93,11 @@ final class TurnByTurn: ObservableObject {
         guard !targets.isEmpty else { return }
         task?.cancel()
         guidance = Guidance(active: true, loading: true, muted: guidance.muted)
-        task = Task {
+        // Directions are spoken over music or a podcast, which dips while they talk, instead of stopping it.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        // Someone only watching a convoy may never have been asked for location.
+        if CLLocationManager().authorizationStatus == .notDetermined { MyLocation.shared.askPermission() }
+        task = Task { @MainActor in
             do {
                 let core = try makeCore()
                 location.startUpdating()
@@ -113,7 +117,12 @@ final class TurnByTurn: ObservableObject {
                     fail("No road route found. Try Waze or Google Maps.")
                     return
                 }
+                // Stopped while the route was loading: start nothing (no voice, no GPS with no card on screen).
+                try Task.checkCancellation()
+                guard guidance.active else { return }
                 try core.startNavigation(route: route)
+            } catch is CancellationError {
+                return
             } catch {
                 fail("Couldn't get directions (no internet?). Try Waze or Google Maps.")
             }
@@ -133,6 +142,7 @@ final class TurnByTurn: ObservableObject {
     }
 
     private func fail(_ problem: String) {
+        location.stopUpdating()
         guidance.loading = false
         guidance.problem = problem
     }

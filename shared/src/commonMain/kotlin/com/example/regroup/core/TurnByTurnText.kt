@@ -50,7 +50,8 @@ object TurnByTurnText {
     /** "350 m" (to the nearest 10 m, or 50 m further out), then "1.2 km". */
     fun distance(meters: Double): String = when {
         meters < 100 -> "${(meters / 10).roundToInt() * 10} m"
-        meters < 1000 -> "${(meters / 50).roundToInt() * 50} m"
+        meters < 975 -> "${(meters / 50).roundToInt() * 50} m"
+        meters < 1000 -> "1.0 km"
         else -> formatDistance(meters)
     }
 

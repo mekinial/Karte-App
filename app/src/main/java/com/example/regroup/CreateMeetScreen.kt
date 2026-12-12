@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,16 +46,17 @@ import java.util.Locale
 /** The organiser's form for a new meet. Places come from a fixed list until there is place search. */
 @Composable
 fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var daysAhead by remember { mutableIntStateOf(1) }
-    var hour by remember { mutableIntStateOf(7) }
+    // What was typed survives Android closing the app in the background (the GPX file picker can cause that).
+    var title by rememberSaveable { mutableStateOf("") }
+    var daysAhead by rememberSaveable { mutableIntStateOf(1) }
+    var hour by rememberSaveable { mutableIntStateOf(7) }
     var start by remember { mutableStateOf<Place?>(null) }
     var stop by remember { mutableStateOf<Place?>(null) }
     var finish by remember { mutableStateOf<Place?>(null) }
     var via by remember { mutableStateOf<List<LatLng>>(emptyList()) }
     var loaded by remember { mutableStateOf<GpxRoute?>(null) }
-    var maxCars by remember { mutableIntStateOf(10) }
-    var notes by remember { mutableStateOf("") }
+    var maxCars by rememberSaveable { mutableIntStateOf(10) }
+    var notes by rememberSaveable { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
 
     val startsAt = startTime(daysAhead, hour)

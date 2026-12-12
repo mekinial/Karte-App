@@ -47,12 +47,39 @@ class MainActivity : ComponentActivity() {
         MeetStore.connect() // signs in as a guest the first time, then loads shared meets
         // Keeps this phone's meet reminders in step with your answers.
         lifecycleScope.launch { MeetStore.meets.collect { MeetReminders.sync(applicationContext) } }
-        openFromLink(intent)
+        if (savedInstanceState == null) {
+            openFromLink(intent)
+        } else {
+            screen = restoreScreen(savedInstanceState.getString(KEY_SCREEN))
+        }
         setContent {
             RegroupTheme {
                 RegroupApp(screen) { screen = it }
             }
         }
+    }
+
+    // Android may close the app while it is in the background (opening a file picker on a small phone,
+    // say); coming back then shows the same screen.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(
+            KEY_SCREEN,
+            when (val s = screen) {
+                PhoneScreen.Meets -> "meets"
+                PhoneScreen.CreateMeet -> "create"
+                PhoneScreen.Convoy -> "convoy"
+                is PhoneScreen.MeetDetail -> "meet:${s.meetId}"
+            },
+        )
+    }
+
+    private fun restoreScreen(saved: String?): PhoneScreen = when {
+        saved == "create" -> PhoneScreen.CreateMeet
+        // After the app was closed the convoy isn't running any more, so show the list instead.
+        saved == "convoy" -> if (ConvoySession.isLive) PhoneScreen.Convoy else PhoneScreen.Meets
+        saved?.startsWith("meet:") == true -> PhoneScreen.MeetDetail(saved.removePrefix("meet:"))
+        else -> PhoneScreen.Meets
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -76,13 +103,18 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_OPEN_CONVOY = "com.example.regroup.OPEN_CONVOY"
+        private const val KEY_SCREEN = "screen"
     }
 }
 
 @Composable
 fun RegroupApp(screen: PhoneScreen, go: (PhoneScreen) -> Unit) {
     when (screen) {
-        PhoneScreen.Meets -> MeetListScreen(onOpen = { go(PhoneScreen.MeetDetail(it)) }, onCreate = { go(PhoneScreen.CreateMeet) })
+        PhoneScreen.Meets -> MeetListScreen(
+            onOpen = { go(PhoneScreen.MeetDetail(it)) },
+            onCreate = { go(PhoneScreen.CreateMeet) },
+            onOpenConvoy = { go(PhoneScreen.Convoy) },
+        )
         PhoneScreen.CreateMeet -> {
             BackHandler { go(PhoneScreen.Meets) }
             CreateMeetScreen(onCancel = { go(PhoneScreen.Meets) }, onCreated = { go(PhoneScreen.MeetDetail(it)) })
@@ -93,7 +125,7 @@ fun RegroupApp(screen: PhoneScreen, go: (PhoneScreen) -> Unit) {
                 meetId = screen.meetId,
                 onBack = { go(PhoneScreen.Meets) },
                 onStartConvoy = { meet ->
-                    ConvoySession.startConvoy(meet)
+                    if (!ConvoySession.isRunning(meet.id) || ConvoySession.current().isEnded) ConvoySession.startConvoy(meet)
                     go(PhoneScreen.Convoy)
                 },
             )

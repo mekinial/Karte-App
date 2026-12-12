@@ -33,4 +33,18 @@ class RemindersTest {
         val now = meet.startsAtEpochMs - 10 * 60 * 1000L
         assertEquals(now, Reminders.due(listOf(meet), now) { true }.single().atEpochMs)
     }
+
+    @Test
+    fun aMeetStartingSoonIsRemindedOnlyOnce() {
+        MeetStore.load(0)
+        val meet = MeetStore.current().first()
+        val now = meet.startsAtEpochMs - 10 * 60 * 1000L
+        val first = Reminders.due(listOf(meet), now) { true }
+        val sent = Reminders.sentAfter(first, emptySet(), now)
+        // The list changes a minute later (someone answers): no second buzz.
+        assertEquals(emptyList(), Reminders.due(listOf(meet), now + 60_000, sent) { true })
+        // Moved to later: reminded again at the new time.
+        val moved = meet.copy(startsAtEpochMs = meet.startsAtEpochMs + 3 * 60 * 60 * 1000L)
+        assertEquals(1, Reminders.due(listOf(moved), now + 60_000, sent) { true }.size)
+    }
 }

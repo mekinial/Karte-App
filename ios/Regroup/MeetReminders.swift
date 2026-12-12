@@ -8,6 +8,7 @@ import UserNotifications
 /// with the current list from the shared `Reminders`.
 enum MeetReminders {
     private static let prefix = "meet-"
+    private static let sentKey = "meetRemindersSent"
 
     /// Asks for notifications the first time you say you're going.
     static func askIfNeeded() {
@@ -25,7 +26,11 @@ enum MeetReminders {
         let account = MeetStore.shared.currentAccount()
         guard account.online || account.deleted else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let due = Reminders.shared.dueNow(nowEpochMs: nowMs)
+        let defaults = UserDefaults.standard
+        let sent = Set(defaults.stringArray(forKey: sentKey) ?? [])
+        let due = Reminders.shared.dueNow(nowEpochMs: nowMs, alreadySent: sent)
+        // Reminders sent straight away (the meet is under an hour off) are remembered, so they buzz once.
+        defaults.set(Array(Reminders.shared.sentAfter(due: due, alreadySent: sent, nowEpochMs: nowMs)), forKey: sentKey)
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { pending in
             let old = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }

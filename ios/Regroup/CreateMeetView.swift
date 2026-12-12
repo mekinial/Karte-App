@@ -50,6 +50,8 @@ struct CreateMeetView: View {
                     in: Int(MeetDraft.companion.MIN_CARS)...Int(MeetDraft.companion.MAX_CARS)
                 )
                 TextField("Notes for drivers", text: $notes, axis: .vertical)
+                    // The same limit as Android and the backend.
+                    .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
                     .lineLimit(2...5)
             }
             if tried && !problems.isEmpty {
