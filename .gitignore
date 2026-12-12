@@ -16,3 +16,6 @@ xcuserdata/
 # Java crash logs (they list this PC's folders and settings)
 hs_err_pid*.log
 replay_pid*.log
+
+# Claude Code agent worktrees
+.claude/worktrees/
