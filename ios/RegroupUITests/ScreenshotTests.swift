@@ -45,7 +45,7 @@ final class ScreenshotTests: XCTestCase {
         snap("04 Convoy, gathering")
 
         let setOff = app.buttons["Set off now"].firstMatch
-        if setOff.waitForExistence(timeout: 3) {
+        if setOff.waitForExistence(timeout: 3), setOff.isHittable { // it may set off by itself first
             setOff.tap()
             sleep(8)
             snap("05 Convoy, driving")
@@ -170,12 +170,14 @@ final class ScreenshotTests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft
             sleep(2)
             snap("L3 Convoy gathering, sideways")
+            // The practice convoy may set off by itself (the last car arrives) just before the tap:
+            // either way it ends up driving.
             let setOff = app.buttons["Set off now"].firstMatch
-            if setOff.waitForExistence(timeout: 3) {
+            if setOff.waitForExistence(timeout: 3), setOff.isHittable {
                 setOff.tap()
-                sleep(3)
-                snap("L4 Convoy driving, sideways")
             }
+            sleep(3)
+            snap("L4 Convoy driving, sideways")
         }
         XCUIDevice.shared.orientation = .portrait
     }
