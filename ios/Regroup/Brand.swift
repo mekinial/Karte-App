@@ -7,6 +7,9 @@ import UIKit
 /// dark version, so the app follows the phone's dark mode (a lot of meets happen at night).
 enum Brand {
     static let green = dynamic(light: 0x1E7A3C, dark: 0x5CD68A)
+    /// Text on a filled green button: white on the dark green, dark green on the bright night green
+    /// (white on bright green fails contrast). Matches Android's onPrimary.
+    static let onGreen = dynamic(light: 0xFFFFFF, dark: 0x00391A)
     static let greenSoft = dynamic(light: 0xCFF0D9, dark: 0x0F5A2B)
     static let onGreenSoft = dynamic(light: 0x00391A, dark: 0xCFF0D9)
     static let together = dynamic(light: 0x1E7A3C, dark: 0x1F8F48)

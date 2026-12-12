@@ -65,7 +65,7 @@ struct CreateMeetView: View {
                         router.path = [.meet(meet.id)]
                     }
                 } label: {
-                    Text("Create meet").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                    Text("Create meet").font(.headline).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

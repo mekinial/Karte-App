@@ -134,12 +134,12 @@ struct ConvoyView: View {
                 .foregroundStyle(.secondary)
             if state.isEnded {
                 Text("Your location is no longer shared with this convoy.")
-                Button { dismiss() } label: { Text("Back to meets").frame(maxWidth: .infinity) }
+                Button { dismiss() } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
             } else if state.isGathering {
                 HStack {
-                    Button { ConvoySession.shared.setOff() } label: { Text("Set off now").frame(maxWidth: .infinity) }
+                    Button { ConvoySession.shared.setOff() } label: { Text("Set off now").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                     if !nav.guidance.active {
                         Button("Directions") { nav.start(targets: state.navigationTargets) }.buttonStyle(.bordered)
@@ -154,7 +154,7 @@ struct ConvoyView: View {
                 // Google Maps stay one tap away.
                 if !nav.guidance.active {
                     Button { nav.start(targets: state.navigationTargets) } label: {
-                        Text("Navigate to \(state.nextTargetName)").lineLimit(1).frame(maxWidth: .infinity)
+                        Text("Navigate to \(state.nextTargetName)").lineLimit(1).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -325,7 +325,7 @@ private struct LeaderPrompt: View {
         HStack {
             Text(text).font(.subheadline)
             Spacer()
-            Button("Regroup") { ConvoySession.shared.requestRegroup() }
+            Button { ConvoySession.shared.requestRegroup() } label: { Text("Regroup").foregroundStyle(Brand.onGreen) }
                 .buttonStyle(.borderedProminent)
         }
         .padding(12)

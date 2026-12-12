@@ -240,7 +240,7 @@ struct MeetDetailView: View {
                     ConvoySession.shared.startConvoy(meet: meet)
                     router.path.append(.convoy)
                 } label: {
-                    Text("Start convoy").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                    Text("Start convoy").font(.headline).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

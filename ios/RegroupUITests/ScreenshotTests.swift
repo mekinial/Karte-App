@@ -105,11 +105,17 @@ final class ScreenshotTests: XCTestCase {
         app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
         sleep(1)
         snap("L2 Meet page, sideways")
+        // Start the convoy upright, as the portrait test does (tapping it sideways didn't open the
+        // convoy on the test phone), then turn sideways again, like clipping the phone into a mount.
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
         let start = app.buttons["Start convoy"].firstMatch
         if start.waitForExistence(timeout: 3) {
             start.tap()
             sleep(3)
             app.tap() // lets the permission monitor answer a prompt, if one is showing
+            XCUIDevice.shared.orientation = .landscapeLeft
+            sleep(2)
             snap("L3 Convoy gathering, sideways")
             let setOff = app.buttons["Set off now"].firstMatch
             if setOff.waitForExistence(timeout: 3) {
