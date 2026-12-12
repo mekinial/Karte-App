@@ -76,13 +76,17 @@ class Cloud(private val client: SupabaseClient) {
         client.from("profiles").upsert(ProfileRow(id, profile.name.trim().take(40), profile.car.trim().take(60)))
     }
 
-    /** Meets from a day ago onwards, soonest first. */
+    /**
+     * Your meets from a day ago onwards, soonest first: ones you organise, have answered or are
+     * invited to. The backend's row-level security does the choosing; nobody else's meets come back.
+     */
     suspend fun meets(nowEpochMs: Long): List<Meet> {
         val since = Instant.fromEpochMilliseconds(nowEpochMs - DAY_MS).toString()
         return client.from("meets")
             .select(Columns.raw(MEET_COLUMNS)) {
                 filter { gte("starts_at", since) }
                 order("starts_at", Order.ASCENDING)
+                limit(MAX_MEETS.toLong())
             }
             .decodeList<MeetRow>()
             .map { it.toMeet() }
@@ -124,16 +128,37 @@ class Cloud(private val client: SupabaseClient) {
         client.from("meets").delete { filter { eq("id", meetId) } }
     }
 
-    /** Returns false when asking for a spot in a meet that is already full. */
-    suspend fun rsvp(meetId: String, status: RsvpStatus, car: String): Boolean =
+    /**
+     * Returns false when asking for a spot in a meet that is already full. Refused (an error)
+     * unless you can already see the meet or pass its invite link's [token].
+     */
+    suspend fun rsvp(meetId: String, status: RsvpStatus, car: String, token: String? = null): Boolean =
         client.postgrest.rpc(
             "rsvp",
             buildJsonObject {
                 put("p_meet_id", meetId)
                 put("p_status", status.wire)
                 put("p_car", car)
+                if (token != null) put("p_token", token)
             },
         ).decodeAs<Boolean>()
+
+    /** The secret token of a meet you organise, for its invite link. An error for anyone else. */
+    suspend fun meetLinkToken(meetId: String): String =
+        client.postgrest.rpc("meet_link_token", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<String>()
+
+    /** The meet an invite link opens, or null when the token is wrong or the meet is gone. */
+    suspend fun meetByLink(meetId: String, token: String): Meet? {
+        val result = client.postgrest.rpc(
+            "get_meet_by_link",
+            buildJsonObject {
+                put("p_meet_id", meetId)
+                put("p_token", token)
+            },
+        )
+        if (result.data.isBlank() || result.data.trim() == "null") return null
+        return result.decodeAs<MeetRow>().toMeet()
+    }
 
     /** Starts the meet's live convoy, or joins the one already running. Returns its id. */
     suspend fun startConvoy(meetId: String): String =
@@ -231,6 +256,11 @@ class Cloud(private val client: SupabaseClient) {
         client.from("invites").select(Columns.list("user_id")) { filter { eq("meet_id", meetId) } }
             .decodeList<InvitedUserRow>().map { it.userId }
 
+    /** Another account's name, if this account may see it (for the live test's privacy check). */
+    internal suspend fun visibleProfileName(userId: String): String? =
+        client.from("profiles").select(Columns.list("display_name")) { filter { eq("id", userId) } }
+            .decodeSingleOrNull<NameRow>()?.displayName
+
     /** Joins a convoy's private channel. Only drivers going to the meet are let in. */
     suspend fun joinConvoy(convoyId: String): SupabaseConvoyBackend {
         val channel = client.channel("convoy:$convoyId") {
@@ -244,6 +274,9 @@ class Cloud(private val client: SupabaseClient) {
 
     companion object {
         private const val DAY_MS = 24L * 60 * 60 * 1000
+
+        /** The most meets one list load brings back. */
+        const val MAX_MEETS = 200
 
         // The organiser is picked by the foreign key's name: meets also reach profiles through rsvps.
         private const val MEET_COLUMNS =

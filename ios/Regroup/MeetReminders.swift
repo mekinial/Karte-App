@@ -50,7 +50,7 @@ enum MeetReminders {
 }
 
 /// Shows reminders while the app is open, and opens the meet when one is tapped
-/// (through the same karte://meet/<id> link that invites use).
+/// (through the meet's karte://meet/<id> link; no token is needed for a meet already in your list).
 final class ReminderTapHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = ReminderTapHandler()
 

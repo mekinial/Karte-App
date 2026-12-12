@@ -32,6 +32,8 @@ data class Meet(
     val via: List<LatLng> = emptyList(),
     /** Who invited you to this meet (see [Invites]), or null if nobody did. */
     val invitedBy: String? = null,
+    /** The secret of this meet's invite link. Only its organiser has it (see [MeetLinks]). */
+    val linkToken: String? = null,
 ) {
     val going: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.GOING }
     val maybe: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.MAYBE }
@@ -54,10 +56,17 @@ data class Meet(
 
     /** What a calendar entry for this meet says. */
     val calendarNotes: String
-        get() = listOf(notes, "Open in Karte: $inviteLink").filter { it.isNotBlank() }.joinToString("\n\n")
+        get() = listOf(notes, "Open in Karte: ${MeetLinks.build(id, null)}").filter { it.isNotBlank() }.joinToString("\n\n")
 
-    /** Link people tap to open this meet in the app. */
-    val inviteLink: String get() = "karte://meet/$id"
+    /**
+     * Link people tap to open this meet in the app. With the organiser's token it lets anyone
+     * open and answer the meet; without one it only opens a meet you can already see.
+     * Calendar entries get the link without the token, so a shared calendar can't invite people.
+     */
+    val inviteLink: String get() = MeetLinks.build(id, linkToken)
+
+    /** Whether this phone can share an invite link: a practice meet, or a shared meet you organise once its token has loaded. */
+    val canShareInvite: Boolean get() = demo || !linkToken.isNullOrEmpty()
 
     /**
      * [driver]'s answer. Shared meets match by account ([userId]), so two drivers with the same

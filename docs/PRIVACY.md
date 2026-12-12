@@ -32,9 +32,23 @@ at any time; the convoy then shows your car as "signal lost".
 
 ## Who can see what
 
+Meets are private ("invite link only"). A meet, with its route, who's coming and its convoy, can be
+seen only by:
+
+- its organiser;
+- drivers who have answered it (going, maybe or can't);
+- drivers the organiser invited from their past drives;
+- people the organiser sent the meet's invite link to.
+
+The invite link (`karte://meet/...` with a secret code in it) is made for each meet, and only the
+organiser can get it. Anyone it's forwarded to can open the meet and answer, so share it like you
+would a group chat link. Opening the link alone doesn't keep the meet in your list; answering does.
+The meet list shows only your meets: ones you organise, have answered or were invited to.
+
 - **Other drivers in your meets:** your name, car and answer; during a convoy, your live position.
+  Your name and car are visible only to people who share a meet with you.
 - **The organiser of a meet you drove in:** that you came, and whether you reached the finish. They can also invite you to their later meets ("Invite past drivers"); the invite shows you who sent it, and only you and that organiser can see it.
-- **People with a meet's invite link:** that meet's details and who's coming.
+- **People with a meet's invite link:** that meet's details and who's coming (names, cars and answers).
 - **Nobody else.** We don't sell or share your information, and we don't use it for advertising.
 
 ## Services the app uses

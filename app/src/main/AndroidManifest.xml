@@ -38,7 +38,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Invite links: karte://meet/<id>. Swap for an https App Link once there is a website. -->
+            <!-- Invite links: karte://meet/<id>?t=<token> (see MeetLinks). Swap for an https App Link once there is a website. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

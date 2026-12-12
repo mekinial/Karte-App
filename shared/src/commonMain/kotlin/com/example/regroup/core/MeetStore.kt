@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,20 @@ object MeetStore {
     private const val FIRST_RETRY_MS = 5_000L
     private const val MAX_RETRY_MS = 60_000L
     private var retryDelayMs = FIRST_RETRY_MS / 2
+
+    /** Invite-link tokens of meets you organise, by meet id, once loaded from the backend. */
+    private val linkTokens = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Tokens of invite links opened on this phone, by meet id: answering such a meet passes it on. */
+    private val openedLinks = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Meets opened by invite link that you haven't answered yet (so the backend doesn't list them for you). */
+    private val linkedMeets = MutableStateFlow<Map<String, Meet>>(emptyMap())
+
+    private val _linkStatus = MutableStateFlow<Map<String, LinkStatus>>(emptyMap())
+
+    /** Invite links being checked, or found wrong, by meet id. */
+    val linkStatus: StateFlow<Map<String, LinkStatus>> = _linkStatus
 
     private val _account = MutableStateFlow(Account(Profile(ConvoySimulator.ME, "My car")))
     val account: StateFlow<Account> = _account
@@ -133,6 +148,10 @@ object MeetStore {
                 c.deleteMyAccount()
                 connecting.value = false // so Retry signs in again as a new guest
                 _meets.update { list -> list.filter { it.demo } }
+                linkTokens.value = emptyMap()
+                openedLinks.value = emptyMap()
+                linkedMeets.value = emptyMap()
+                _linkStatus.value = emptyMap()
                 _account.value = Account(
                     me = Profile(ConvoySimulator.ME, ""),
                     online = false,
@@ -196,17 +215,104 @@ object MeetStore {
         try {
             // Invites only add a label, so the list still loads if they can't be read.
             val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
-            val fromBackend = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
+            val listed = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
+            loadLinkTokens(c, listed)
+            val tokens = linkTokens.value
+            val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
+            refreshLinkedMeets(c, fromBackend.map { it.id }.toSet())
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
                 val stillSaving = list.filter { it.id in saving && fromBackend.none { b -> b.id == it.id } }
-                (fromBackend + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
+                // Read here, not earlier, so a link opened meanwhile doesn't drop out.
+                val linked = linkedMeets.value.values.filter { l -> fromBackend.none { it.id == l.id } }
+                (fromBackend + linked + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
             }
         } catch (e: Throwable) {
             _account.update { it.copy(notice = "Couldn't load meets: ${plain(e)}") }
         }
     }
+
+    /** Fetches the invite-link token of each meet you organise that doesn't have one yet. One failure doesn't stop the rest. */
+    private suspend fun loadLinkTokens(c: Cloud, meets: List<Meet>) {
+        val me = c.userId ?: return
+        val missing = meets.filter { it.organiserId == me && it.id !in linkTokens.value }
+        for (m in missing) {
+            try {
+                val token = c.meetLinkToken(m.id)
+                linkTokens.update { it + (m.id to token) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Tried again with the next refresh; until then the Invite button waits.
+            }
+        }
+    }
+
+    /**
+     * Reloads meets opened by invite link that the backend doesn't list for you yet (you haven't
+     * answered). Once you answer, the backend lists them and the link isn't needed. A meet whose
+     * link stops working (cancelled, say) drops out.
+     */
+    private suspend fun refreshLinkedMeets(c: Cloud, listedIds: Set<String>) {
+        linkedMeets.update { it - listedIds }
+        for ((id, token) in openedLinks.value) {
+            if (id !in linkedMeets.value) continue
+            val meet = try {
+                c.meetByLink(id, token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                continue // keep what we had while the connection is down
+            }
+            linkedMeets.update { if (meet == null) it - id else it + (id to meet) }
+        }
+    }
+
+    /**
+     * Opens an invite link (`karte://meet/<id>?t=<token>`). Returns the meet id to show, or null
+     * if [link] isn't a meet link. A meet you can already see opens straight away. Otherwise the
+     * link is checked in the background ([linkStatus]); its page shows [missingMeetText] meanwhile.
+     */
+    fun openLink(link: String): String? {
+        val parsed = MeetLinks.parse(link) ?: return null
+        val id = parsed.meetId
+        if (meet(id) != null) return id
+        _linkStatus.update { it + (id to LinkStatus.CHECKING) }
+        sharedScope.launch { checkLink(id, parsed.token) }
+        return id
+    }
+
+    private suspend fun checkLink(id: String, token: String?) {
+        try {
+            // Opened as the app starts: wait until signed in (the page says "Loading" meanwhile).
+            _account.first { it.online }
+            val c = cloud ?: return
+            refreshNow()
+            val found = when {
+                meet(id) != null -> null // yours already: nothing more to do
+                token == null -> null
+                else -> c.meetByLink(id, token)
+            }
+            if (found != null) {
+                openedLinks.update { it + (id to token!!) }
+                linkedMeets.update { it + (id to found) }
+                _meets.update { list -> (list.filterNot { it.id == id } + found).sortedBy { it.startsAtEpochMs } }
+            }
+            _linkStatus.update { if (meet(id) != null) it - id else it + (id to LinkStatus.BAD) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _linkStatus.update { it - id }
+            _account.update { it.copy(notice = "Couldn't open the invite link: ${plain(e)}") }
+        }
+    }
+
+    /** What a meet's page says when the meet isn't on this phone: loading, a bad link, or gone. */
+    fun missingMeetText(meetId: String): String = MeetLinks.missingText(_linkStatus.value[meetId], _account.value.online)
+
+    /** Whether that page offers "Try again": online, and not waiting on or refused a link. */
+    fun canRetryMissing(meetId: String): Boolean = _account.value.online && meetId !in _linkStatus.value
 
     fun current(): List<Meet> = _meets.value
 
@@ -222,7 +328,8 @@ object MeetStore {
         if (!meet.demo && c != null) {
             sharedScope.launch {
                 try {
-                    if (!c.rsvp(meetId, rsvp.status, rsvp.car)) {
+                    // A meet opened by invite link passes the link's token, which the backend needs until you've answered.
+                    if (!c.rsvp(meetId, rsvp.status, rsvp.car, openedLinks.value[meetId])) {
                         _account.update { it.copy(notice = "${meet.title} filled up before your answer arrived") }
                     }
                 } catch (e: Throwable) {
@@ -246,8 +353,9 @@ object MeetStore {
         val base = draft.title.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(60).ifEmpty { "meet" }
         val taken = _meets.value.map { it.id }.toSet()
         val id = if (online) {
-            // Other organisers may pick the same name, so shared meets get a short random ending.
-            "$base-" + (1..4).map { "abcdefghjkmnpqrstuvwxyz23456789"[Random.nextInt(31)] }.joinToString("")
+            // Shared meets get a random id that says nothing about the meet: when a meet is cancelled the
+            // backend tells every connected phone its id (see docs/BACKEND.md), so a title in it would leak.
+            sharedMeetId()
         } else {
             generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
         }
@@ -416,10 +524,21 @@ object MeetStore {
     fun watch(onChange: (List<Meet>) -> Unit): Watcher =
         Watcher(sharedScope.launch { meets.collect { onChange(it) } })
 
+    /** Calls [onChange] whenever an invite link's check starts or ends ([linkStatus]), on a background thread. For Swift. */
+    fun watchLinks(onChange: () -> Unit): Watcher =
+        Watcher(sharedScope.launch { linkStatus.collect { onChange() } })
+
     /** Calls [onChange] whenever the connection or your profile changes, on a background thread. For Swift. */
     fun watchAccount(onChange: (Account) -> Unit): Watcher =
         Watcher(sharedScope.launch { account.collect { onChange(it) } })
 }
+
+/** Where checking an opened invite link has got to. */
+enum class LinkStatus { CHECKING, BAD }
+
+/** "m-" and 16 random letters and digits (about 79 bits): unique, and says nothing about the meet. */
+internal fun sharedMeetId(random: Random = Random.Default): String =
+    "m-" + (1..16).map { "abcdefghjkmnpqrstuvwxyz23456789"[random.nextInt(31)] }.joinToString("")
 
 /** Demo meets around Singapore, on real road routes (see [SampleRoutes]). */
 object SampleMeets {
@@ -554,7 +673,7 @@ object KnownPlaces {
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
     val text = e.message.orEmpty()
-    Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
+    Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|This invite link |Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
         return "no connection"
     }
