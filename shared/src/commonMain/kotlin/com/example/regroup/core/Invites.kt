@@ -6,9 +6,13 @@ package com.example.regroup.core
  * shows as "Invited by Aisha" on the meet in that driver's list and page, until they answer.
  */
 object Invites {
-    /** What the organiser sees after inviting: how many new drivers were invited. */
+    /**
+     * What the organiser sees after inviting: how many new drivers were invited.
+     * The backend answers -1 when nobody has ever come on the organiser's other drives.
+     */
     fun resultText(newInvites: Int): String = when {
-        newInvites <= 0 -> "Everyone who came before is already invited"
+        newInvites < 0 -> "Nobody has come on your drives yet"
+        newInvites == 0 -> "Everyone who came before is already invited"
         newInvites == 1 -> "Invited 1 driver"
         else -> "Invited $newInvites drivers"
     }

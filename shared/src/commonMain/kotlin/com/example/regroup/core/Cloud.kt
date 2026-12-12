@@ -209,11 +209,27 @@ class Cloud(private val client: SupabaseClient) {
         val channel = client.channel("meet-changes")
         val meets = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meets" }
         val rsvps = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "rsvps" }
-        val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
-        launch { merge(meets, rsvps, invites).collect { send(Unit) } }
+        launch { merge(meets, rsvps).collect { send(Unit) } }
         channel.subscribe()
         awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
     }
+
+    /**
+     * Emits whenever you're invited to a meet. On its own channel, so a problem with invites
+     * can never stop live updates of meets and answers.
+     */
+    fun inviteChanges(): Flow<Unit> = channelFlow {
+        val channel = client.channel("invite-changes")
+        val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
+        launch { invites.collect { send(Unit) } }
+        channel.subscribe()
+        awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
+    }
+
+    /** Who is invited to [meetId], as far as this account may see (for the live test's privacy check). */
+    internal suspend fun invitedTo(meetId: String): List<String> =
+        client.from("invites").select(Columns.list("user_id")) { filter { eq("meet_id", meetId) } }
+            .decodeList<InvitedUserRow>().map { it.userId }
 
     /** Joins a convoy's private channel. Only drivers going to the meet are let in. */
     suspend fun joinConvoy(convoyId: String): SupabaseConvoyBackend {
@@ -431,6 +447,9 @@ internal data class InviteRow(
     @SerialName("meet_id") val meetId: String,
     val inviter: NameRow? = null,
 )
+
+@Serializable
+internal data class InvitedUserRow(@SerialName("user_id") val userId: String)
 
 @Serializable
 internal data class ConvoyRow(

@@ -15,11 +15,18 @@ class InvitesTest {
         assertEquals("Invited 6 drivers", Invites.resultText(6))
         assertEquals("Invited 1 driver", Invites.resultText(1))
         assertEquals("Everyone who came before is already invited", Invites.resultText(0))
+        assertEquals("Nobody has come on your drives yet", Invites.resultText(-1))
     }
 
     @Test
     fun errorIsPlain() {
         assertEquals("Couldn't invite drivers: no connection", Invites.errorText("no connection"))
+        fun backend(message: String) = RuntimeException("{\"code\":\"P0001\",\"message\":\"$message\",\"details\":null}\nURL: https://example.invalid/rest/v1/rpc/invite_past_drivers")
+        assertEquals("Only the organiser can invite drivers to this meet", plain(backend("Only the organiser can invite drivers to this meet")))
+        assertEquals("This meet no longer exists", plain(backend("This meet no longer exists")))
+        assertEquals("Sign in first", plain(backend("Sign in first")))
+        assertEquals("You can invite up to 500 drivers a day", plain(backend("You can invite up to 500 drivers a day")))
+        assertEquals("You can only invite drivers to a meet that hasn't started", plain(backend("You can only invite drivers to a meet that hasn't started")))
     }
 
     @Test

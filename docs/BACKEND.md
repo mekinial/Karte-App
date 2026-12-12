@@ -36,7 +36,7 @@ Everyone signed in can read meets, RSVPs and names, so an invite link opens for 
 **Functions**
 - `rsvp(meet, status, car)`: locks the meet row, so two people can't both take the last spot. Returns false when full.
 - `record_attendance(convoy, arrived)`: a driver going to the meet records that they drove in its convoy (and reached the finish). Only while the convoy is live or ended in the last 15 minutes. Feeds the organiser's Past drives.
-- `invite_past_drivers(meet)`: "Invite past drivers" on the meet page. Only the meet's organiser, only before it starts. Invites every driver with an attendance row on any convoy of another meet they organised, except the organiser and anyone who already answered this meet; returns how many new invites. The invited driver sees "Invited by <name>" on the meet until they answer (no push notifications). Future paid organiser feature; not gated yet.
+- `invite_past_drivers(meet)`: "Invite past drivers" on the meet page. Only the meet's organiser, only before it starts. Invites every driver with an attendance row on any convoy of another meet they organised, except the organiser and anyone who already answered this meet; returns how many new invites (-1 when nobody has ever come on their other drives). The invited driver sees "Invited by <name>" on the meet until they answer (no push notifications). Future paid organiser feature; not gated yet.
 - `start_convoy(meet)`: only for drivers who are going, from 2 hours before the meet until 12 hours after it starts. One live convoy per meet.
 - `end_convoy(convoy)`: the organiser only. Ends it for everyone. (Deleting the account of whoever started a convoy keeps the convoy; `started_by` becomes empty.)
 - `delete_my_account()`: "Delete my data" in the apps. Deletes the account; its profile, the meets it organises and its answers go with it.
@@ -82,7 +82,7 @@ Supabase CLI), then turn on anonymous sign-ins (below).
 3. **Invite links over https** (`https://<your-domain>/m/<id>`) with Universal Links and App Links, so
    invites work before the app is installed.
 4. **Location with the screen off**: a foreground service on Android, background location mode on iPhone.
-5. Done: meets, answers and invites update live (Realtime Postgres Changes on `meets`, `rsvps` and `invites`, which respect row-level security).
+5. Done: meets, answers and invites update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security; `invites` on a channel of its own, so it can't stop the others. `invites` has an opaque `id` primary key because DELETE events reach every listener with only the key in them).
 6. Done: the Android map is MapLibre drawing OpenFreeMap tiles (free, no key). Before launch, check
    OpenFreeMap's terms for the expected number of drivers, or host the tiles yourself. See docs/DESIGN.md.
 7. Done: answers on shared meets match by account, so two drivers with the same name don't clash.

@@ -152,6 +152,8 @@ object MeetStore {
     private fun listenForChanges(c: Cloud) {
         if (listening?.isActive == true) return
         listening = sharedScope.launch {
+            // Invites listen on their own channel and loop, so trouble there can't stop the one below.
+            launch { listenForInvites(c) }
             while (isActive) {
                 try {
                     c.meetChanges().debounce(800).collect { refreshNow() }
@@ -163,6 +165,21 @@ object MeetStore {
                 delay(10_000)
                 refreshNow()
             }
+        }
+    }
+
+    /** Reloads the list when you're invited to a meet. Errors stay here; it retries every minute. */
+    @OptIn(FlowPreview::class)
+    private suspend fun listenForInvites(c: Cloud) {
+        while (sharedScope.isActive) {
+            try {
+                c.inviteChanges().debounce(800).collect { refreshNow() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Ignored: invites still load with every refresh of the list.
+            }
+            delay(60_000)
         }
     }
 
@@ -537,7 +554,7 @@ object KnownPlaces {
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
     val text = e.message.orEmpty()
-    Regex("(You can |The convoy opens |This meet is over)[^\"\n]*").find(text)?.let { return it.value }
+    Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
         return "no connection"
     }
