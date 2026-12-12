@@ -386,16 +386,23 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.iconOpacity(0.9f),
             ),
         )
+        // Badges are always drawn (every car must show), but they now take up room, so the name labels
+        // under them give way instead of printing over another car's badge or label. A label that can't
+        // fit under its badge tries above or beside it, and drops out last for your car, then lead / last.
         style.addLayer(
             SymbolLayer("regroup-car-badges", CARS_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.get("badge")),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconIgnorePlacement(false),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
+                PropertyFactory.symbolSortKey(Expression.get("rank")),
                 PropertyFactory.textField(Expression.get("name")),
                 PropertyFactory.textFont(arrayOf("Noto Sans Bold")), // a font OpenFreeMap serves
                 PropertyFactory.textSize(12f),
-                PropertyFactory.textOffset(arrayOf(0f, 1.9f)),
+                PropertyFactory.textVariableAnchor(arrayOf(Property.TEXT_ANCHOR_TOP, Property.TEXT_ANCHOR_BOTTOM, Property.TEXT_ANCHOR_LEFT, Property.TEXT_ANCHOR_RIGHT)),
+                PropertyFactory.textRadialOffset(1.9f),
+                PropertyFactory.textAllowOverlap(false),
+                PropertyFactory.textIgnorePlacement(false),
                 PropertyFactory.textColor(if (dark) "#F2F4F2" else "#111417"),
                 PropertyFactory.textHaloColor(if (dark) "#111417" else "#FFFFFF"),
                 PropertyFactory.textHaloWidth(1.6f),
@@ -499,6 +506,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                     addNumberProperty("heading", guide.heading ?: 0.0)
                     addStringProperty("badge", badge(style, MapColors.ME, "•", big = true))
                     addStringProperty("name", "You")
+                    addNumberProperty("rank", 0)
                 }
             }
             style.getSourceAs<GeoJsonSource>(CARS_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(features + listOfNotNull(meDot)))
@@ -531,6 +539,8 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             addNumberProperty("heading", state.route.headingAt(meters))
             addStringProperty("badge", badge(style, color, car.initial, big = mine))
             addStringProperty("name", label)
+            // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
+            addNumberProperty("rank", if (mine) 0 else if (label.isNotBlank()) 1 else 2)
         }
     }
 

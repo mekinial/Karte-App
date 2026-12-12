@@ -14,6 +14,8 @@ struct ConvoyView: View {
     /// Which way the map faces (degrees from north), so arrows and car pointers can turn to match it.
     @State private var mapHeading: Double = 0
     @State private var panelHeight: CGFloat = 220
+    /// The End / Leave question is showing.
+    @State private var askEnd = false
     @Environment(\.verticalSizeClass) private var verticalSize
 
     /// Sideways the screen is short, so the controls move to a side panel and the map keeps its height.
@@ -124,7 +126,12 @@ struct ConvoyView: View {
                     .onPreferenceChange(PanelHeight.self) { panelHeight = $0 }
                     .frame(height: min(panelHeight, UIScreen.main.bounds.height * 0.5))
                     .frame(maxWidth: .infinity)
-                    .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
+                    // The panel runs down under the home indicator, so the map doesn't show through a gap below it.
+                    .background {
+                        UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous)
+                            .fill(.regularMaterial)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
             }
         }
         // Sideways: the same controls in a panel down the left, the full height of the screen.
@@ -133,8 +140,14 @@ struct ConvoyView: View {
                 ScrollView {
                     controls(state).padding(16)
                 }
+                // The last control scrolls clear of the home indicator instead of sitting under it.
+                .contentMargins(.bottom, 28, for: .scrollContent)
                 .frame(width: 330)
-                .background(.regularMaterial, in: UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous))
+                .background {
+                    UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous)
+                        .fill(.regularMaterial)
+                        .ignoresSafeArea(edges: .vertical)
+                }
             }
         }
         .navigationTitle(state.title)
@@ -142,9 +155,19 @@ struct ConvoyView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             if !state.isEnded {
-                Button("End convoy", role: .destructive) { ConvoySession.shared.endConvoy() }
+                // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
+                Button(EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive).button, role: .destructive) { askEnd = true }
                     .foregroundStyle(Brand.cutOff)
+                    .frame(minHeight: 44)
             }
+        }
+        .alert(
+            EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive).title,
+            isPresented: Binding(get: { askEnd && !state.isEnded }, set: { askEnd = $0 })
+        ) {
+            let ending = EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive)
+            Button(ending.confirm, role: .destructive) { ConvoySession.shared.endConvoy() }
+            Button(ending.cancel, role: .cancel) {}
         }
         .onAppear {
             camera = followCamera(state)

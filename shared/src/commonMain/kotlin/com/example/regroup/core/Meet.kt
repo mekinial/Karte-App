@@ -110,3 +110,24 @@ object CheckIn {
 /** The same driver: by account when both sides have one, otherwise by name. */
 internal fun Rsvp.isDriver(name: String, id: String): Boolean =
     if (id.isNotEmpty() && userId.isNotEmpty()) userId == id else driver.equals(name, ignoreCase = true)
+
+/** The start time in New meet, picked in 15-minute steps on both phones (the iPhone's picker uses the same step). */
+object StartTimes {
+    const val STEP_MINUTES = 15
+    private const val DAY_MINUTES = 24 * 60
+
+    /** [minuteOfDay] moved by [steps] steps of 15 minutes, wrapping round midnight and snapped to the step. */
+    fun step(minuteOfDay: Int, steps: Int): Int {
+        val snapped = (minuteOfDay / STEP_MINUTES) * STEP_MINUTES
+        return ((snapped + steps * STEP_MINUTES) % DAY_MINUTES + DAY_MINUTES) % DAY_MINUTES
+    }
+
+    /** "7:15 am", "12 pm", "12:45 am". */
+    fun label(minuteOfDay: Int): String {
+        val hour = minuteOfDay / 60
+        val minute = minuteOfDay % 60
+        val h12 = if (hour % 12 == 0) 12 else hour % 12
+        val half = if (hour < 12) "am" else "pm"
+        return if (minute == 0) "$h12 $half" else "$h12:${minute.toString().padStart(2, '0')} $half"
+    }
+}

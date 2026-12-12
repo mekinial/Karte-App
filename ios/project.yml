@@ -39,7 +39,7 @@ targets:
           - comgooglemapsurl
           - waze
         # Shown when the app asks for location on the convoy screen.
-        NSLocationWhenInUseUsageDescription: Karte shows your car to the rest of the convoy while you drive together, until you end the convoy, and gives you turn-by-turn directions. Both carry on while Waze or Google Maps is open or the screen is locked. Directions alone keep your location on this phone.
+        NSLocationWhenInUseUsageDescription: Karte shows your car to the rest of the convoy while you drive together, until you end or leave the convoy, and gives you turn-by-turn directions. Both carry on while Waze or Google Maps is open or the screen is locked. Directions alone keep your location on this phone.
         # location: keeps sharing with the convoy (started only by Start convoy) and in-app directions
         # going with Waze or Google Maps in front or the screen locked. Only "While Using" permission
         # is asked for, so iOS shows the blue location pill meanwhile.

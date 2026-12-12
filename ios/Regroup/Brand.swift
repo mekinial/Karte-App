@@ -13,6 +13,9 @@ enum Brand {
     static let greenSoft = dynamic(light: 0xCFF0D9, dark: 0x0F5A2B)
     static let onGreenSoft = dynamic(light: 0x00391A, dark: 0xCFF0D9)
     static let together = dynamic(light: 0x1E7A3C, dark: 0x1F8F48)
+    /// Behind small white text ("You're going"): 5.4:1 in both modes. The night "together" green
+    /// gives white only 4.1:1, too little for a small label. Matches Android's togetherPill.
+    static let togetherPill = dynamic(light: 0x1E7A3C, dark: 0x1E7A3C)
     static let gathering = dynamic(light: 0x2F6FD6, dark: 0x3B7BE0)
     static let spread = dynamic(light: 0xB86E00, dark: 0xC77D0A)
     static let cutOff = dynamic(light: 0xC62828, dark: 0xD23C3C)

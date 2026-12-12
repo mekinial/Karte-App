@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import UIKit
 import UserNotifications
 
 @main
@@ -14,6 +15,8 @@ struct RegroupApp: App {
             MeetStore.shared.connect()
         }
         UNUserNotificationCenter.current().delegate = ReminderTapHandler.shared
+        // Start times move in 15-minute steps in every time picker, as on Android (StartTimes in shared).
+        UIDatePicker.appearance().minuteInterval = Int(StartTimes.shared.STEP_MINUTES)
     }
 
     var body: some Scene {

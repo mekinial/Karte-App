@@ -1,5 +1,10 @@
 package com.example.regroup.core
 
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.toLocalDateTime
+
 /**
  * Decides when this phone records its own attendance: once when your car is driving with the
  * convoy (from your GPS), and once more when it reaches the finish. Each step is reported once.
@@ -69,7 +74,35 @@ data class PastDrive(
             else -> "$arrivedCount reached $destinationName"
         }
 
+    /**
+     * The headline is green only when everyone who drove also reached the finish; otherwise it is in
+     * the normal text colour (green means "together", so it isn't used for a drive that split up).
+     */
+    val headlineIsGood: Boolean
+        get() = convoyStarted && came.isNotEmpty() && arrivedCount == came.size
+
+    /** "MON 14 DEC 2026", in this phone's time zone: the same on both phones. */
+    val dateText: String get() = driveDate(startsAtEpochMs, TimeZone.currentSystemDefault())
+
+    /** What a screen reader says for the card, and the hint for tapping it. */
+    val spokenLabel: String get() = "$title, ${dateText.lowercase()}. $headline. $detail"
+    fun spokenHint(expanded: Boolean): String = if (expanded) "Hides who came" else "Shows who came"
+
+    /** Whether the card can open to show who came. */
+    val hasPeople: Boolean get() = came.isNotEmpty() || noShows.isNotEmpty()
+
     companion object {
+        /** Shown on both phones when the list can't be loaded. */
+        const val LOAD_FAILED = "Couldn't load past drives. Check your connection and try again."
+
+        /**
+         * Whether the meet list offers "Past drives": only to organisers, while online. [organisesListed]
+         * is any meet in the list being yours; [organisedBefore] is the backend's answer, asked once per
+         * sign-in, for organisers whose meets have all dropped off the list.
+         */
+        fun showEntry(online: Boolean, organisesListed: Boolean, organisedBefore: Boolean): Boolean =
+            online && (organisesListed || organisedBefore)
+
         /** Builds a drive from what the backend returned. [drivers] maps a user id to (name, car). */
         internal fun of(
             meetId: String,
@@ -96,4 +129,13 @@ data class PastDrive(
             )
         }
     }
+}
+
+private val DAYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+private val MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
+/** "MON 14 DEC 2026": a past drive's day, the same words on both phones. */
+fun driveDate(epochMs: Long, zone: TimeZone): String {
+    val d = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(zone)
+    return "${DAYS[d.dayOfWeek.isoDayNumber - 1]} ${d.dayOfMonth} ${MONTHS[d.monthNumber - 1]} ${d.year}"
 }

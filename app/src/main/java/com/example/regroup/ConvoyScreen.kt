@@ -70,6 +70,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
+import com.example.regroup.core.EndConvoyText
 import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.TripRecap
 import androidx.compose.foundation.Image
@@ -95,6 +96,9 @@ fun ConvoyScreen(onBack: () -> Unit) {
 
     // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top,
     // and the controls sit in a panel at the bottom within thumb reach.
+    var askEnd by remember { mutableStateOf(false) }
+    // The question goes away if the convoy ends meanwhile (the organiser, the notification, the car).
+    LaunchedEffect(state.isEnded) { if (state.isEnded) askEnd = false }
     var topPx by remember { mutableIntStateOf(0) }
     var bottomPx by remember { mutableIntStateOf(0) }
     var sidePx by remember { mutableIntStateOf(0) }
@@ -116,8 +120,14 @@ fun ConvoyScreen(onBack: () -> Unit) {
                 FloatingPill(onClick = onBack) { Text("‹ Meets", fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.weight(1f))
                 if (!state.isEnded) {
-                    FloatingPill(onClick = { ConvoySession.endConvoy() }) {
-                        Text("End convoy", color = signals.cutOff, fontWeight = FontWeight.SemiBold)
+                    // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
+                    val ending = EndConvoyText.forState(state, practice = !ConvoySession.isLive)
+                    FloatingPill(onClick = { askEnd = true }) {
+                        Text(ending.button, color = signals.cutOff, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (askEnd) EndConvoyDialog(ending, onDismiss = { askEnd = false }) {
+                        askEnd = false
+                        ConvoySession.endConvoy()
                     }
                 }
             }
@@ -220,8 +230,30 @@ fun ConvoyScreen(onBack: () -> Unit) {
 @Composable
 private fun FloatingPill(onClick: () -> Unit, content: @Composable () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(50), shadowElevation = 6.dp, tonalElevation = 2.dp) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { content() }
+        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) { content() }
     }
+}
+
+/**
+ * "End the convoy for everyone?" for the organiser, "Leave the convoy?" for anyone else. Big
+ * buttons, the safe answer on the right where the thumb rests, the destructive one in red.
+ */
+@Composable
+private fun EndConvoyDialog(wording: EndConvoyText.Wording, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(wording.title) },
+        confirmButton = {
+            Button(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(wording.cancel) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = signals.cutOff),
+            ) { Text(wording.confirm, fontWeight = FontWeight.SemiBold) }
+        },
+    )
 }
 
 @Composable
@@ -473,7 +505,7 @@ private fun RecapShare(state: ConvoyState) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Trip recap", style = MaterialTheme.typography.titleMedium)
             Text("A picture of the drive to post or send to the group.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.height(48.dp)) { Text("Share recap") }
+            FilledTonalButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.height(48.dp)) { Text("Share recap") }
         }
     }
 }

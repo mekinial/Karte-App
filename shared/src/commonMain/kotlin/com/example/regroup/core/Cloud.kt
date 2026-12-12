@@ -188,6 +188,21 @@ class Cloud(private val client: SupabaseClient) {
         )
     }
 
+    /**
+     * Whether you have organised any meet, past or upcoming: one tiny query (one id at most), asked
+     * once per sign-in, so organisers whose meets have all dropped off the list still see Past drives.
+     */
+    suspend fun organisesAnyMeet(): Boolean {
+        val id = userId ?: return false
+        return client.from("meets")
+            .select(Columns.list("id")) {
+                filter { eq("organiser_id", id) }
+                limit(1)
+            }
+            .decodeList<IdRow>()
+            .isNotEmpty()
+    }
+
     /** Meets you organise that have started, newest first, with who drove in them. */
     suspend fun pastDrives(nowEpochMs: Long): List<PastDrive> {
         val id = userId ?: return emptyList()
@@ -540,3 +555,6 @@ internal data class NewMeetRow(
     @SerialName("max_cars") val maxCars: Int,
     val notes: String,
 )
+
+@Serializable
+internal data class IdRow(val id: String)

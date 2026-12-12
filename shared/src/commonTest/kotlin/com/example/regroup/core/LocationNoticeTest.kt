@@ -46,7 +46,7 @@ class LocationNoticeTest {
     @Test
     fun theNotificationSaysWhatTheLocationIsFor() {
         assertEquals(
-            LocationNotice.Text("Sharing your location", "With Sunday run until you end the convoy", "End convoy"),
+            LocationNotice.Text("Sharing your location", "With Sunday run until you end or leave the convoy", "End convoy"),
             LocationNotice.text(LocationUse.SHARING, "Sunday run", "Woodlands waterfront"),
         )
         val directions = LocationNotice.text(LocationUse.DIRECTIONS, "Sunday run", "Woodlands waterfront")
