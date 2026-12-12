@@ -15,6 +15,7 @@ collects to do that, who can see it, and how to remove it.
 | Meets you create: title, time, meeting point, stops, finish, route, notes | To show the meet to the people you invite | Until you delete the meet or your account |
 | Your answers to meets (going, maybe, can't) | To show the organiser and other drivers who's coming | Until you change it, the meet is deleted, or you delete your account |
 | When a convoy started and ended | To show whether a convoy is running | Until the meet or your account is deleted |
+| That you drove in a meet's convoy, and whether you reached the finish | So the organiser can see who came (Past drives) | Until the meet or your account is deleted |
 | Your live location, speed and the time, while you're sharing in a convoy | To show your car on the other drivers' maps and warn if someone falls behind | **Not stored.** Sent live to the drivers in that convoy only, then gone |
 
 We don't collect contacts, photos, advertising IDs or your browsing, and the app has no adverts,
@@ -31,6 +32,7 @@ at any time; the convoy then shows your car as "signal lost".
 ## Who can see what
 
 - **Other drivers in your meets:** your name, car and answer; during a convoy, your live position.
+- **The organiser of a meet you drove in:** that you came, and whether you reached the finish.
 - **People with a meet's invite link:** that meet's details and who's coming.
 - **Nobody else.** We don't sell or share your information, and we don't use it for advertising.
 

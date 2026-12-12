@@ -23,6 +23,7 @@ sealed interface PhoneScreen {
     data class MeetDetail(val meetId: String) : PhoneScreen
     data object Convoy : PhoneScreen
     data object CreateMeet : PhoneScreen
+    data object PastDrives : PhoneScreen
 }
 
 class MainActivity : ComponentActivity() {
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
                 PhoneScreen.Meets -> "meets"
                 PhoneScreen.CreateMeet -> "create"
                 PhoneScreen.Convoy -> "convoy"
+                PhoneScreen.PastDrives -> "past"
                 is PhoneScreen.MeetDetail -> "meet:${s.meetId}"
             },
         )
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     private fun restoreScreen(saved: String?): PhoneScreen = when {
         saved == "create" -> PhoneScreen.CreateMeet
+        saved == "past" -> PhoneScreen.PastDrives
         // After the app was closed the convoy isn't running any more, so show the list instead.
         saved == "convoy" -> if (ConvoySession.isLive) PhoneScreen.Convoy else PhoneScreen.Meets
         saved?.startsWith("meet:") == true -> PhoneScreen.MeetDetail(saved.removePrefix("meet:"))
@@ -114,6 +117,7 @@ fun RegroupApp(screen: PhoneScreen, go: (PhoneScreen) -> Unit) {
             onOpen = { go(PhoneScreen.MeetDetail(it)) },
             onCreate = { go(PhoneScreen.CreateMeet) },
             onOpenConvoy = { go(PhoneScreen.Convoy) },
+            onPastDrives = { go(PhoneScreen.PastDrives) },
         )
         PhoneScreen.CreateMeet -> {
             BackHandler { go(PhoneScreen.Meets) }
@@ -129,6 +133,10 @@ fun RegroupApp(screen: PhoneScreen, go: (PhoneScreen) -> Unit) {
                     go(PhoneScreen.Convoy)
                 },
             )
+        }
+        PhoneScreen.PastDrives -> {
+            BackHandler { go(PhoneScreen.Meets) }
+            PastDrivesScreen(onBack = { go(PhoneScreen.Meets) })
         }
         PhoneScreen.Convoy -> {
             BackHandler { go(PhoneScreen.Meets) }

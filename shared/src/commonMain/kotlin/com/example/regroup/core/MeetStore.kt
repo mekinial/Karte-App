@@ -285,6 +285,22 @@ object MeetStore {
         sharedScope.launch { onResult(routeFor(draft)) }
     }
 
+    /**
+     * Your past drives as organiser, with who came. [onResult] (on a background thread) gets the
+     * drives, or null and the reason when they can't be loaded.
+     */
+    fun loadPastDrives(onResult: (List<PastDrive>?, String?) -> Unit) {
+        val c = cloud
+        if (c == null || !_account.value.online) return onResult(null, "You're offline. Past drives load when you're connected.")
+        sharedScope.launch {
+            try {
+                onResult(c.pastDrives(Clock.System.now().toEpochMilliseconds()), null)
+            } catch (e: Throwable) {
+                onResult(null, "Couldn't load past drives: ${plain(e)}")
+            }
+        }
+    }
+
     /** The same, for Kotlin callers. */
     suspend fun routeFor(draft: MeetDraft): List<LatLng>? {
         draft.loadedRoute?.let { return ScenicRoutes.simplify(it.points) }

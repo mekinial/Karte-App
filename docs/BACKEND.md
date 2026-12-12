@@ -28,11 +28,13 @@ Code: `shared/.../core/Cloud.kt` (client), `LiveConvoy.kt`, `ConvoySession.kt` (
 | `meets` | id (slug + 4 random letters), title, organiser_id, starts_at, meeting_point, stops, destination, path, max_cars, notes | The organiser |
 | `rsvps` | meet_id, user_id, status, car | Only through `rsvp()` (you can delete your own) |
 | `convoys` | id, meet_id, started_by, started_at, ended_at | Only through `start_convoy()` / `end_convoy()` |
+| `attendance` | convoy_id, user_id, came_at, arrived_at | Only through `record_attendance()`. Readable by that driver and the meet's organiser only |
 
 Everyone signed in can read meets, RSVPs and names, so an invite link opens for anyone with the app.
 
 **Functions**
 - `rsvp(meet, status, car)`: locks the meet row, so two people can't both take the last spot. Returns false when full.
+- `record_attendance(convoy, arrived)`: a driver going to the meet records that they drove in its convoy (and reached the finish). Only while the convoy is live or ended in the last 15 minutes. Feeds the organiser's Past drives.
 - `start_convoy(meet)`: only for drivers who are going. One live convoy per meet.
 - `end_convoy(convoy)`: the organiser or whoever started it. Ends it for everyone.
 - `delete_my_account()`: "Delete my data" in the apps. Deletes the account; its profile, the meets it organises and its answers go with it.

@@ -36,6 +36,7 @@ object ConvoySession {
     /** Counts Start and End taps, so a slow join that was replaced or cancelled is thrown away. */
     private val attempt = MutableStateFlow(0)
     private val trip = TripRecorder { Clock.System.now().toEpochMilliseconds() }
+    private val attendance = AttendanceTracker()
 
     /** True while showing a convoy with real drivers. */
     val isLive: Boolean get() = mode != Mode.DEMO
@@ -70,6 +71,7 @@ object ConvoySession {
         runningMeetId = meet.id
         following?.cancel() // before the reset, so a late update from the old convoy can't land in the new trip
         trip.reset()
+        attendance.reset()
         val mine = attempt.value + 1
         attempt.value = mine
         leaveLive()
@@ -169,6 +171,7 @@ object ConvoySession {
     fun endConvoy() {
         val convoy = live
         if (mode == Mode.LIVE && convoy != null) {
+            noteAttendance(convoy.state.value) // the last stretch to the finish counts
             val forEveryone = convoy.end()
             val backend = channel
             val shown = attempt.value
@@ -206,7 +209,29 @@ object ConvoySession {
     private fun follow(source: StateFlow<ConvoyState>) {
         following?.cancel()
         _state.value = trip.record(source.value)
-        following = sharedScope.launch { source.collect { _state.value = trip.record(it) } }
+        following = sharedScope.launch {
+            source.collect {
+                _state.value = trip.record(it)
+                noteAttendance(it)
+            }
+        }
+    }
+
+    /**
+     * Records your drive for the organiser's Past drives: once you're driving with a live convoy,
+     * and when you reach the finish. Retried a few times on a weak signal.
+     */
+    private fun noteAttendance(s: ConvoyState) {
+        val id = liveId ?: return // practice convoys aren't recorded
+        val cloud = MeetStore.cloud ?: return
+        for (step in attendance.steps(s)) {
+            sharedScope.launch {
+                repeat(5) { tries ->
+                    if (runCatching { cloud.recordAttendance(id, step == AttendanceTracker.Step.ARRIVED) }.isSuccess) return@launch
+                    delay(15_000L * (tries + 1))
+                }
+            }
+        }
     }
 
     private fun leaveLive() {

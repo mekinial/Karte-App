@@ -39,6 +39,18 @@ struct MeetListView: View {
             ForEach(store.meets, id: \.id) { meet in
                 NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) }
             }
+            // Organisers look back at who came; it needs the backend, so only while online.
+            if store.account.online {
+                Section {
+                    NavigationLink(value: Screen.pastDrives) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Past drives").font(.headline)
+                            Text("Who came on meets you organised").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
         }
         .refreshable { MeetStore.shared.refresh() }
         .navigationTitle("Upcoming meets")

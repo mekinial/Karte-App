@@ -149,6 +149,33 @@ class Cloud(private val client: SupabaseClient) {
         return Clock.System.now() - Instant.parse(row.startedAt) > 12.hours
     }
 
+    /** Records that you drove in this convoy, and with [arrived] that you reached the finish. */
+    suspend fun recordAttendance(convoyId: String, arrived: Boolean) {
+        client.postgrest.rpc(
+            "record_attendance",
+            buildJsonObject {
+                put("p_convoy_id", convoyId)
+                put("p_arrived", arrived)
+            },
+        )
+    }
+
+    /** Meets you organise that have started, newest first, with who drove in them. */
+    suspend fun pastDrives(nowEpochMs: Long): List<PastDrive> {
+        val id = userId ?: return emptyList()
+        return client.from("meets")
+            .select(Columns.raw(PAST_COLUMNS)) {
+                filter {
+                    eq("organiser_id", id)
+                    lt("starts_at", Instant.fromEpochMilliseconds(nowEpochMs).toString())
+                }
+                order("starts_at", Order.DESCENDING)
+                limit(50)
+            }
+            .decodeList<PastMeetRow>()
+            .map { it.toPastDrive() }
+    }
+
     /** Deletes this account and everything it owns, then forgets it on this phone. */
     suspend fun deleteMyAccount() {
         client.postgrest.rpc("delete_my_account")
@@ -189,6 +216,10 @@ class Cloud(private val client: SupabaseClient) {
         // The organiser is picked by the foreign key's name: meets also reach profiles through rsvps.
         private const val MEET_COLUMNS =
             "*, organiser:profiles!meets_organiser_id_fkey(display_name), rsvps(status, car, user_id, profiles(display_name))"
+
+        private const val PAST_COLUMNS =
+            "id, title, starts_at, destination, rsvps(status, car, user_id, profiles(display_name)), " +
+                "convoys(id, attendance(user_id, arrived_at, profiles(display_name)))"
 
         /** [rememberSignIn] false keeps the session in memory only (tests run several accounts at once). */
         fun create(
@@ -339,6 +370,44 @@ internal data class MeetRow(
         path = path.map { LatLng(it.lat, it.lng) },
         rsvps = rsvps.map { Rsvp(it.profiles?.displayName ?: "Driver", it.car, rsvpStatus(it.status), it.userId) },
     )
+}
+
+@Serializable
+internal data class AttendanceRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("arrived_at") val arrivedAt: String? = null,
+    val profiles: NameRow? = null,
+)
+
+@Serializable
+internal data class PastConvoyRow(val id: String, val attendance: List<AttendanceRow> = emptyList())
+
+@Serializable
+internal data class PastMeetRow(
+    val id: String,
+    val title: String,
+    @SerialName("starts_at") val startsAt: String,
+    val destination: PlaceJson,
+    val rsvps: List<RsvpRow> = emptyList(),
+    val convoys: List<PastConvoyRow> = emptyList(),
+) {
+    fun toPastDrive(): PastDrive {
+        // A meet whose convoy was restarted has several: anyone in any of them came.
+        val rows = convoys.flatMap { it.attendance }
+        val attended = rows.groupBy { it.userId }.mapValues { (_, r) -> r.any { it.arrivedAt != null } }
+        val names = rows.mapNotNull { r -> r.profiles?.let { r.userId to it.displayName } }.toMap()
+        return PastDrive.of(
+            meetId = id,
+            title = title,
+            startsAtEpochMs = Instant.parse(startsAt).toEpochMilliseconds(),
+            destinationName = destination.name,
+            going = rsvps.filter { it.status == "going" }
+                .map { Rsvp(it.profiles?.displayName ?: "Driver", it.car, RsvpStatus.GOING, it.userId) },
+            convoys = convoys.size,
+            attended = attended,
+            names = names,
+        )
+    }
 }
 
 @Serializable

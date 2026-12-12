@@ -40,62 +40,76 @@ class LiveBackendTest {
         leader.saveProfile(Profile("Test leader $stamp", "Civic"))
         follower.saveProfile(Profile("Test follower", "GR86"))
         outsider.saveProfile(Profile("Test outsider", "Golf"))
+        try {
+            val id = "zz-live-test-$stamp"
+            val draft = SampleMeets.sundayRun(stamp + 86_400_000).copy(id = id, title = "Live test", maxCars = 2)
+            leader.createMeet(draft)
+            assertTrue(follower.rsvp(id, RsvpStatus.GOING, "GR86"))
+            assertFalse(outsider.rsvp(id, RsvpStatus.GOING, "Golf"), "a full meet refuses a third car")
 
-        val id = "zz-live-test-$stamp"
-        val draft = SampleMeets.sundayRun(stamp + 86_400_000).copy(id = id, title = "Live test", maxCars = 2)
-        leader.createMeet(draft)
-        assertTrue(follower.rsvp(id, RsvpStatus.GOING, "GR86"))
-        assertFalse(outsider.rsvp(id, RsvpStatus.GOING, "Golf"), "a full meet refuses a third car")
+            val meet = leader.meets(stamp).first { it.id == id }
+            assertEquals(2, meet.going.size)
+            assertEquals(leader.userId, meet.organiserId)
 
-        val meet = leader.meets(stamp).first { it.id == id }
-        assertEquals(2, meet.going.size)
-        assertEquals(leader.userId, meet.organiserId)
+            val convoyId = leader.startConvoy(id)
+            assertEquals(convoyId, follower.startConvoy(id), "the second driver joins the same convoy")
 
-        val convoyId = leader.startConvoy(id)
-        assertEquals(convoyId, follower.startConvoy(id), "the second driver joins the same convoy")
+            val followerChannel = follower.joinConvoy(convoyId)
+            val a = LiveConvoy(convoyId, meet, leader.joinConvoy(convoyId), scope, clock, myCarId = leader.userId,
+                myName = "Leader", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
+                endInBackend = { leader.endConvoy(convoyId) }, isEndedInBackend = { leader.convoyEnded(convoyId) })
+            val b = LiveConvoy(convoyId, meet, followerChannel, scope, clock, myCarId = follower.userId,
+                myName = "Follower", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
+                endInBackend = { follower.endConvoy(convoyId) }, isEndedInBackend = { follower.convoyEnded(convoyId) })
+            a.start(); b.start()
+            delay(500)
 
-        val followerChannel = follower.joinConvoy(convoyId)
-        val a = LiveConvoy(convoyId, meet, leader.joinConvoy(convoyId), scope, clock, myCarId = leader.userId,
-            myName = "Leader", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
-            endInBackend = { leader.endConvoy(convoyId) }, isEndedInBackend = { leader.convoyEnded(convoyId) })
-        val b = LiveConvoy(convoyId, meet, followerChannel, scope, clock, myCarId = follower.userId,
-            myName = "Follower", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
-            endInBackend = { follower.endConvoy(convoyId) }, isEndedInBackend = { follower.convoyEnded(convoyId) })
-        a.start(); b.start()
-        delay(500)
+            // Both arrive at the meeting point: each phone counts both and sets off by itself.
+            a.updateMyPosition(path[0]); b.updateMyPosition(path[0])
+            waitFor { a.state.value.phase == ConvoyPhase.DRIVING && b.state.value.phase == ConvoyPhase.DRIVING }
+            assertEquals(2, b.state.value.checkedInIds.size)
 
-        // Both arrive at the meeting point: each phone counts both and sets off by itself.
-        a.updateMyPosition(path[0]); b.updateMyPosition(path[0])
-        waitFor { a.state.value.phase == ConvoyPhase.DRIVING && b.state.value.phase == ConvoyPhase.DRIVING }
-        assertEquals(2, b.state.value.checkedInIds.size)
+            // The leader drives far ahead: the follower's phone sees the split.
+            a.updateMyPosition(path[path.size / 2]); b.updateMyPosition(path[1])
+            waitFor { !b.state.value.isTogether }
+            assertTrue(follower.userId in b.state.value.cutOffIds)
+            assertTrue(a.state.value.leaderPrompt != null)
 
-        // The leader drives far ahead: the follower's phone sees the split.
-        a.updateMyPosition(path[3]); b.updateMyPosition(path[1])
-        waitFor { !b.state.value.isTogether }
-        assertTrue(follower.userId in b.state.value.cutOffIds)
-        assertTrue(a.state.value.leaderPrompt != null)
+            b.sendQuickCall("Pulled over")
+            waitFor { a.state.value.messages.any { it.endsWith("Pulled over") } }
 
-        b.sendQuickCall("Pulled over")
-        waitFor { a.state.value.messages.any { it.endsWith("Pulled over") } }
+            // A driver who isn't the organiser sends a fake "end": nobody believes it.
+            followerChannel.send(convoyId, ConvoyMessage("Follower", "Ended the convoy", clock(), ConvoyMessage.END))
+            delay(3_000)
+            assertFalse(a.state.value.isEnded, "a fake end from another driver is ignored")
+            assertFalse(b.state.value.isEnded)
 
-        // A driver who isn't the organiser sends a fake "end": nobody believes it.
-        followerChannel.send(convoyId, ConvoyMessage("Follower", "Ended the convoy", clock(), ConvoyMessage.END))
-        delay(3_000)
-        assertFalse(a.state.value.isEnded, "a fake end from another driver is ignored")
-        assertFalse(b.state.value.isEnded)
+            // Each phone records its own drive; someone not going can't.
+            leader.recordAttendance(convoyId, arrived = false)
+            follower.recordAttendance(convoyId, arrived = true)
+            follower.recordAttendance(convoyId, arrived = false) // a late "came" doesn't undo arriving
+            assertTrue(runCatching { outsider.recordAttendance(convoyId, arrived = true) }.isFailure)
 
-        // The leader ends it for everyone.
-        a.end()
-        waitFor { b.state.value.isEnded }
+            // The leader ends it for everyone.
+            a.end()
+            waitFor { b.state.value.isEnded }
 
-        a.stop(); b.stop()
-        leader.deleteMeet(id)
-        assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")
-        // The test drivers delete their own accounts, as "Delete my data" does in the apps.
-        follower.deleteMyAccount()
-        outsider.deleteMyAccount()
-        leader.deleteMyAccount()
-        scope.cancel()
+            // The organiser's past drives (asked as if two days on, when the meet has started).
+            val past = leader.pastDrives(stamp + 2 * 86_400_000).first { it.meetId == id }
+            assertEquals("2 of 2 came", past.headline)
+            assertEquals(listOf("Test follower"), past.came.filter { it.arrived }.map { it.name })
+            assertTrue(follower.pastDrives(stamp + 2 * 86_400_000).none { it.meetId == id }, "only the organiser sees it")
+
+            a.stop(); b.stop()
+            leader.deleteMeet(id)
+            assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")
+        } finally {
+            // The test drivers delete their own accounts (and the meet with them), even when a check fails.
+            runCatching { follower.deleteMyAccount() }
+            runCatching { outsider.deleteMyAccount() }
+            runCatching { leader.deleteMyAccount() }
+            scope.cancel()
+        }
     }
 
     private suspend fun waitFor(check: () -> Boolean) = withTimeout(15_000) {

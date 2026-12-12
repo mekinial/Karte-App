@@ -64,7 +64,7 @@ private fun whenText(meet: Meet): String =
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class) // PullToRefreshBox
 @Composable
-fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy: () -> Unit) {
+fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy: () -> Unit, onPastDrives: () -> Unit = {}) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
     val convoy by ConvoySession.state.collectAsStateWithLifecycle()
     val account by MeetStore.account.collectAsStateWithLifecycle()
@@ -114,6 +114,10 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
                 }
                 items(meets, key = { it.id }) { meet ->
                     MeetCard(meet) { onOpen(meet.id) }
+                }
+                // Organisers look back at who came; it needs the backend, so only while online.
+                if (account.online) {
+                    item(key = "past-drives") { PastDrivesRow(onPastDrives) }
                 }
             }
         }
@@ -403,3 +407,27 @@ private fun MissingMeet(online: Boolean, onBack: () -> Unit) {
     }
 }
 
+
+/** The way into Past drives, under the meet list. */
+@Composable
+private fun PastDrivesRow(onOpen: () -> Unit) {
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Past drives", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Who came on meets you organised",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
