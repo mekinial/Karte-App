@@ -7,6 +7,8 @@ final class MeetsObserver: ObservableObject {
 
     @Published private(set) var meets: [Meet] = []
     @Published private(set) var account: Account
+    /// Bumped whenever an opened invite link's check starts or ends, so a meet's page updates its words.
+    @Published private(set) var linkChecks = 0
     private var watchers: [Watcher] = []
 
     private init() {
@@ -21,6 +23,9 @@ final class MeetsObserver: ObservableObject {
             },
             MeetStore.shared.watchAccount { [weak self] newAccount in
                 DispatchQueue.main.async { self?.account = newAccount }
+            },
+            MeetStore.shared.watchLinks { [weak self] in
+                DispatchQueue.main.async { self?.linkChecks += 1 }
             },
         ]
     }

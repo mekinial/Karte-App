@@ -33,11 +33,10 @@ struct RegroupApp: App {
             .tint(Brand.green)
             // Lets the screenshot test take the same pictures in dark mode.
             .preferredColorScheme(ProcessInfo.processInfo.environment["REGROUP_DARK"] == "1" ? .dark : nil)
-            // Invite links look like karte://meet/<id>.
+            // Invite links look like karte://meet/<id>?t=<token>. The shared code checks the token;
+            // the meet's page waits for it (or says the link is wrong).
             .onOpenURL { url in
-                guard url.scheme == "karte", url.host == "meet" else { return }
-                let id = url.lastPathComponent
-                // A shared meet may still be loading; its page waits for it.
+                guard let id = MeetStore.shared.openLink(link: url.absoluteString) else { return }
                 router.path = [.meet(id)]
             }
         }

@@ -36,6 +36,18 @@ struct MeetListView: View {
                     }
                 }
             }
+            // Meets are invite-link only, so a new driver has only the practice meets: say how others arrive.
+            if store.account.online && !store.meets.contains(where: { !$0.demo }) {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(MeetLinks.shared.EMPTY_TITLE).font(.headline)
+                        Text(MeetLinks.shared.EMPTY_TEXT)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
             ForEach(store.meets, id: \.id) { meet in
                 NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) }
             }
@@ -203,11 +215,15 @@ struct MeetDetailView: View {
             if let meet = store.meets.first(where: { $0.id == meetId }) {
                 content(meet)
             } else {
-                // An invite link opened before the meet loaded, or a meet that was cancelled.
+                // An invite link being checked or found wrong, a meet still loading, or one that was cancelled.
+                // Re-read whenever the store publishes (linkChecks changes when a link's check ends).
+                let _ = store.linkChecks
                 VStack(spacing: 12) {
-                    Text(store.account.online ? "This meet isn't listed. It may have been cancelled." : "Loading this meet…")
-                    if store.account.online { Button("Try again") { MeetStore.shared.refresh() } }
+                    Text(MeetStore.shared.missingMeetText(meetId: meetId))
+                        .multilineTextAlignment(.center)
+                    if MeetStore.shared.canRetryMissing(meetId: meetId) { Button("Try again") { MeetStore.shared.retryMissing(meetId: meetId) } }
                 }
+                .padding(24)
             }
         }
         // Fresh answers each time the page opens (others may have replied since).
@@ -280,7 +296,10 @@ struct MeetDetailView: View {
                 }
             }
             Section {
-                Button("Show QR code") { showingQR = true }
+                // The QR code is the invite link, so only the organiser gets it, as with Invite.
+                if (meet.demo || MeetStore.shared.isMine(meet: meet)) && meet.canShareInvite {
+                    Button("Show QR code") { showingQR = true }
+                }
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until End convoy. Nothing is shared between meets.")
             }
@@ -307,11 +326,15 @@ struct MeetDetailView: View {
                 .controlSize(.large)
                 // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                 .disabled(!meet.demo && mine != .going)
-                ShareLink(item: "Join \"\(meet.title)\" on Karte: \(meet.inviteLink)") {
-                    Text("Invite").frame(minHeight: 34)
+                // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
+                if meet.demo || MeetStore.shared.isMine(meet: meet) {
+                    ShareLink(item: "Join \"\(meet.title)\" on Karte: \(meet.inviteLink)") {
+                        Text("Invite").frame(minHeight: 34)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(!meet.canShareInvite)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

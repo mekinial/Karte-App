@@ -11,9 +11,13 @@ convoys are simulated (`ConvoySimulator`). The apps retry the connection by them
 1. At launch `MeetStore.connect()` signs in as a **guest** (Supabase anonymous sign-in). The session
    is kept on the phone, so the same account comes back next launch.
 2. The first time, the app asks for a name and car (`profiles`). Until then nothing is shared.
-3. Meets from a day ago onwards load from `meets`, with organiser and RSVPs in one query.
-4. Answers go through `rsvp()`; new meets are inserted directly (the organiser is added as going by a trigger).
-5. **Start convoy** reloads the meet's answers, calls `start_convoy()` (it starts the meet's convoy, or
+3. Your meets from a day ago onwards load from `meets` (at most 200), with organiser and RSVPs in one
+   query. Row-level security picks them: only meets you organise, have answered or are invited to.
+4. Answers go through `rsvp()`; new meets are inserted directly (the organiser is added as going by a
+   trigger, and the meet's secret link token is made by another).
+5. An invite link `karte://meet/<id>?t=<token>` is checked with `get_meet_by_link()`; answering passes
+   the token to `rsvp()`. See "Who can see a meet" below.
+6. **Start convoy** reloads the meet's answers, calls `start_convoy()` (it starts the meet's convoy, or
    returns the one already running), then joins the private channel `convoy:<id>`. `LiveConvoy` builds
    the same `ConvoyState` the practice convoy uses, so every screen (phone, Android Auto, CarPlay)
    works the same way.
@@ -35,22 +39,49 @@ Code: `shared/.../core/Cloud.kt` (client), `LiveConvoy.kt`, `ConvoySession.kt` (
 | Table | What's in it | Who can change it |
 |---|---|---|
 | `profiles` | id (account), display_name, car | You, your own row |
-| `meets` | id (slug + 4 random letters), title, organiser_id, starts_at, meeting_point, stops, destination, path, max_cars, notes | The organiser |
-| `rsvps` | meet_id, user_id, status, car | Only through `rsvp()` (you can delete your own) |
+| `meets` | id (`m-` + 16 random letters and digits; older meets: slug + 4 random letters), title, organiser_id, starts_at, meeting_point, stops, destination, path, max_cars, notes | The organiser |
+| `rsvps` | id (opaque key), meet_id, user_id (unique together), status, car | Only through `rsvp()` (you can delete your own) |
 | `convoys` | id, meet_id, started_by, started_at, ended_at | Only through `start_convoy()` / `end_convoy()` |
 | `attendance` | convoy_id, user_id, came_at, arrived_at | Only through `record_attendance()`. Readable by that driver and the meet's organiser only |
 | `invites` | meet_id, user_id, invited_by, created_at | Only through `invite_past_drivers()`. Readable by the invited driver and the meet's organiser only |
+| `private.meet_links` | meet_id, token (64 hex characters, 244 random bits), created_at | Made by a trigger when a meet is created. Not reachable through the API at all; read only by the functions below |
 
-Everyone signed in can read meets, RSVPs and names, so an invite link opens for anyone with the app.
+### Who can see a meet ("invite link only")
+
+A meet, its answers and its convoys are visible only to:
+- its **organiser**;
+- anyone who has **answered** it (a row in `rsvps`, even "Can't");
+- anyone **invited** to it (a row in `invites`);
+- someone holding its **invite link** (`karte://meet/<id>?t=<token>`), through `get_meet_by_link()` only.
+
+The select policies on `meets`, `rsvps` and `convoys` call `private.can_see_meet(meet_id)`
+(the `meets` policy also checks `organiser_id` itself, so a meet being inserted passes before the
+function's snapshot can see it). `attendance` and `invites` keep their stricter policies (that driver
+and the organiser only). **Profiles** (name and car) are visible to people who share a meet with you
+(`private.can_see_profile`): your own, the organiser and the drivers who answered any meet you can
+see, and for an organiser the drivers who came on their convoys.
+
+Answering is how access is remembered: after opening a link, the meet shows on that phone for the
+session; once you answer (any answer), it is in your list for good without the token. Opening a link
+and not answering grants nothing lasting. Old links without a token, and wrong tokens, show "This
+invite link has expired or is wrong. Ask the organiser for a new one." A link without a token still
+opens a meet you can already see (reminders use that).
+
+The token is kept in its own table in the `private` schema rather than as a column of `meets`, so
+no API path (`select *`, embeds, Realtime payloads) can return it, and older apps that ask for
+`meets.*` keep working. Only the organiser can read it, with `meet_link_token()`.
 
 **Functions**
-- `rsvp(meet, status, car)`: locks the meet row, so two people can't both take the last spot. Returns false when full.
+- `rsvp(meet, status, car, token?)`: refused unless you can see the meet (above) or pass its link token; the same words whether the meet doesn't exist or you may not see it. Locks the meet row, so two people can't both take the last spot. Returns false when full. Apps without tokens still call it with three arguments.
+- `get_meet_by_link(meet, token)`: the meet, shaped like the apps' usual query (organiser's name, answers with names), or null when the token is wrong or the meet is gone.
+- `meet_link_token(meet)`: the organiser's link token, to build the invite link and QR code. An error for anyone else.
 - `record_attendance(convoy, arrived)`: a driver going to the meet records that they drove in its convoy (and reached the finish). Only while the convoy is live or ended in the last 15 minutes. Feeds the organiser's Past drives.
 - `invite_past_drivers(meet)`: "Invite past drivers" on the meet page. Only the meet's organiser, only before it starts. Invites every driver with an attendance row on any convoy of another meet they organised, except the organiser and anyone who already answered this meet; returns how many new invites (-1 when nobody has ever come on their other drives). The invited driver sees "Invited by <name>" on the meet until they answer (no push notifications). Future paid organiser feature; not gated yet.
 - `start_convoy(meet)`: only for drivers who are going, from 2 hours before the meet until 12 hours after it starts. One live convoy per meet.
 - `end_convoy(convoy)`: the organiser only. Ends it for everyone. (Deleting the account of whoever started a convoy keeps the convoy; `started_by` becomes empty.)
 - `delete_my_account()`: "Delete my data" in the apps. Deletes the account; its profile, the meets it organises and its answers go with it.
 - `private.can_use_convoy_channel(topic)`: used by the Realtime policies below; not callable through the API.
+- `private.can_see_meet(meet)`, `private.can_see_profile(profile)`: used by the select policies; they answer only for the caller (`auth.uid()`), and aren't callable through the API.
 
 **Realtime.** `realtime.messages` policies let a signed-in user send and receive on `convoy:<id>` only
 while that convoy is live and they are going to its meet. A stranger's messages are dropped
@@ -76,7 +107,7 @@ Every change is in `supabase/migrations/`, in order, as applied to the project. 
 backend in a new Supabase project, run them in order (SQL editor, or `supabase db push` with the
 Supabase CLI), then turn on anonymous sign-ins (below).
 
-**Limits:** one account can create 10 meets a day and have 20 upcoming meets (`limit_new_meets`), and invite up to 200 drivers a call and 500 a day (`invite_past_drivers`, most recent drivers first).
+**Limits:** one account can create 10 meets a day and have 20 upcoming meets (`limit_new_meets`), and invite up to 200 drivers a call and 500 a day (`invite_past_drivers`, most recent drivers first). A meet's title is at most 80 characters, notes 500, route 2000 points and 150 kB, stops 10 and 8 kB, start and finish under 2 kB each.
 
 ## Settings changed in the dashboard
 
@@ -105,7 +136,7 @@ Supabase CLI), then turn on anonymous sign-ins (below).
 3. **Invite links over https** (`https://<your-domain>/m/<id>`) with Universal Links and App Links, so
    invites work before the app is installed.
 4. **Location with the screen off**: a foreground service on Android, background location mode on iPhone.
-5. Done: meets, answers and invites update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security; `invites` on a channel of its own, so it can't stop the others. `invites` has an opaque `id` primary key because DELETE events reach every listener with only the key in them).
+5. Done: meets, answers and invites update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security; `invites` on a channel of its own, so it can't stop the others. `invites` and `rsvps` have an opaque `id` primary key because DELETE events reach every listener with only the key in them; new meet ids are random for the same reason, since a meet's own DELETE event carries its id).
 6. Done: the Android map is MapLibre drawing OpenFreeMap tiles (free, no key). Before launch, check
    OpenFreeMap's terms for the expected number of drivers, or host the tiles yourself. See docs/DESIGN.md.
 7. Done: answers on shared meets match by account, so two drivers with the same name don't clash.

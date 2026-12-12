@@ -53,6 +53,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.Meet
+import com.example.regroup.core.MeetLinks
 import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Rsvp
 import com.example.regroup.core.RsvpStatus
@@ -112,6 +113,10 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
                 if (!convoy.isEnded && ConvoySession.isAnyRunning()) {
                     item(key = "running-convoy") { RunningConvoyCard(convoy.title, convoy.statusTitle, onOpenConvoy) }
                 }
+                // Meets are invite-link only, so a new driver has only the practice meets: say how others arrive.
+                if (account.online && meets.none { !it.demo }) {
+                    item(key = "no-meets-yet") { NoMeetsYet() }
+                }
                 items(meets, key = { it.id }) { meet ->
                     MeetCard(meet) { onOpen(meet.id) }
                 }
@@ -150,9 +155,16 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     val me = account.me.name
     // Fresh answers each time the page opens (others may have replied since).
     LaunchedEffect(meetId) { MeetStore.refresh() }
+    // Recomposes when an opened invite link has been checked.
+    val linkStatus by MeetStore.linkStatus.collectAsStateWithLifecycle()
     val meet = meets.firstOrNull { it.id == meetId }
     if (meet == null) {
-        MissingMeet(account.online, onBack)
+        MissingMeet(
+            MeetLinks.missingText(linkStatus[meetId], account.online),
+            canRetry = MeetLinks.canRetry(linkStatus[meetId], account.online),
+            onRetry = { MeetStore.retryMissing(meetId) },
+            onBack = onBack,
+        )
         return
     }
     val context = LocalContext.current
@@ -189,14 +201,18 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                         onClick = { onStartConvoy(meet) },
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) { Text(if (running) "Back to convoy" else "Start convoy", style = MaterialTheme.typography.titleMedium) }
-                    OutlinedButton(
-                        onClick = {
-                            val text = "Join \"${meet.title}\" on Karte: ${meet.inviteLink}"
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                            context.startActivity(Intent.createChooser(send, "Invite drivers"))
-                        },
-                        modifier = Modifier.height(52.dp),
-                    ) { Text("Invite") }
+                    // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
+                    if (meet.demo || MeetStore.isMine(meet)) {
+                        OutlinedButton(
+                            enabled = meet.canShareInvite,
+                            onClick = {
+                                val text = "Join \"${meet.title}\" on Karte: ${meet.inviteLink}"
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                                context.startActivity(Intent.createChooser(send, "Invite drivers"))
+                            },
+                            modifier = Modifier.height(52.dp),
+                        ) { Text("Invite") }
+                    }
                 }
             }
         },
@@ -289,10 +305,14 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
+            // The QR code is the invite link, so only the organiser gets it, as with Invite.
+            val canShowQr = (meet.demo || MeetStore.isMine(meet)) && meet.canShareInvite
+            if (canShowQr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
+                }
             }
-            if (showQr) {
+            if (showQr && canShowQr) {
                 InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
@@ -398,14 +418,29 @@ private fun label(status: RsvpStatus) = when (status) {
     RsvpStatus.NOT_GOING -> "not going"
 }
 
-/** An invite link opened before the meet has loaded, or for a meet that no longer exists. */
+/** An invite link being checked or found wrong, a meet still loading, or one that no longer exists. */
 @Composable
-private fun MissingMeet(online: Boolean, onBack: () -> Unit) {
+private fun MissingMeet(text: String, canRetry: Boolean, onRetry: () -> Unit, onBack: () -> Unit) {
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = onBack) { Text("‹ All meets") }
-            Text(if (online) "This meet isn't listed. It may have been cancelled." else "Loading this meet…")
-            if (online) OutlinedButton(onClick = { MeetStore.refresh() }) { Text("Try again") }
+            Text(text)
+            if (canRetry) OutlinedButton(onClick = onRetry) { Text("Try again") }
+        }
+    }
+}
+
+/** Under the meets when none are shared with you yet: how meets get here. */
+@Composable
+private fun NoMeetsYet() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(MeetLinks.EMPTY_TITLE, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(MeetLinks.EMPTY_TEXT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

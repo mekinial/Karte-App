@@ -17,7 +17,8 @@ project); users never see them. Before launch, change the
 
 - **Meets:** a list of upcoming meets, and a page for each with the route, who is going, a
   car cap, RSVP (Going / Maybe / Can't make it), Waze or Google Maps to the meeting point,
-  and an Invite button that shares a `karte://meet/<id>` link that opens the meet.
+  and, for the organiser, an Invite button that shares the meet's private `karte://meet/<id>?t=<token>`
+  link (meets are invite-link only: see docs/BACKEND.md).
   Organisers can create a meet (name, day and time, start, a stop, finish, car limit, notes).
 - **Convoy screen:** a map of the convoy (your car in blue, cut-off cars in red, cars that
   lost signal in grey), a green or red banner saying whether the convoy is together, how far
