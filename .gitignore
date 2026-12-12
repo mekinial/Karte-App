@@ -12,3 +12,7 @@ ios/Regroup.xcodeproj/
 ios/Regroup/Info.plist
 ios/Regroup/Regroup.entitlements
 xcuserdata/
+
+# Java crash logs (they list this PC's folders and settings)
+hs_err_pid*.log
+replay_pid*.log
