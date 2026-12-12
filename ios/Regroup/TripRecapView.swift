@@ -131,6 +131,7 @@ struct RecapShare: View {
                     Text("A picture of the drive to post or send to the group.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let picture {
                         ShareLink(
                             item: Image(uiImage: picture),
