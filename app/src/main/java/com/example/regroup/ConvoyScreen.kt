@@ -69,6 +69,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
+import com.example.regroup.core.TripRecap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import com.example.regroup.core.formatDistance
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -143,7 +146,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
                 if (state.trip == null) Text(myLine(state, gps), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
                     state.isEnded -> {
-                        state.trip?.let { TripCard(it) }
+                        state.trip?.let { TripCard(it); RecapShare(state) }
                         Text("Your location is no longer shared with this convoy.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back to meets") }
                     }
@@ -424,6 +427,28 @@ private fun TripCard(trip: com.example.regroup.core.TripSummary) {
                 TripStat(trip.carsValue, if (trip.cars == 1) "car" else "cars", Modifier.weight(1f))
             }
             Text(trip.regroupLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A small preview of the shareable trip picture, and the button that shares it. */
+@Composable
+private fun RecapShare(state: ConvoyState) {
+    val context = LocalContext.current
+    val recap = remember(state.trip, state.title) {
+        TripRecap.of(state, java.text.SimpleDateFormat("EEE d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date()))
+    } ?: return
+    val picture = remember(recap) { TripRecapImage.draw(recap).asImageBitmap() }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Image(
+            picture,
+            contentDescription = "Trip recap picture",
+            modifier = Modifier.width(96.dp).height(120.dp).clip(RoundedCornerShape(12.dp)),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Trip recap", style = MaterialTheme.typography.titleMedium)
+            Text("A picture of the drive to post or send to the group.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.height(48.dp)) { Text("Share recap") }
         }
     }
 }

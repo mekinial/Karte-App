@@ -160,3 +160,14 @@ versions read them as unnamed stops). In the convoy, Karte's own directions driv
 still ahead (Ferrostar `VIA` waypoints, no "you have arrived"), and the Google Maps link carries the
 stops plus an even spread of them (Google takes 9 waypoints). Waze takes only a destination, so on a
 scenic route the convoy screen says "Karte and Google Maps follow it, Waze takes the fastest way."
+
+## Trip recap picture
+
+At the end of a drive, under the trip card: a small preview and "Share recap". It makes a
+1080 × 1350 picture (the portrait shape social apps show uncropped): the meet's name and date, the
+route drawn on a dark green panel with the part the convoy drove in bright green, the headline, four
+figures (distance, time, cars, regroups) and "Driven together with Karte" with the app's three dots.
+The share sheet gets the picture and one line of text. Every shared drive is a small advert for
+Karte, which is the point. It is drawn by hand (Android Canvas, SwiftUI on iPhone) from TripRecap.kt,
+so both phones match, it needs no network, and it has no map tiles (which would need their credit)
+and no one's positions, only the meet's own route.

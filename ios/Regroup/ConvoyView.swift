@@ -179,7 +179,10 @@ struct ConvoyView: View {
                     .foregroundStyle(.secondary)
             }
             if state.isEnded {
-                if let trip = state.trip { TripCard(trip: trip) }
+                if let trip = state.trip {
+                    TripCard(trip: trip)
+                    RecapShare(state: state)
+                }
                 Text("Your location is no longer shared with this convoy.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
