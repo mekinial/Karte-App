@@ -37,8 +37,8 @@ Everyone signed in can read meets, RSVPs and names, so an invite link opens for 
 - `rsvp(meet, status, car)`: locks the meet row, so two people can't both take the last spot. Returns false when full.
 - `record_attendance(convoy, arrived)`: a driver going to the meet records that they drove in its convoy (and reached the finish). Only while the convoy is live or ended in the last 15 minutes. Feeds the organiser's Past drives.
 - `invite_past_drivers(meet)`: "Invite past drivers" on the meet page. Only the meet's organiser, only before it starts. Invites every driver with an attendance row on any convoy of another meet they organised, except the organiser and anyone who already answered this meet; returns how many new invites. The invited driver sees "Invited by <name>" on the meet until they answer (no push notifications). Future paid organiser feature; not gated yet.
-- `start_convoy(meet)`: only for drivers who are going. One live convoy per meet.
-- `end_convoy(convoy)`: the organiser or whoever started it. Ends it for everyone.
+- `start_convoy(meet)`: only for drivers who are going, from 2 hours before the meet until 12 hours after it starts. One live convoy per meet.
+- `end_convoy(convoy)`: the organiser only. Ends it for everyone. (Deleting the account of whoever started a convoy keeps the convoy; `started_by` becomes empty.)
 - `delete_my_account()`: "Delete my data" in the apps. Deletes the account; its profile, the meets it organises and its answers go with it.
 - `private.can_use_convoy_channel(topic)`: used by the Realtime policies below; not callable through the API.
 
