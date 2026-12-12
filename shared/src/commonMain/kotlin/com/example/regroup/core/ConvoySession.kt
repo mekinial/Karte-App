@@ -127,7 +127,7 @@ object ConvoySession {
             } catch (e: Throwable) {
                 if (mine != attempt.value) return@launch
                 mode = Mode.DEMO
-                _state.value = placeholder(meet, ConvoyPhase.ENDED, "Couldn't join the live convoy: ${e.message ?: "no connection"}")
+                _state.value = placeholder(meet, ConvoyPhase.ENDED, "Couldn't join the live convoy: ${plain(e)}")
             }
         }
     }

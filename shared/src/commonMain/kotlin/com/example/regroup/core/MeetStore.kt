@@ -538,7 +538,7 @@ object KnownPlaces {
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
     val text = e.message.orEmpty()
-    Regex("You can [^\"\n]*").find(text)?.let { return it.value }
+    Regex("(You can |The convoy opens |This meet is over)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
         return "no connection"
     }

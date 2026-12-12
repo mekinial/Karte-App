@@ -42,7 +42,7 @@ class LiveBackendTest {
         outsider.saveProfile(Profile("Test outsider", "Golf"))
         try {
             val id = "zz-live-test-$stamp"
-            val draft = SampleMeets.sundayRun(stamp + 86_400_000).copy(id = id, title = "Live test", maxCars = 2)
+            val draft = SampleMeets.sundayRun(stamp + 30 * 60_000).copy(id = id, title = "Live test", maxCars = 2)
             leader.createMeet(draft)
             assertTrue(follower.rsvp(id, RsvpStatus.GOING, "GR86"))
             assertFalse(outsider.rsvp(id, RsvpStatus.GOING, "Golf"), "a full meet refuses a third car")
@@ -84,6 +84,10 @@ class LiveBackendTest {
             assertFalse(a.state.value.isEnded, "a fake end from another driver is ignored")
             assertFalse(b.state.value.isEnded)
 
+            // Only the organiser can end the drive in the backend.
+            follower.endConvoy(convoyId)
+            assertFalse(follower.convoyEnded(convoyId), "a driver who isn't the organiser can't end it")
+
             // Each phone records its own drive; someone not going can't.
             leader.recordAttendance(convoyId, arrived = false)
             follower.recordAttendance(convoyId, arrived = true)
@@ -94,11 +98,11 @@ class LiveBackendTest {
             a.end()
             waitFor { b.state.value.isEnded }
 
-            // The organiser's past drives (asked as if two days on, when the meet has started).
-            val past = leader.pastDrives(stamp + 2 * 86_400_000).first { it.meetId == id }
+            // The organiser's past drives (asked as if two hours on, when the meet has started).
+            val past = leader.pastDrives(stamp + 2 * 3_600_000).first { it.meetId == id }
             assertEquals("2 of 2 came", past.headline)
             assertEquals(listOf("Test follower"), past.came.filter { it.arrived }.map { it.name })
-            assertTrue(follower.pastDrives(stamp + 2 * 86_400_000).none { it.meetId == id }, "only the organiser sees it")
+            assertTrue(follower.pastDrives(stamp + 2 * 3_600_000).none { it.meetId == id }, "only the organiser sees it")
 
             a.stop(); b.stop()
             leader.deleteMeet(id)
