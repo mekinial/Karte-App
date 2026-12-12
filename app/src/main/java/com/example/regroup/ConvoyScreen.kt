@@ -70,6 +70,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
+import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.TripRecap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -85,8 +86,9 @@ fun ConvoyScreen(onBack: () -> Unit) {
     val gps = rememberMyLocation(enabled = state.myCarId != null && !state.isEnded || ConvoySession.wantsLocation())
     val guide by TurnByTurn.guidance.collectAsStateWithLifecycle()
 
-    // In-app directions need your location even when you're only watching the convoy.
-    val navigate = rememberNavigateAction { TurnByTurn.start(context, state.navigationPoints) }
+    // In-app directions need your location even when you're only watching the convoy. They keep going
+    // with the screen off (LocationShareService), sharing nothing when you're only watching.
+    val navigate = rememberNavigateAction { TurnByTurn.start(context, state.navigationPoints, LocationNotice.directionsTarget(state)) }
     // Directions end with the convoy, and when you leave this screen.
     LaunchedEffect(state.isEnded) { if (state.isEnded) TurnByTurn.stop() }
     DisposableEffect(Unit) { onDispose { TurnByTurn.stop() } }
@@ -416,14 +418,21 @@ internal fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit, lead: String = "O
 @Composable
 private fun rememberNavigateAction(start: () -> Unit): () -> Unit {
     val context = LocalContext.current
+    val location = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.any { it }) start()
+        if (location.any { result[it] == true }) start()
     }
     return {
-        val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-        if (granted) start()
-        else launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        fun has(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        // On Android 13+ the "Directions to …" notice, shown while directions run with the screen off, needs
+        // this. Asked for alongside, but directions never wait for it: they work without the notice showing.
+        val notices = if (android.os.Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS)) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+        if (location.any(::has)) {
+            start()
+            if (notices.isNotEmpty()) launcher.launch(notices.toTypedArray()) // its answer starts nothing more
+        } else {
+            launcher.launch((location + notices).toTypedArray())
+        }
     }
 }
 

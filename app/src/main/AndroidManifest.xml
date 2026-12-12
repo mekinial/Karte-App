@@ -54,10 +54,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- location: sharing with the convoy, or in-app directions, with the screen off. shortService: only so
+             the service can still show its notice and stop if the location permission was taken away. -->
         <service
             android:name=".LocationShareService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location|shortService" />
 
         <service
             android:name=".car.RegroupCarAppService"
