@@ -213,6 +213,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
 
             SectionCard {
                 SectionLabel("Route · ${meet.routeSummary}")
+                RoutePreview(meet, height = 170.dp, modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)))
                 RouteTimeline(meet.meetingPoint.name, meet.stops.map { it.name }, meet.destination.name)
                 OtherApps(
                     onWaze = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) },
@@ -323,6 +324,7 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
+        RoutePreview(meet, height = 112.dp)
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             DateBlock(meet)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

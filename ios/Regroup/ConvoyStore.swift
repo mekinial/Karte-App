@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Shared
 
 /// Keeps the phone screen in step with the shared convoy (the Kotlin code in /shared).
@@ -15,7 +16,10 @@ final class ConvoyStore: ObservableObject {
         watcher = convoy.watch { [weak self] newState in
             // The shared code reports from a background thread; the screen updates on the main one.
             DispatchQueue.main.async {
-                self?.state = newState
+                // Animated, so the cars glide to where they are now instead of jumping.
+                withAnimation(.linear(duration: 0.9)) {
+                    self?.state = newState
+                }
             }
         }
     }

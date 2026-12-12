@@ -11,6 +11,8 @@ struct ConvoyView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var camera: MapCameraPosition = .automatic
+    /// Which way the map faces (degrees from north), so arrows and car pointers can turn to match it.
+    @State private var mapHeading: Double = 0
     @Environment(\.verticalSizeClass) private var verticalSize
 
     /// Sideways the screen is short, so the controls move to a side panel and the map keeps its height.
@@ -22,11 +24,37 @@ struct ConvoyView: View {
         // controls sit in a panel at the bottom. Both are safe-area insets, so the map keeps the
         // convoy centred in the part you can see.
         Map(position: $camera) {
-            // A dark casing under a bright line, so the route reads over 3D buildings.
-            MapPolyline(coordinates: state.route.points.map(coordinate))
-                .stroke(Color(red: 0.04, green: 0.24, blue: 0.12).opacity(0.6), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
-            MapPolyline(coordinates: state.route.points.map(coordinate))
-                .stroke(Color(red: 0.17, green: 0.83, blue: 0.43), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            // Road every car has driven: faded, so the eye goes to what's ahead.
+            if state.drivenLine.count >= 2 {
+                MapPolyline(coordinates: state.drivenLine.map(coordinate))
+                    .stroke(MapInk.driven.opacity(0.8), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            }
+            // The road ahead: a bright line on a dark casing, so it reads over 3D buildings.
+            RouteLine(points: state.aheadLine.map(coordinate), color: MapInk.route, casing: MapInk.routeCasing, width: 5)
+            // Arrows along the road ahead, turned to match the map.
+            ForEach(Array(state.aheadArrows.enumerated()), id: \.offset) { _, arrow in
+                Annotation("", coordinate: coordinate(arrow.location), anchor: .center) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .rotationEffect(.degrees(arrow.heading - mapHeading))
+                }
+                .annotationTitles(.hidden)
+            }
+            // The stretch the convoy covers, last car to front car: green together, amber spread out.
+            RouteLine(
+                points: state.convoyLine.map(coordinate),
+                color: state.isTogether ? MapInk.route : MapInk.spread,
+                casing: state.isTogether ? MapInk.routeCasing : MapInk.spreadCasing,
+                width: 8
+            )
+            // The meeting point, each stop and the finish.
+            ForEach(Array(state.routeMarkers.enumerated()), id: \.offset) { _, marker in
+                Annotation(marker.name, coordinate: coordinate(marker.location), anchor: .bottom) {
+                    PlaceMarker(kind: marker.kind)
+                }
+                .annotationTitles(.hidden)
+            }
             // Your turn-by-turn directions, in blue (your colour).
             if nav.guidance.line.count >= 2 {
                 MapPolyline(coordinates: nav.guidance.line)
@@ -38,18 +66,23 @@ struct ConvoyView: View {
                     Circle().fill(Brand.gathering).stroke(.white, lineWidth: 2.5).frame(width: 22, height: 22).shadow(radius: 2)
                 }
             }
+            // Each car: a badge with the driver's initial and a pointer turned the way it drives.
+            // The cars glide to each new position (ConvoyStore animates the change).
             ForEach(state.cars, id: \.id) { car in
-                Annotation(car.id == state.myCarId ? "You" : car.driver, coordinate: position(of: car, in: state)) {
-                    Circle()
-                        .fill(color(of: car, in: state))
-                        .stroke(.white, lineWidth: 2.5)
-                        .frame(width: car.id == state.myCarId ? 22 : 18, height: car.id == state.myCarId ? 22 : 18)
-                        .shadow(radius: 2)
+                Annotation(state.mapLabel(car: car), coordinate: position(of: car, in: state)) {
+                    CarBadge(
+                        initial: String(car.driver.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased(),
+                        color: color(of: car, in: state),
+                        big: car.id == state.myCarId,
+                        pointing: state.isGathering ? nil : state.headingOf(car: car) - mapHeading
+                    )
                 }
             }
         }
         // Apple's own 3D map: real buildings and terrain where Apple has them, free with MapKit.
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: true))
+        // Muted colours, so the route and the cars stand out; MapKit switches to its night map in dark mode.
+        .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: true))
+        .onMapCameraChange(frequency: .continuous) { context in mapHeading = context.camera.heading }
         .mapControls { MapPitchToggle() }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {

@@ -188,6 +188,8 @@ struct MeetDetailView: View {
                 Button("Add to calendar") { addingToCalendar = true }
             }
             Section("Route · \(meet.routeSummary)") {
+                RoutePreview(meet: meet, height: 170)
+                    .listRowInsets(EdgeInsets())
                 RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
                     .padding(.vertical, 4)
                 // The same quiet link line as on the convoy screen, so it doesn't compete with the answers.
@@ -328,23 +330,27 @@ private struct MeetRow: View {
     var body: some View {
         let mine = MeetStore.shared.myRsvp(meet: meet)?.status
         let time = Date(timeIntervalSince1970: TimeInterval(meet.startsAtEpochMs) / 1000).formatted(date: .omitted, time: .shortened)
-        HStack(alignment: .top, spacing: 14) {
-            DateTile(meet: meet)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(meet.title).font(.headline)
-                Text("\(time) · \(meet.meetingPoint.name) → \(meet.destination.name)")
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                HStack(spacing: 6) {
-                    if mine == .going { Pill(text: "You're going", fill: Brand.together, ink: .white) }
-                    if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
-                    if meet.isFull {
-                        Pill(text: "Full", fill: Brand.cutOff.opacity(0.15), ink: Brand.cutOff)
-                    } else {
-                        Pill(text: "\(meet.going.count)/\(meet.maxCars) cars")
+        VStack(alignment: .leading, spacing: 12) {
+            RoutePreview(meet: meet, height: 112)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            HStack(alignment: .top, spacing: 14) {
+                DateTile(meet: meet)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(meet.title).font(.headline)
+                    Text("\(time) · \(meet.meetingPoint.name) → \(meet.destination.name)")
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    HStack(spacing: 6) {
+                        if mine == .going { Pill(text: "You're going", fill: Brand.together, ink: .white) }
+                        if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
+                        if meet.isFull {
+                            Pill(text: "Full", fill: Brand.cutOff.opacity(0.15), ink: Brand.cutOff)
+                        } else {
+                            Pill(text: "\(meet.going.count)/\(meet.maxCars) cars")
+                        }
+                        if meet.demo { Pill(text: "Practice", outlined: true) }
                     }
-                    if meet.demo { Pill(text: "Practice", outlined: true) }
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
             }
         }
         .padding(.vertical, 6)

@@ -2,6 +2,7 @@ package com.example.regroup.core
 
 import kotlin.math.PI
 import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -19,6 +20,17 @@ fun distanceMeters(a: LatLng, b: LatLng): Double {
     val h = sin(dLat / 2).pow(2) +
         cos(toRadians(a.lat)) * cos(toRadians(b.lat)) * sin(dLng / 2).pow(2)
     return 2 * earthRadius * asin(sqrt(h))
+}
+
+/** Compass direction from [a] to [b], in degrees (0 = north, 90 = east). */
+fun bearingDegrees(a: LatLng, b: LatLng): Double {
+    if (a == b) return 0.0
+    val lat1 = toRadians(a.lat)
+    val lat2 = toRadians(b.lat)
+    val dLng = toRadians(b.lng - a.lng)
+    val y = sin(dLng) * cos(lat2)
+    val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
+    return (atan2(y, x) * 180.0 / PI + 360.0) % 360.0
 }
 
 /** Where a position sits on a route: how far along it, and how far off to the side. */
@@ -47,6 +59,25 @@ class Route(val points: List<LatLng>) {
         val a = points[i]
         val b = points[i + 1]
         return LatLng(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)
+    }
+
+    /**
+     * The part of the route between [from] and [to] metres along it, with the cut ends placed
+     * exactly. Empty when the part is shorter than a metre, so the maps can skip it.
+     */
+    fun slice(from: Double, to: Double): List<LatLng> {
+        val a = from.coerceIn(0.0, lengthMeters)
+        val b = to.coerceIn(0.0, lengthMeters)
+        if (b - a < 1.0) return emptyList()
+        val inside = points.indices.filter { cumulative[it] > a && cumulative[it] < b }.map { points[it] }
+        return listOf(pointAt(a)) + inside + pointAt(b)
+    }
+
+    /** The compass direction the route runs at [distance] metres along it, in degrees (0 = north). */
+    fun headingAt(distance: Double): Double {
+        val d = distance.coerceIn(0.0, lengthMeters)
+        // Look a little either side, so a car on a corner points along the road, not off it.
+        return bearingDegrees(pointAt(d - 15), pointAt(d + 15))
     }
 
     /**

@@ -37,6 +37,9 @@ data class Meet(
     val route: Route
         get() = Route(path.ifEmpty { listOf(meetingPoint.location) + stops.map { it.location } + destination.location })
 
+    /** The meeting point, each stop and the finish, for markers on the route map. */
+    val routeMarkers: List<RouteMarker> get() = routeMarkersFor(meetingPoint, stops, destination)
+
     /** "21.0 km", or "about 21.5 km (straight line)" when there is no road path yet. */
     val routeSummary: String
         get() = if (path.isNotEmpty()) formatDistance(route.lengthMeters) else "about ${formatDistance(route.lengthMeters)} (straight line)"

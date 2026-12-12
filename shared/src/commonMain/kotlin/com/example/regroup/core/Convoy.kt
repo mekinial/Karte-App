@@ -8,7 +8,10 @@ data class Car(
     val driver: String,
     val metersAlongRoute: Double,
     val speedKmh: Double,
-)
+) {
+    /** The letter on the car's badge on the map. */
+    val initial: String get() = driver.trim().firstOrNull()?.uppercase() ?: "?"
+}
 
 /**
  * The distance between two cars that follow each other on the route, and roughly how long
@@ -173,6 +176,60 @@ data class ConvoyState(
     /** Cars from the leader back. */
     val carsInOrder: List<Car> get() = cars.sortedByDescending { it.metersAlongRoute }
 
+    // --- Drawing the convoy on a map (both phones draw the same pieces) ---
+
+    private val frontMeters: Double? get() = if (phase == ConvoyPhase.DRIVING) carsInOrder.firstOrNull()?.metersAlongRoute else null
+    private val tailMeters: Double? get() = if (phase == ConvoyPhase.DRIVING) carsInOrder.lastOrNull()?.metersAlongRoute else null
+
+    /** Road every car has driven: drawn faded. */
+    val drivenLine: List<LatLng> get() = tailMeters?.let { route.slice(0.0, it) }.orEmpty()
+
+    /** Road from the last car to the front car: the convoy itself, green when together, amber when spread. */
+    val convoyLine: List<LatLng>
+        get() {
+            val tail = tailMeters ?: return emptyList()
+            val front = frontMeters ?: return emptyList()
+            return route.slice(tail, front)
+        }
+
+    /** Road still ahead of the front car (the whole route before setting off): drawn bright. */
+    val aheadLine: List<LatLng> get() = frontMeters?.let { route.slice(it, route.lengthMeters) } ?: route.points
+
+    /** The car at the back, marked "last" on the map. Null with fewer than two cars. */
+    val tailCarId: String? get() = carsInOrder.takeIf { it.size >= 2 && !isGathering }?.last()?.id
+
+    /** Which way [car] is pointing: along the road at its place on the route, in degrees from north. */
+    fun headingOf(car: Car): Double = route.headingAt(car.metersAlongRoute)
+
+    /** What the map writes under [car]: "You", or the driver's name, with "lead" or "last" for the ends of the convoy. */
+    fun mapLabel(car: Car): String {
+        val name = if (car.id == myCarId) "You" else car.driver
+        val role = when (car.id) {
+            leaderCarId -> if ("leader" in car.driver) "" else " · lead"
+            tailCarId -> " · last"
+            else -> ""
+        }
+        return name + role
+    }
+
+    /**
+     * Arrows along the road ahead, for maps that can't space them along a line by themselves
+     * (the iPhone's): one every 250 m or so, at most 60.
+     */
+    val aheadArrows: List<RouteArrow>
+        get() {
+            val from = frontMeters ?: 0.0
+            val step = maxOf(250.0, (route.lengthMeters - from) / 60)
+            return generateSequence(from + step / 2) { it + step }
+                .takeWhile { it < route.lengthMeters - 50 }
+                .map { RouteArrow(route.pointAt(it), route.headingAt(it)) }
+                .toList()
+        }
+
+    /** The meeting point, each stop and the finish, for markers on the map. */
+    val routeMarkers: List<RouteMarker>
+        get() = routeMarkersFor(Place(meetingPointName, route.start), stops, Place(destinationName, destination))
+
     // --- Handing the drive to Waze or Google Maps ---
 
     /** Where you are on the route: your car, or the leader's if you're only watching. */
@@ -235,3 +292,20 @@ fun formatGap(gap: Gap): String {
 
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"
+
+enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH }
+
+/** A place on the route the maps mark with an icon: a pin, a fuel pump, a flag. */
+data class RouteMarker(val name: String, val location: LatLng, val kind: MarkerKind)
+
+fun routeMarkersFor(meetingPoint: Place, stops: List<Place>, finish: Place): List<RouteMarker> =
+    listOf(RouteMarker(meetingPoint.name, meetingPoint.location, MarkerKind.MEETING_POINT)) +
+        stops.map { RouteMarker(it.name, it.location, if (looksLikeFuel(it.name)) MarkerKind.FUEL else MarkerKind.STOP) } +
+        RouteMarker(finish.name, finish.location, MarkerKind.FINISH)
+
+private val FUEL_WORDS = listOf("fuel", "petrol", "esso", "shell", "caltex", "spc", "sinopec", "gas station", "petronas")
+
+internal fun looksLikeFuel(name: String): Boolean = name.lowercase().let { n -> FUEL_WORDS.any { it in n } }
+
+/** A direction arrow on the route: where, and which way it points (degrees from north). */
+data class RouteArrow(val location: LatLng, val heading: Double)

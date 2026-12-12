@@ -27,7 +27,7 @@ icon, iPhone 1024 px icon), so they never drift apart. Change the shapes there a
 | | Android | iPhone |
 |---|---|---|
 | Library | MapLibre Native (open source, BSD) | Apple MapKit |
-| Tiles | OpenFreeMap "liberty" (light) and "dark" | Apple's |
+| Tiles | OpenFreeMap "positron" (quiet light) and "dark" | Apple's, `emphasis: .muted` |
 | 3D | buildings from the style; the dark style gets ours (`RoadMap3D.kt`) | `.realistic` elevation, Apple's 3D buildings |
 | Cost / account | free, no key, no account | free with the app |
 
@@ -42,6 +42,20 @@ Notes:
   them above the bottom panel.
 - Other options looked at: Mapbox (needs an account and a key, paid above a free tier), Google Maps
   3D (needs a Google Cloud account with billing), deck.gl (web only).
+
+### What the map shows
+
+- **Route progress:** road every car has passed is grey; the road ahead is bright green with white
+  arrows; the stretch the convoy covers (last car to front car) is wider, green when together and
+  amber when spread out.
+- **Markers:** 📍 meeting point, ⛽ fuel stop (a stop whose name says fuel, petrol, Shell, Esso…),
+  ☕ other stops, 🏁 finish. The shared code decides which (`routeMarkersFor` in `Convoy.kt`).
+- **Cars:** a badge with the driver's initial in their colour, an arrowhead the way they drive
+  (none while parked at the meeting point), and "lead" / "last" under the front and back cars.
+  Cars glide between updates (about 1 s) instead of jumping.
+- **Route previews** on each meet in the list and on the meet page. Android draws a still picture
+  with MapLibre's snapshotter; where that comes back empty (the emulator) it uses a small map that
+  can't be moved. iPhone uses MKMapSnapshotter.
 
 ## Turn-by-turn directions
 
