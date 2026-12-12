@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Working name only; pick the real name before launch -->
-    <string name="app_name">Regroup</string>
+    <string name="app_name">Karte</string>
 </resources>

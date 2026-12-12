@@ -4,13 +4,13 @@ Same words for both stores where they allow it. Limits are each store's own.
 
 ## Name and subtitle
 
-- **App name (both, 30 characters max):** Regroup: Convoy Drives
+- **App name (both, 30 characters max):** Karte: Convoy Drives
 - **App Store subtitle (30 max):** Drive together. Nobody lost.
 - **Google Play short description (80 max):** Plan group drives and see every car in the convoy live, so nobody gets left behind.
 
 ## Description (both stores)
 
-Driving somewhere as a group? Regroup keeps the convoy together.
+Driving somewhere as a group? Karte keeps the convoy together.
 
 **Plan the meet**
 Set the meeting point, stops and finish, pick a time and share the invite link. Everyone answers

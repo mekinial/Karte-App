@@ -1,8 +1,8 @@
-# Regroup privacy policy
+# Karte privacy policy
 
 _Draft, 12 December 2026. Not yet reviewed by a lawyer; see the notes at the end._
 
-Regroup helps a group of cars drive together: it plans a meet, shows who's coming, and during the
+Karte helps a group of cars drive together: it plans a meet, shows who's coming, and during the
 drive shows where each car in the convoy is so nobody gets left behind. This page says what the app
 collects to do that, who can see it, and how to remove it.
 
@@ -56,7 +56,7 @@ but nobody can sign in to it again.
 
 ## Children
 
-Regroup is for drivers and isn't meant for anyone under 18.
+Karte is for drivers and isn't meant for anyone under 18.
 
 ## Changes and contact
 

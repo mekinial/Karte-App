@@ -248,7 +248,7 @@ struct MeetDetailView: View {
                 .controlSize(.large)
                 // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                 .disabled(!meet.demo && mine != .going)
-                ShareLink(item: "Join \"\(meet.title)\" on Regroup: \(meet.inviteLink)") {
+                ShareLink(item: "Join \"\(meet.title)\" on Karte: \(meet.inviteLink)") {
                     Text("Invite").frame(minHeight: 34)
                 }
                 .buttonStyle(.bordered)

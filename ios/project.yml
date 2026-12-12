@@ -26,7 +26,7 @@ targets:
     info:
       path: Regroup/Info.plist
       properties:
-        CFBundleDisplayName: Regroup
+        CFBundleDisplayName: Karte
         UILaunchScreen: {}
         # Portrait and sideways (many phones sit sideways in a car mount); not upside down.
         UISupportedInterfaceOrientations:
@@ -39,15 +39,15 @@ targets:
           - comgooglemapsurl
           - waze
         # Shown when the app asks for location on the convoy screen.
-        NSLocationWhenInUseUsageDescription: Regroup shows your car to the rest of the convoy while you drive together, until you end the convoy. This continues while Waze or Google Maps is open.
+        NSLocationWhenInUseUsageDescription: Karte shows your car to the rest of the convoy while you drive together, until you end the convoy. This continues while Waze or Google Maps is open.
         # Keeps sharing with the convoy while Waze or Google Maps is in front. Started only by Start convoy.
         UIBackgroundModes:
           - location
-        # Invite links: regroup://meet/<id>. Swap for Universal Links once there is a website.
+        # Invite links: karte://meet/<id>. Swap for Universal Links once there is a website.
         CFBundleURLTypes:
           - CFBundleURLName: com.example.regroup.invite
             CFBundleURLSchemes:
-              - regroup
+              - karte
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:

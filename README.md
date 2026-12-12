@@ -1,6 +1,7 @@
-# Regroup: convoy app starter (iPhone + CarPlay, Android + Android Auto)
+# Karte: convoy app starter (iPhone + CarPlay, Android + Android Auto)
 
-"Regroup" is a working name only. Pick the real name before launch, and change the
+The app is called **Karte**. Some code names inside still say "regroup" (folders, packages, the Xcode
+project); users never see them. Before launch, change the
 `com.example.regroup` app id on both platforms (the stores refuse `com.example.*`).
 
 ## How it's laid out
@@ -16,7 +17,7 @@
 
 - **Meets:** a list of upcoming meets, and a page for each with the route, who is going, a
   car cap, RSVP (Going / Maybe / Can't make it), Waze or Google Maps to the meeting point,
-  and an Invite button that shares a `regroup://meet/<id>` link that opens the meet.
+  and an Invite button that shares a `karte://meet/<id>` link that opens the meet.
   Organisers can create a meet (name, day and time, start, a stop, finish, car limit, notes).
 - **Convoy screen:** a map of the convoy (your car in blue, cut-off cars in red, cars that
   lost signal in grey), a green or red banner saying whether the convoy is together, how far
@@ -80,6 +81,6 @@ Meets, RSVPs and live convoys run on Supabase (`docs/BACKEND.md`). Each phone si
 
 ## Licence
 
-Regroup is free software under the **GNU Affero General Public License v3.0** (see `LICENSE`). You may use, change and share it, but if you run a changed version as a service for others, you must publish your changes under the same licence.
+Karte is free software under the **GNU Affero General Public License v3.0** (see `LICENSE`). You may use, change and share it, but if you run a changed version as a service for others, you must publish your changes under the same licence.
 
 The Supabase address and key in `shared/.../core/Cloud.kt` are the project's *publishable* key, which ships inside the app by design. The data is protected by the database's access rules (`supabase/`), not by keeping that key secret.

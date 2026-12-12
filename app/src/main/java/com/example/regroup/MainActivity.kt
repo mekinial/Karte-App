@@ -60,14 +60,14 @@ class MainActivity : ComponentActivity() {
         openFromLink(intent)
     }
 
-    /** Invite links look like regroup://meet/<id>; the location notification opens the convoy. */
+    /** Invite links look like karte://meet/<id>; the location notification opens the convoy. */
     private fun openFromLink(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_CONVOY) {
             screen = PhoneScreen.Convoy
             return
         }
         val uri = intent?.data ?: return
-        if (uri.scheme == "regroup" && uri.host == "meet") {
+        if (uri.scheme == "karte" && uri.host == "meet") {
             val id = uri.lastPathSegment ?: return
             // A shared meet may still be loading; its page waits for it.
             screen = PhoneScreen.MeetDetail(id)

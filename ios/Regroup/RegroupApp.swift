@@ -32,9 +32,9 @@ struct RegroupApp: App {
             .tint(Brand.green)
             // Lets the screenshot test take the same pictures in dark mode.
             .preferredColorScheme(ProcessInfo.processInfo.environment["REGROUP_DARK"] == "1" ? .dark : nil)
-            // Invite links look like regroup://meet/<id>.
+            // Invite links look like karte://meet/<id>.
             .onOpenURL { url in
-                guard url.scheme == "regroup", url.host == "meet" else { return }
+                guard url.scheme == "karte", url.host == "meet" else { return }
                 let id = url.lastPathComponent
                 // A shared meet may still be loading; its page waits for it.
                 router.path = [.meet(id)]

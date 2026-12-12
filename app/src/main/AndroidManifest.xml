@@ -36,12 +36,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Invite links: regroup://meet/<id>. Swap for an https App Link once there is a website. -->
+            <!-- Invite links: karte://meet/<id>. Swap for an https App Link once there is a website. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="regroup" android:host="meet" />
+                <data android:scheme="karte" android:host="meet" />
             </intent-filter>
         </activity>
 

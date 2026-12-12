@@ -153,7 +153,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     ) { Text("Start convoy", style = MaterialTheme.typography.titleMedium) }
                     OutlinedButton(
                         onClick = {
-                            val text = "Join \"${meet.title}\" on Regroup: ${meet.inviteLink}"
+                            val text = "Join \"${meet.title}\" on Karte: ${meet.inviteLink}"
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                             context.startActivity(Intent.createChooser(send, "Invite drivers"))
                         },

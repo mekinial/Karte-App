@@ -45,7 +45,7 @@ enum MeetReminders {
 }
 
 /// Shows reminders while the app is open, and opens the meet when one is tapped
-/// (through the same regroup://meet/<id> link that invites use).
+/// (through the same karte://meet/<id> link that invites use).
 final class ReminderTapHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = ReminderTapHandler()
 
@@ -63,7 +63,7 @@ final class ReminderTapHandler: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         if let id = response.notification.request.content.userInfo["meetId"] as? String,
-           let url = URL(string: "regroup://meet/\(id)") {
+           let url = URL(string: "karte://meet/\(id)") {
             DispatchQueue.main.async { UIApplication.shared.open(url) }
         }
         completionHandler()

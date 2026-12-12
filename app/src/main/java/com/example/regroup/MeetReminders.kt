@@ -60,7 +60,7 @@ object MeetReminders {
         }
         val open = PendingIntent.getActivity(
             context, meetId.hashCode(),
-            Intent(Intent.ACTION_VIEW, Uri.parse("regroup://meet/$meetId"), context, MainActivity::class.java),
+            Intent(Intent.ACTION_VIEW, Uri.parse("karte://meet/$meetId"), context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL)
@@ -82,7 +82,7 @@ class ReminderReceiver : BroadcastReceiver() {
             context,
             meetId,
             intent.getStringExtra("title") ?: "Your meet starts soon",
-            intent.getStringExtra("text") ?: "Open Regroup for the details.",
+            intent.getStringExtra("text") ?: "Open Karte for the details.",
         )
     }
 }

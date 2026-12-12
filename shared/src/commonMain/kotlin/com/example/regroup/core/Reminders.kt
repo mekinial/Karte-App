@@ -18,7 +18,7 @@ object Reminders {
                 meetId = meet.id,
                 atEpochMs = at,
                 title = if (meet.startsAtEpochMs - nowEpochMs > LEAD_MS) "${meet.title} starts in an hour" else "${meet.title} starts soon",
-                text = "Meet at ${meet.meetingPoint.name}. Open Regroup to start the convoy when you arrive.",
+                text = "Meet at ${meet.meetingPoint.name}. Open Karte to start the convoy when you arrive.",
             )
         }
 

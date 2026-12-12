@@ -72,7 +72,7 @@ final class TurnByTurn: ObservableObject {
             .withJsonOptions(options: ["units": "kilometers", "language": "en-GB"])
         // The public server asks apps to say who they are.
         let settings = URLSessionConfiguration.default
-        settings.httpAdditionalHeaders = ["User-Agent": "Regroup/0.1 (convoy app, development)"]
+        settings.httpAdditionalHeaders = ["User-Agent": "Karte/0.1 (convoy app, development)"]
         settings.timeoutIntervalForRequest = 20
         let made = try FerrostarCore(
             wellKnownRouteProvider: routes,
@@ -98,7 +98,7 @@ final class TurnByTurn: ObservableObject {
                 let core = try makeCore()
                 location.startUpdating()
                 guard let here = await firstFix() else {
-                    fail("Waiting for your location. Check Location is on for Regroup, then try again.")
+                    fail("Waiting for your location. Check Location is on for Karte, then try again.")
                     return
                 }
                 let waypoints = targets.map {

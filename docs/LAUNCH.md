@@ -1,6 +1,6 @@
 # Launch checklist
 
-Things to sort out before Regroup is in the app stores. Checked 12 December 2026.
+Things to sort out before Karte is in the app stores. Checked 12 December 2026.
 
 ## Must do
 

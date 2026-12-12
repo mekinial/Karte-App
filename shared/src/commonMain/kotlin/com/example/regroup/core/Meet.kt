@@ -50,10 +50,10 @@ data class Meet(
 
     /** What a calendar entry for this meet says. */
     val calendarNotes: String
-        get() = listOf(notes, "Open in Regroup: $inviteLink").filter { it.isNotBlank() }.joinToString("\n\n")
+        get() = listOf(notes, "Open in Karte: $inviteLink").filter { it.isNotBlank() }.joinToString("\n\n")
 
     /** Link people tap to open this meet in the app. */
-    val inviteLink: String get() = "regroup://meet/$id"
+    val inviteLink: String get() = "karte://meet/$id"
 
     /**
      * [driver]'s answer. Shared meets match by account ([userId]), so two drivers with the same

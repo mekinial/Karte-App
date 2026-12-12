@@ -60,7 +60,7 @@ Notes:
 
 ## Turn-by-turn directions
 
-"Navigate to …" on the convoy screen gives spoken turn-by-turn directions inside Regroup, through
+"Navigate to …" on the convoy screen gives spoken turn-by-turn directions inside Karte, through
 every stop still ahead to the finish. Waze and Google Maps stay one tap below it.
 
 | | |

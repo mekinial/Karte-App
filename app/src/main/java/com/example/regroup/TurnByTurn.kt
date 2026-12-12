@@ -99,7 +99,7 @@ object TurnByTurn {
         val http = OkHttpClient.Builder()
             .callTimeout(20, TimeUnit.SECONDS)
             // The public server asks apps to say who they are.
-            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", "Regroup/0.1 (convoy app, development)").build()) }
+            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", "Karte/0.1 (convoy app, development)").build()) }
             .build()
             .toOkHttpClientProvider()
         val routes = WellKnownRouteProvider.Valhalla(VALHALLA_URL, "auto", null)
