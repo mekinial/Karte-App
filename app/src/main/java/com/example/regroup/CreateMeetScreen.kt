@@ -59,7 +59,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
 
     Scaffold { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(12.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).readableWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             TextButton(onClick = onCancel) { Text("Cancel") }

@@ -96,6 +96,31 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The main screens with the phone sideways, as in many car mounts.
+    func testLandscapeScreens() {
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        snap("L1 Meet list, sideways")
+        app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
+        sleep(1)
+        snap("L2 Meet page, sideways")
+        let start = app.buttons["Start convoy"].firstMatch
+        if start.waitForExistence(timeout: 3) {
+            start.tap()
+            sleep(3)
+            app.tap() // lets the permission monitor answer a prompt, if one is showing
+            snap("L3 Convoy gathering, sideways")
+            let setOff = app.buttons["Set off now"].firstMatch
+            if setOff.waitForExistence(timeout: 3) {
+                setOff.tap()
+                sleep(3)
+                snap("L4 Convoy driving, sideways")
+            }
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     private func snap(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name

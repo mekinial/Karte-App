@@ -13,7 +13,8 @@
 - **Thumb reach**: the main action of each screen (Start convoy, Set off, Create meet) sits at the bottom. On the meet page, Start convoy and Invite are pinned there on both phones.
 - **One main action per screen**: Waze and Google Maps are a quiet link line ("To the start:" on the meet page, "Or open in" in the convoy), never buttons beside the main action.
 - **Meet page order**: your answer (Going / Maybe / Can't, Add to calendar), then the route, then who's going. The QR code is one tap away (Show QR code), not taking up the page.
-- **Convoy screen = sat-nav**: full-screen 3D map, status floating on top, controls in a bottom panel.
+- **Convoy screen = sat-nav**: full-screen 3D map, status floating on top, controls in a bottom panel. Sideways (landscape, as in many car mounts) the controls move to a panel down the left and the quick calls go two by two, so the map keeps the full height.
+- **Sideways and dark**: both phones work sideways; lists and forms keep a readable width (640 dp at most on Android). Dark mode follows the phone, including a switch while the app is open.
 
 ## Logo
 

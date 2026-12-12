@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -144,3 +146,10 @@ fun SectionLabel(text: String) {
 
 @Suppress("unused")
 private val keepArrangement = Arrangement.spacedBy(0.dp)
+
+/**
+ * Keeps a screen's content to a readable width, centred, so lists and forms don't stretch across
+ * the whole screen when the phone is sideways (or on a tablet). Put it after any scroll modifier,
+ * so the whole screen still scrolls.
+ */
+fun Modifier.readableWidth(): Modifier = this.wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp)

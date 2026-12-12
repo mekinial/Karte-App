@@ -46,6 +46,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -77,12 +89,19 @@ fun ConvoyScreen(onBack: () -> Unit) {
     // and the controls sit in a panel at the bottom within thumb reach.
     var topPx by remember { mutableIntStateOf(0) }
     var bottomPx by remember { mutableIntStateOf(0) }
+    var sidePx by remember { mutableIntStateOf(0) }
+    // Sideways (as many phones sit in a car mount), the controls move to a side panel on the left so
+    // the map keeps the full height instead of a thin strip between the banner and the panel.
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val sideWidth = 360.dp
     Box(Modifier.fillMaxSize()) {
-        RoadMap3D(state, Modifier.fillMaxSize(), topPx, bottomPx, guide)
+        RoadMap3D(state, Modifier.fillMaxSize(), topPx = topPx, bottomPx = if (landscape) WindowInsets.navigationBars.getBottom(LocalDensity.current) else bottomPx, leftPx = if (landscape) sidePx else 0, guide = guide)
 
         Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topPx = it.height }
-                .statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.align(Alignment.TopEnd).fillMaxWidth().padding(start = if (landscape) sideWidth else 0.dp)
+                .onSizeChanged { topPx = it.height }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -100,16 +119,20 @@ fun ConvoyScreen(onBack: () -> Unit) {
         }
 
         Surface(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            if (landscape) Modifier.align(Alignment.TopStart).width(sideWidth).fillMaxHeight().onSizeChanged { sidePx = it.width }
+            else Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height },
+            shape = if (landscape) RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             tonalElevation = 2.dp,
             shadowElevation = 12.dp,
         ) {
             Column(
-                Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+                (if (landscape) Modifier.verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+                else Modifier.navigationBarsPadding())
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
+                if (!landscape) Box(
                     Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp)
                         .clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant),
                 )
@@ -145,11 +168,23 @@ fun ConvoyScreen(onBack: () -> Unit) {
                             onMaps = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
                         )
                         // Quick calls: one tap, big targets, the same order as on the car screen.
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
-                            QuickCall("Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
-                            QuickCall("Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
-                            QuickCall("Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
+                        // In the narrower side panel (landscape) they go two by two so no word is cut off.
+                        if (landscape) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
+                                QuickCall("Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                QuickCall("Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                                QuickCall("Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                QuickCall("Regroup", Modifier.weight(1f)) { ConvoySession.requestRegroup() }
+                                QuickCall("Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                                QuickCall("Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                                QuickCall("Pulled over", Modifier.weight(1.3f)) { ConvoySession.sendQuickCall("Pulled over") }
+                            }
                         }
                     }
                 }

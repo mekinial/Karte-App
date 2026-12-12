@@ -11,6 +11,10 @@ struct ConvoyView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var camera: MapCameraPosition = .automatic
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    /// Sideways the screen is short, so the controls move to a side panel and the map keeps its height.
+    private var sideways: Bool { verticalSize == .compact }
 
     var body: some View {
         let state = store.state
@@ -61,12 +65,24 @@ struct ConvoyView: View {
             .padding(.top, 4)
         }
         .safeAreaInset(edge: .bottom) {
-            controls(state)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity)
-                .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
+            if !sideways {
+                controls(state)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
+            }
+        }
+        // Sideways: the same controls in a panel down the left, the full height of the screen.
+        .safeAreaInset(edge: .leading, spacing: 0) {
+            if sideways {
+                ScrollView {
+                    controls(state).padding(16)
+                }
+                .frame(width: 330)
+                .background(.regularMaterial, in: UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous))
+            }
         }
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -145,8 +161,11 @@ struct ConvoyView: View {
                 }
                 otherApps(waze: URL(string: state.wazeUrl)!) { openGoogleMaps(state.googleMapsUrl) }
 
-                // Quick calls: one tap, big targets, the same order as on the car screen.
-                HStack(spacing: 6) {
+                // Quick calls: one tap, big targets, the same order as on the car screen. In the
+                // narrower side panel they go two by two, so no word is shrunk or cut off.
+                let grid = sideways ? [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+                    : Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
+                LazyVGrid(columns: grid, spacing: 6) {
                     quickButton("Regroup") { ConvoySession.shared.requestRegroup() }
                     quickButton("Fuel") { quickCall("Need fuel") }
                     quickButton("Stop") { quickCall("Need a stop") }

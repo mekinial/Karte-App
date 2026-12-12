@@ -28,8 +28,11 @@ targets:
       properties:
         CFBundleDisplayName: Regroup
         UILaunchScreen: {}
+        # Portrait and sideways (many phones sit sideways in a car mount); not upside down.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # Lets the app check whether Waze or Google Maps is installed.
         LSApplicationQueriesSchemes:
           - comgooglemaps

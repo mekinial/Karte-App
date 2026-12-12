@@ -52,12 +52,13 @@ private const val CARS_SOURCE = "regroup-cars"
 private const val NAV_SOURCE = "regroup-directions"
 
 @Composable
-/** [topPx] and [bottomPx]: how much of the map is covered by panels, so the convoy and the map credits stay in view. */
+/** [topPx], [bottomPx] and [leftPx] (the side panel in landscape): how much of the map is covered by panels, so the convoy and the map credits stay in view. */
 fun RoadMap3D(
     state: ConvoyState,
     modifier: Modifier = Modifier,
     topPx: Int = 0,
     bottomPx: Int = 0,
+    leftPx: Int = 0,
     guide: TurnByTurn.Guidance = TurnByTurn.Guidance(),
 ) {
     val context = LocalContext.current
@@ -92,7 +93,7 @@ fun RoadMap3D(
     }
 
     AndroidView(factory = { view }, modifier = modifier, update = {
-        holder.insets(topPx, bottomPx)
+        holder.insets(topPx, bottomPx, leftPx)
         holder.show(state, guide)
     })
 }
@@ -108,14 +109,19 @@ private class MapHolder(private val dark: Boolean) {
     private var firstCamera = true
     private var top = 0
     private var bottom = 0
+    private var left = 0
+    private var baseAttrLeft = -1 // the map's own left margins, before any side panel
+    private var baseLogoLeft = 0
 
-    fun insets(topPx: Int, bottomPx: Int) {
+    fun insets(topPx: Int, bottomPx: Int, leftPx: Int = 0) {
         top = topPx
         bottom = bottomPx
+        left = leftPx
         map?.uiSettings?.let { ui ->
             // OpenStreetMap's credit must stay readable: keep it just above the bottom panel.
-            ui.setAttributionMargins(ui.attributionMarginLeft, 0, 0, bottomPx + 8)
-            ui.setLogoMargins(ui.logoMarginLeft, 0, 0, bottomPx + 8)
+            if (baseAttrLeft < 0) { baseAttrLeft = ui.attributionMarginLeft; baseLogoLeft = ui.logoMarginLeft }
+            ui.setAttributionMargins(baseAttrLeft + leftPx, 0, 0, bottomPx + 8)
+            ui.setLogoMargins(baseLogoLeft + leftPx, 0, 0, bottomPx + 8)
         }
     }
 
@@ -262,7 +268,7 @@ private class MapHolder(private val dark: Boolean) {
                 .zoom(17.0)
                 .tilt(60.0)
                 .bearing(guide.heading ?: map.cameraPosition.bearing)
-                .padding(0.0, top.toDouble(), 0.0, bottom.toDouble())
+                .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
                 .build()
             map.easeCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
             firstCamera = false
@@ -276,7 +282,7 @@ private class MapHolder(private val dark: Boolean) {
             .zoom(if (state.isGathering) 16.5 else 15.5)
             .tilt(if (state.isGathering) 45.0 else 60.0)
             .bearing(if (state.isGathering) map.cameraPosition.bearing else bearing(at, ahead))
-            .padding(0.0, top.toDouble(), 0.0, bottom.toDouble())
+            .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
             .build()
         if (firstCamera) {
             firstCamera = false
