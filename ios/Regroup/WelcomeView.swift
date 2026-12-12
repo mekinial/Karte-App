@@ -9,6 +9,7 @@ struct WelcomeView: View {
     @State private var name = ""
     @State private var car = ""
     @FocusState private var focused: Bool
+    @State private var recovering = false
 
     var body: some View {
         ScrollView {
@@ -51,6 +52,11 @@ struct WelcomeView: View {
                 .tint(Brand.green)
                 .controlSize(.large)
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                Button("Already have an account? Get it back") { recovering = true }
+                    .font(.body.weight(.semibold))
+                    .tint(Brand.green)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .frame(maxWidth: 560, alignment: .leading)
             .padding(.horizontal, 24)
@@ -59,6 +65,11 @@ struct WelcomeView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $recovering) {
+            NavigationStack {
+                EmailCodeView(flow: .recover, showsCancel: true) { recovering = false }
+            }
+        }
     }
 
     private func point(_ emoji: String, _ title: String, _ body: String) -> some View {

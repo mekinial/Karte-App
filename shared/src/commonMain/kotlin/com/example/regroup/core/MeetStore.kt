@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -37,7 +38,12 @@ data class Account(
     val notice: String? = null,
     /** Your data was just deleted: nothing shared is left, so reminders for shared meets go too. */
     val deleted: Boolean = false,
-)
+    /** The email this account is linked to, masked ("k•••@example.com"); null for a guest account. See [AccountLink]. */
+    val maskedEmail: String? = null,
+) {
+    /** Whether this account can be got back on another phone with its email. */
+    val isLinked: Boolean get() = maskedEmail != null
+}
 
 /**
  * The meets this phone knows about: meets from the backend once signed in, plus practice meets
@@ -50,6 +56,7 @@ object MeetStore {
     private val loaded = MutableStateFlow(false)
     private val connecting = MutableStateFlow(false)
     private var listening: Job? = null
+    private var connectJob: Job? = null
     private const val FIRST_RETRY_MS = 5_000L
     private const val MAX_RETRY_MS = 60_000L
     private var retryDelayMs = FIRST_RETRY_MS / 2
@@ -89,10 +96,11 @@ object MeetStore {
     /** Signs in (as a guest the first time) and loads meets from the backend. Safe to call again to retry. */
     fun connect() {
         if (!connecting.compareAndSet(expect = false, update = true)) return
-        sharedScope.launch {
+        connectJob = sharedScope.launch {
             try {
                 val c = cloud ?: Cloud.create().also { cloud = it }
                 c.signIn()
+                _account.update { it.copy(maskedEmail = c.refreshedLinkedEmail()?.let(AccountEmail::mask)) }
                 val profile = c.myProfile()
                 if (profile == null) {
                     _account.update { it.copy(needsProfile = true, notice = null) }
@@ -164,6 +172,29 @@ object MeetStore {
                 onDone(plain(e))
             }
         }
+    }
+
+    /** The account on this phone was just linked to an email (see [AccountLink]). */
+    internal fun emailLinked(maskedEmail: String) {
+        _account.update { it.copy(maskedEmail = maskedEmail) }
+    }
+
+    /**
+     * This phone just signed in to another account (see [AccountLink]): forget the old account's
+     * meets and load the new one's name, car and meets. Never touches a convoy: [AccountLink]
+     * refuses to switch while one is running, as ending it now would act as the new account.
+     */
+    internal suspend fun switchedAccount() {
+        // Stop the old account's work first, so only one connect runs and the old live list is closed.
+        connectJob?.cancelAndJoin()
+        connectJob = null
+        listening?.cancelAndJoin()
+        listening = null
+        _meets.update { list -> list.filter { it.demo } }
+        _account.value = Account(me = Profile(ConvoySimulator.ME, ""))
+        connecting.value = false
+        retryDelayMs = FIRST_RETRY_MS / 2
+        connect()
     }
 
     /** Reloads the list whenever anyone changes a meet or an answer. Reconnects by itself. */

@@ -105,6 +105,15 @@ signal, is always drawn.
 
 A new driver sees a welcome screen (what Karte does, in three lines) with their name and car on
 the same page, instead of a bare name prompt over the meet list.
+Under "Let's go", "Already have an account? Get it back" brings back an account from another phone.
+
+## Keep my account
+
+No sign-up to start; an email is optional. In the profile sheet (Change, next to your name),
+"Keep my account" links an email with a 6-digit code (no password), and the sheet then reads
+"Linked to k•••@example.com". "Get it back" warns first what the account now on the phone leaves
+behind. Both phones use the same words, checks and error messages (`AccountLink.kt` in shared).
+The app never nags about it.
 
 ## Release build
 

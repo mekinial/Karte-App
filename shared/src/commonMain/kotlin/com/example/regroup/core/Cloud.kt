@@ -57,6 +57,9 @@ class Cloud(private val client: SupabaseClient) {
 
     val userId: String? get() = client.auth.currentUserOrNull()?.id
 
+    /** For linking an email and getting an account back (AccountLink.kt). */
+    internal val auth: Auth get() = client.auth
+
     /** Signs in as a guest if this phone isn't signed in yet. Returns the account id. */
     suspend fun signIn(): String {
         client.auth.awaitInitialization()

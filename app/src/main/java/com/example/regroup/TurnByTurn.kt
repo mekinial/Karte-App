@@ -2,7 +2,9 @@ package com.example.regroup
 
 import android.content.Context
 import android.util.Log
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.LatLng
+import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.NavPoint
 import com.example.regroup.core.TurnByTurnText
 import com.stadiamaps.ferrostar.core.AndroidSystemLocationProvider
@@ -21,6 +23,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -81,14 +86,26 @@ object TurnByTurn {
         val arrived: Boolean = false,
         val problem: String? = null,
         val muted: Boolean = false,
-    )
+        /** Where the directions lead ("Woodlands waterfront"), for the notification. */
+        val to: String = "",
+    ) {
+        /** Directions are on (or loading), so GPS fixes must keep coming with the screen off. */
+        val needsLocation: Boolean get() = LocationNotice.directionsNeedLocation(active, arrived, problem)
+    }
 
     private val _guidance = MutableStateFlow(Guidance())
     val guidance: StateFlow<Guidance> = _guidance.asStateFlow()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Everything that writes [guidance] runs on the main thread, in order. [session] goes up with each
+     * start and stop, so a result from directions already stopped (a slow route request) is dropped.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var session = 0
     private var job: Job? = null
     private var stateJob: Job? = null
+    private var endJob: Job? = null
+    private var arrivedJob: Job? = null
     private var core: FerrostarCore? = null
     private var location: AndroidSystemLocationProvider? = null
     private var speech: AndroidTtsObserver? = null
@@ -115,26 +132,43 @@ object TurnByTurn {
         return FerrostarCore(routes, http, provider, config).also { core = it }
     }
 
-    /** Directions through [targets] in order (the next stop, the ones after, then the finish). */
-    fun start(context: Context, targets: List<NavPoint>) {
+    /**
+     * Directions through [targets] in order (the next stop, the ones after, then the finish), to the
+     * place named [to]. Call it while the app is on screen: it starts [LocationShareService], which
+     * keeps GPS fixes and spoken directions coming with the screen off. That service sends your
+     * position to the convoy only while [ConvoySession.wantsLocation]; for a watcher it stays here.
+     */
+    fun start(context: Context, targets: List<NavPoint>, to: String) {
         if (targets.isEmpty()) return
         val core = core(context)
         job?.cancel()
-        _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted)
+        stateJob?.cancel()
+        arrivedJob?.cancel()
+        arrivedJob = null
+        val mine = ++session
+        _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted, to = to)
+        LocationShareService.start(context)
+        // Directions end with the convoy, also with the screen off (the convoy screen isn't watching then).
+        endJob?.cancel()
+        endJob = scope.launch {
+            ConvoySession.state.first { it.isEnded }
+            stop()
+        }
         job = scope.launch {
             try {
                 val here = firstFix() ?: run {
-                    fail("Waiting for your location. Check location is on, then try again.")
+                    fail(mine, "Waiting for your location. Check location is on, then try again.")
                     return@launch
                 }
                 // Pass-through points shape a scenic route: driven through, never announced as an arrival.
                 val waypoints = targets.map {
                     Waypoint(GeographicCoordinate(it.location.lat, it.location.lng), if (it.passThrough) WaypointKind.VIA else WaypointKind.BREAK)
                 }
-                val route = core.getRoutes(here, waypoints).firstOrNull() ?: run {
-                    fail("No road route found. Try Waze or Google Maps.")
+                val route = withContext(Dispatchers.IO) { core.getRoutes(here, waypoints) }.firstOrNull() ?: run {
+                    fail(mine, "No road route found. Try Waze or Google Maps.")
                     return@launch
                 }
+                if (mine != session) return@launch
                 val voice = speech ?: AndroidTtsObserver(context.applicationContext).also {
                     it.start()
                     speech = it
@@ -143,19 +177,24 @@ object TurnByTurn {
                 core.spokenInstructionObserver = CleanSpeech(voice, context.applicationContext)
                 core.startNavigation(route)
                 stateJob?.cancel()
-                stateJob = scope.launch { core.state.collect { show(it) } }
+                stateJob = scope.launch { core.state.collect { show(mine, it) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e // stopped while loading: show nothing
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't start directions", e)
-                fail("Couldn't get directions (no internet?). Try Waze or Google Maps.")
+                fail(mine, "Couldn't get directions (no internet?). Try Waze or Google Maps.")
             }
         }
     }
 
+    /** Call on the main thread (the screen, the notification's service and the jobs here all do). */
     fun stop() {
+        session++
         job?.cancel()
         stateJob?.cancel()
+        endJob?.cancel()
+        arrivedJob?.cancel()
+        arrivedJob = null
         core?.stopNavigation()
         speech?.stopAndClearQueue()
         _guidance.value = Guidance(muted = _guidance.value.muted)
@@ -166,7 +205,8 @@ object TurnByTurn {
         _guidance.value = _guidance.value.copy(muted = muted)
     }
 
-    private fun fail(problem: String) {
+    private fun fail(mine: Int, problem: String) {
+        if (mine != session) return
         _guidance.value = _guidance.value.copy(loading = false, problem = problem)
     }
 
@@ -191,8 +231,10 @@ object TurnByTurn {
         }
     }
 
-    private fun show(state: NavigationState) {
+    private fun show(mine: Int, state: NavigationState) {
+        if (mine != session) return
         val muted = _guidance.value.muted
+        val to = _guidance.value.to
         val line = state.routeGeometry.map { LatLng(it.lat, it.lng) }
         _guidance.value = when (val trip = state.tripState) {
             is TripState.Navigating -> {
@@ -215,9 +257,18 @@ object TurnByTurn {
                     heading = snapped.courseOverGround?.degrees?.toDouble(),
                     rerouting = state.isCalculatingNewRoute,
                     muted = muted,
+                    to = to,
                 )
             }
-            is TripState.Complete -> Guidance(active = true, arrived = true, instruction = "You've arrived", arrow = "◎", line = line, muted = muted)
+            is TripState.Complete -> {
+                // Arrived: the GPS (and the background service) stop a little later by themselves, so a
+                // phone in a pocket isn't kept awake for hours. The card stays until then.
+                if (arrivedJob == null) arrivedJob = scope.launch {
+                    delay(LocationNotice.ARRIVED_STOP_MS)
+                    if (mine == session) stop()
+                }
+                Guidance(active = true, arrived = true, instruction = "You've arrived", arrow = "◎", line = line, muted = muted, to = to)
+            }
             is TripState.Idle -> _guidance.value
         }
     }
