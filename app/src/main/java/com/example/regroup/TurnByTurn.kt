@@ -2,6 +2,7 @@ package com.example.regroup
 
 import android.content.Context
 import android.util.Log
+import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.LatLng
 import com.example.regroup.core.NavPoint
 import com.example.regroup.core.TurnByTurnText
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -81,7 +83,12 @@ object TurnByTurn {
         val arrived: Boolean = false,
         val problem: String? = null,
         val muted: Boolean = false,
-    )
+        /** Where the directions lead ("Woodlands waterfront"), for the notification. */
+        val to: String = "",
+    ) {
+        /** Directions are on (or loading), so GPS fixes must keep coming with the screen off. */
+        val needsLocation: Boolean get() = active && problem == null
+    }
 
     private val _guidance = MutableStateFlow(Guidance())
     val guidance: StateFlow<Guidance> = _guidance.asStateFlow()
@@ -89,6 +96,7 @@ object TurnByTurn {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var stateJob: Job? = null
+    private var endJob: Job? = null
     private var core: FerrostarCore? = null
     private var location: AndroidSystemLocationProvider? = null
     private var speech: AndroidTtsObserver? = null
@@ -115,12 +123,24 @@ object TurnByTurn {
         return FerrostarCore(routes, http, provider, config).also { core = it }
     }
 
-    /** Directions through [targets] in order (the next stop, the ones after, then the finish). */
-    fun start(context: Context, targets: List<NavPoint>) {
+    /**
+     * Directions through [targets] in order (the next stop, the ones after, then the finish), to the
+     * place named [to]. Call it while the app is on screen: it starts [LocationShareService], which
+     * keeps GPS fixes and spoken directions coming with the screen off. That service sends your
+     * position to the convoy only while [ConvoySession.wantsLocation]; for a watcher it stays here.
+     */
+    fun start(context: Context, targets: List<NavPoint>, to: String) {
         if (targets.isEmpty()) return
         val core = core(context)
         job?.cancel()
-        _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted)
+        _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted, to = to)
+        LocationShareService.start(context)
+        // Directions end with the convoy, also with the screen off (the convoy screen isn't watching then).
+        endJob?.cancel()
+        endJob = scope.launch(Dispatchers.Main) {
+            ConvoySession.state.first { it.isEnded }
+            stop()
+        }
         job = scope.launch {
             try {
                 val here = firstFix() ?: run {
@@ -156,6 +176,7 @@ object TurnByTurn {
     fun stop() {
         job?.cancel()
         stateJob?.cancel()
+        endJob?.cancel()
         core?.stopNavigation()
         speech?.stopAndClearQueue()
         _guidance.value = Guidance(muted = _guidance.value.muted)
@@ -193,6 +214,7 @@ object TurnByTurn {
 
     private fun show(state: NavigationState) {
         val muted = _guidance.value.muted
+        val to = _guidance.value.to
         val line = state.routeGeometry.map { LatLng(it.lat, it.lng) }
         _guidance.value = when (val trip = state.tripState) {
             is TripState.Navigating -> {
@@ -215,9 +237,10 @@ object TurnByTurn {
                     heading = snapped.courseOverGround?.degrees?.toDouble(),
                     rerouting = state.isCalculatingNewRoute,
                     muted = muted,
+                    to = to,
                 )
             }
-            is TripState.Complete -> Guidance(active = true, arrived = true, instruction = "You've arrived", arrow = "◎", line = line, muted = muted)
+            is TripState.Complete -> Guidance(active = true, arrived = true, instruction = "You've arrived", arrow = "◎", line = line, muted = muted, to = to)
             is TripState.Idle -> _guidance.value
         }
     }
