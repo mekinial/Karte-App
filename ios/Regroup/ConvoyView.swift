@@ -13,6 +13,7 @@ struct ConvoyView: View {
     @State private var camera: MapCameraPosition = .automatic
     /// Which way the map faces (degrees from north), so arrows and car pointers can turn to match it.
     @State private var mapHeading: Double = 0
+    @State private var panelHeight: CGFloat = 220
     @Environment(\.verticalSizeClass) private var verticalSize
 
     /// Sideways the screen is short, so the controls move to a side panel and the map keeps its height.
@@ -111,14 +112,17 @@ struct ConvoyView: View {
         .safeAreaInset(edge: .bottom) {
             if !sideways {
                 // On a small iPhone or with large text the controls scroll, so the map keeps at least half the screen.
-                ViewThatFits(in: .vertical) {
+                // The panel is as tall as its controls (measured), and scrolls only past half the screen.
+                ScrollView {
                     controls(state)
-                    ScrollView { controls(state) }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 8)
+                        .background(GeometryReader { g in Color.clear.preference(key: PanelHeight.self, value: g.size.height) })
                 }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 8)
-                    .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onPreferenceChange(PanelHeight.self) { panelHeight = $0 }
+                    .frame(height: min(panelHeight, UIScreen.main.bounds.height * 0.5))
                     .frame(maxWidth: .infinity)
                     .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous))
             }
@@ -581,4 +585,10 @@ private struct ReportNote: View {
             .onChange(of: ahead.report) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
             .accessibilityAddTraits(.updatesFrequently)
     }
+}
+
+/// The measured height of the convoy's bottom controls, so their panel can hug them.
+private struct PanelHeight: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
