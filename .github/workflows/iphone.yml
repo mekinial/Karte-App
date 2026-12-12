@@ -52,7 +52,7 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID"
           # Answer the location question up front, as a driver would.
-          xcrun simctl privacy "$UDID" grant location com.example.regroup || true
+          xcrun simctl privacy "$UDID" grant location com.mekinial.karte || true
           xcrun simctl location "$UDID" set 1.2834,103.8607 || true
 
       - name: Build the app and walk through its screens

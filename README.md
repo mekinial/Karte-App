@@ -1,8 +1,7 @@
 # Karte: convoy app starter (iPhone + CarPlay, Android + Android Auto)
 
 The app is called **Karte**. Some code names inside still say "regroup" (folders, packages, the Xcode
-project); users never see them. Before launch, change the
-`com.example.regroup` app id on both platforms (the stores refuse `com.example.*`).
+project); users never see them. The app id the stores know is `com.mekinial.karte` on both phones.
 
 ## How it's laid out
 

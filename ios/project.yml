@@ -2,7 +2,7 @@
 # Build the shared Kotlin code first: `./gradlew :shared:assembleSharedDebugXCFramework` from the repo root.
 name: Regroup
 options:
-  bundleIdPrefix: com.example
+  bundleIdPrefix: com.mekinial
   deploymentTarget:
     iOS: "17.0"
 # Turn-by-turn directions (open source, BSD). 0.47.2 matches the Android app's version.
@@ -45,7 +45,7 @@ targets:
           - location
         # Invite links: karte://meet/<id>. Swap for Universal Links once there is a website.
         CFBundleURLTypes:
-          - CFBundleURLName: com.example.regroup.invite
+          - CFBundleURLName: com.mekinial.karte.invite
             CFBundleURLSchemes:
               - karte
         UIApplicationSceneManifest:
@@ -62,7 +62,7 @@ targets:
     settings:
       base:
         # Placeholder id: change it before applying for CarPlay or publishing.
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.regroup
+        PRODUCT_BUNDLE_IDENTIFIER: com.mekinial.karte
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
@@ -83,7 +83,7 @@ targets:
       - RegroupUITests
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.regroup.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.mekinial.karte.uitests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:

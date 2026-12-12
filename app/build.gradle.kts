@@ -5,12 +5,12 @@ plugins {
 }
 
 android {
-    // Placeholder id: Google Play refuses com.example.*, so rename before publishing.
+    // The app id the stores know (com.mekinial.karte). The code package keeps its old name; users never see it.
     namespace = "com.example.regroup"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.regroup"
+        applicationId = "com.mekinial.karte"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
