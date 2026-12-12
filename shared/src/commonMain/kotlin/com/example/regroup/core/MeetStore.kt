@@ -177,7 +177,9 @@ object MeetStore {
         val c = cloud ?: return
         if (!_account.value.online) return
         try {
-            val fromBackend = c.meets(Clock.System.now().toEpochMilliseconds())
+            // Invites only add a label, so the list still loads if they can't be read.
+            val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
+            val fromBackend = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
@@ -300,6 +302,29 @@ object MeetStore {
             }
         }
     }
+
+    /** Whether you can invite past drivers to [meet]: your shared meet, not started yet, while online. */
+    fun canInvitePastDrivers(meet: Meet, nowEpochMs: Long): Boolean =
+        Invites.canInvite(meet, isMine(meet), _account.value.online, nowEpochMs)
+
+    /**
+     * Invites everyone who came on your earlier drives to [meetId]. [onResult] (on a background
+     * thread) gets the words to show: "Invited 6 drivers", or why it didn't work.
+     */
+    fun invitePastDrivers(meetId: String, onResult: (String) -> Unit) {
+        val c = cloud
+        if (c == null || !_account.value.online) return onResult(Invites.errorText("you're offline"))
+        sharedScope.launch {
+            try {
+                onResult(Invites.resultText(c.invitePastDrivers(meetId)))
+            } catch (e: Throwable) {
+                onResult(Invites.errorText(plain(e)))
+            }
+        }
+    }
+
+    /** "Invited by Aisha" on a meet you were invited to and haven't answered yet, else null. */
+    fun invitedLabel(meet: Meet): String? = Invites.label(meet, answered = myRsvp(meet) != null)
 
     /** The same, for Kotlin callers. */
     suspend fun routeFor(draft: MeetDraft): List<LatLng>? {

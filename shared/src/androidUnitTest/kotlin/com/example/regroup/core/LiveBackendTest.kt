@@ -100,6 +100,21 @@ class LiveBackendTest {
             assertEquals(listOf("Test follower"), past.came.filter { it.arrived }.map { it.name })
             assertTrue(follower.pastDrives(stamp + 2 * 86_400_000).none { it.meetId == id }, "only the organiser sees it")
 
+            // Invite past drivers: the organiser invites who came to their next meet.
+            val next = "zz-live-test-next-$stamp"
+            leader.createMeet(draft.copy(id = next, title = "Live test, next"))
+            assertTrue(runCatching { follower.invitePastDrivers(next) }.isFailure, "only the organiser can invite")
+            assertEquals(0, leader.invitePastDrivers(id), "drivers who already answered aren't invited")
+            assertEquals(1, leader.invitePastDrivers(next), "the follower came; the organiser and the outsider aren't invited")
+            assertEquals(0, leader.invitePastDrivers(next), "nobody is invited twice")
+            assertEquals("Test leader $stamp", follower.myInvites()[next])
+            assertTrue(outsider.myInvites().isEmpty(), "invites are private to the invited driver")
+            val seen = Invites.applyTo(follower.meets(stamp), follower.myInvites()).first { it.id == next }
+            assertEquals("Invited by Test leader $stamp", Invites.label(seen, answered = false))
+            assertTrue(follower.rsvp(next, RsvpStatus.MAYBE, "GR86"))
+            assertEquals(0, leader.invitePastDrivers(next))
+            leader.deleteMeet(next)
+
             a.stop(); b.stop()
             leader.deleteMeet(id)
             assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")

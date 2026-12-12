@@ -217,6 +217,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     )
                 }
             }
+            InvitedPill(meet)
             if (meet.notes.isNotBlank()) Text(meet.notes, style = MaterialTheme.typography.bodyLarge)
             if (meet.demo) {
                 Pill("Practice meet: only on this phone, and its convoy is simulated", signals.warningSurface, signals.onWarningSurface)
@@ -296,6 +297,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             if (MeetStore.isMine(meet)) {
+                InvitePastDriversButton(meet)
                 var editing by remember { mutableStateOf(false) }
                 TextButton(onClick = { editing = true }) { Text("Edit time, cars or notes") }
                 if (editing) EditMeetDialog(meet) { editing = false }
@@ -374,6 +376,7 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
                     maxLines = 2,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    InvitedPill(meet)
                     val s = signals
                     when (mine) {
                         RsvpStatus.GOING -> Pill("You're going", s.together, s.onSignal)

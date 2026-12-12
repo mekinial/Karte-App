@@ -225,6 +225,7 @@ struct MeetDetailView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                if MeetStore.shared.invitedLabel(meet: meet) != nil { InvitedPill(meet: meet) }
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
                 if meet.demo {
                     Text("Practice meet: only on this phone, and its convoy is simulated.")
@@ -284,6 +285,7 @@ struct MeetDetailView: View {
             }
             if MeetStore.shared.isMine(meet: meet) {
                 Section {
+                    InvitePastDriversRow(meet: meet)
                     Button("Edit time, cars or notes") { editing = true }
                     Button("Cancel this meet", role: .destructive) { confirmingCancel = true }
                 }
@@ -396,6 +398,7 @@ private struct MeetRow: View {
                     Text("\(time) · \(meet.meetingPoint.name) → \(meet.destination.name)")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     HStack(spacing: 6) {
+                        InvitedPill(meet: meet)
                         if mine == .going { Pill(text: "You're going", fill: Brand.together, ink: .white) }
                         if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
                         if meet.isFull {
