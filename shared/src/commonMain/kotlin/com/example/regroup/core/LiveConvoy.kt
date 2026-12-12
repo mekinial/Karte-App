@@ -13,6 +13,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** One car's position, as each phone sends it to the rest of the convoy. */
 data class PositionUpdate(
@@ -158,12 +162,19 @@ class LiveConvoy(
      * doesn't know turns up, so someone who said Going after the convoy started is let in.
      */
     private val latestGoing: (suspend () -> List<Rsvp>)? = null,
+    /** Times how often [latestGoing] is asked. Not the wall clock, which can jump. */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     // Who may be in this convoy: car id to the name the meet knows them by. Only meets from the
     // backend (whose answers carry account ids) are checked; practice meets have no accounts.
     private val checksRoster = meet.going.any { it.userId.isNotEmpty() }
     private val roster = MutableStateFlow(rosterOf(meet.going))
-    private var lastRosterAskAt: Long? = null
+    // The positions and messages collectors both ask for the Going list; this guards the three below.
+    private val rosterLock = Mutex()
+    private var lastRosterAsk: TimeMark? = null
+    private var rosterAskScheduled = false
+    // Messages from cars not (yet) in the Going list, oldest first, kept until the list is asked again.
+    private val waitingForRoster = ArrayDeque<ConvoyMessage>()
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
@@ -371,21 +382,33 @@ class LiveConvoy(
      * A message from the channel. In a meet from the backend it must come from a car in the meet,
      * and is shown under the name the meet knows that car by, not the name it claims.
      */
-    private fun onRemoteMessage(raw: ConvoyMessage) {
+    private suspend fun onRemoteMessage(raw: ConvoyMessage) {
         val clean = ConvoyInput.message(raw, clock()) ?: return
-        val m = if (checksRoster) {
-            val name = roster.value[clean.carId]
-            if (name == null) {
-                if (clean.carId.isNotEmpty()) askForLatestGoing()
+        if (!checksRoster) return onMessage(clean)
+        if (clean.carId.isEmpty()) return
+        if (clean.carId !in roster.value) {
+            // Maybe someone who said Going after the convoy started: keep it (a few at most) until
+            // the latest Going list is in, so their Set off or road report isn't lost.
+            val waiting = rosterLock.withLock {
+                if (clean.carId in roster.value) return@withLock false
+                if (waitingForRoster.size >= MAX_WAITING_MESSAGES) waitingForRoster.removeFirst()
+                waitingForRoster.addLast(clean)
+                true
+            }
+            if (waiting) {
+                askForLatestGoing()
                 return
             }
-            // Only the organiser can end the convoy for everyone: an End signed by another car is plainly not theirs.
-            if (clean.kind == ConvoyMessage.END && leaderCarId != null && clean.carId != leaderCarId) return
-            clean.copy(from = name)
-        } else {
-            clean
         }
-        onMessage(m)
+        deliverFromRoster(clean)
+    }
+
+    /** Shows [clean] under the meet's name for its car, if the car is in the meet. */
+    private fun deliverFromRoster(clean: ConvoyMessage) {
+        val name = roster.value[clean.carId] ?: return
+        // Only the organiser can end the convoy for everyone: an End signed by another car is plainly not theirs.
+        if (clean.kind == ConvoyMessage.END && leaderCarId != null && clean.carId != leaderCarId) return
+        onMessage(clean.copy(from = name))
     }
 
     /**
@@ -393,7 +416,7 @@ class LiveConvoy(
      * is ignored (and nobody else can move it on your screen). In a meet from the backend, positions
      * from a car that isn't going are dropped, and the meet's name for the car is shown.
      */
-    private fun onRemotePosition(raw: PositionUpdate) {
+    private suspend fun onRemotePosition(raw: PositionUpdate) {
         val clean = ConvoyInput.position(raw, clock()) ?: return
         if (clean.carId == myCarId) return
         val update = if (checksRoster) {
@@ -409,15 +432,31 @@ class LiveConvoy(
         onPosition(update)
     }
 
-    private fun askForLatestGoing() {
+    /**
+     * Asks the backend for the meet's latest Going list: at once, or (asked less than
+     * [ROSTER_ASK_MS] ago) once that time is up, so a car turning up just after another still gets
+     * its turn. Only one ask is waiting or under way at a time.
+     */
+    private suspend fun askForLatestGoing() {
         val ask = latestGoing ?: return
-        val now = clock()
-        val last = lastRosterAskAt
-        if (last != null && now - last < ROSTER_ASK_MS) return
-        lastRosterAskAt = now
+        val wait = rosterLock.withLock {
+            if (rosterAskScheduled) return
+            rosterAskScheduled = true
+            val since = lastRosterAsk?.elapsedNow() ?: return@withLock Duration.ZERO
+            (ROSTER_ASK_MS.milliseconds - since).coerceAtLeast(Duration.ZERO)
+        }
         scope.launch {
-            val going = runCatching { ask() }.getOrNull() ?: return@launch
-            roster.update { it + rosterOf(going) }
+            if (wait > Duration.ZERO) delay(wait)
+            rosterLock.withLock { lastRosterAsk = timeSource.markNow() }
+            val going = runCatching { ask() }.getOrNull()
+            val ready = rosterLock.withLock {
+                rosterAskScheduled = false
+                if (going != null) roster.update { it + rosterOf(going) }
+                val known = waitingForRoster.filter { it.carId in roster.value }
+                waitingForRoster.removeAll(known)
+                known
+            }
+            ready.forEach { deliverFromRoster(it) }
         }
     }
 
@@ -504,5 +543,7 @@ class LiveConvoy(
         const val GATHER_SHARE_METERS = 2_000.0
         /** How often an unknown car may make this phone ask the backend for the meet's latest Going list. */
         const val ROSTER_ASK_MS = 30_000L
+        /** Messages from unknown cars kept while the Going list is asked again. */
+        const val MAX_WAITING_MESSAGES = 20
     }
 }

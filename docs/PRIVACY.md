@@ -15,7 +15,7 @@ collects to do that, who can see it, and how to remove it.
 | The name and car you type in (for example "Kai", "Civic Type R") | So other drivers in your meets know who you are | Until you change it or delete your account |
 | Meets you create: title, time, meeting point, stops, finish, route, notes | To show the meet to the people you invite | Until you delete the meet or your account |
 | Your answers to meets (going, maybe, can't) | To show the organiser and other drivers who's coming | Until you change it, the meet is deleted, or you delete your account |
-| Each convoy of a meet: when it started and ended, and which driver started it | To show whether a convoy is running, and to stop one meet starting convoys over and over | Until the meet is deleted (or the organiser's account, which deletes their meets). If the driver who started it deletes their account, the convoy stays but no longer says who started it |
+| Each convoy of a meet: when it started and ended, and which driver started it | To show whether a convoy is running and who started it | Until the meet is deleted (or the organiser's account, which deletes their meets). If the driver who started it deletes their account, the convoy stays but no longer says who started it |
 | That you drove in a meet's convoy, when you set off, and whether and when you reached the finish | So the organiser can see who came (Past drives) | Until the meet or your account is deleted |
 | Invites to meets: which meet, who invited you and when | So a meet you were invited to shows "Invited by" and the organiser's name | Until the meet, your account or the organiser's account is deleted |
 | Your live location, speed and the time, while you're sharing in a convoy | To show your car on the other drivers' maps and warn if someone falls behind | **Not stored.** Sent live to the drivers in that convoy only, then gone |
@@ -69,11 +69,11 @@ The app runs on these services, which handle data on our behalf:
   limited time.
 - **Maps:** on Android, map pictures come from **OpenFreeMap**; on iPhone, from **Apple Maps**. They
   see which map area is being loaded and your internet address, as any website would.
-- **Road routes for meets:** when a meet is created or its places change, the meeting point, stops,
+- **Road routes for meets:** while a meet is being planned or edited, and when it is saved, its meeting point, stops,
   pass-through points and finish are sent to OSRM's public route server (`router.project-osrm.org`)
   to work out the road between them. Nothing about you or where you are is sent, only those places.
-- **Turn-by-turn directions:** only if you turn on directions in a convoy. **Your current position**
-  and the places still ahead (the next stops and the finish) are sent to the public **Valhalla**
+- **Turn-by-turn directions:** only if you turn on directions in a convoy. **Your current position and
+  direction of travel** and the places still ahead (the next stops and the finish) are sent to the public **Valhalla**
   route server run by FOSSGIS (`valhalla1.openstreetmap.de`, servers in Germany). This happens when
   directions start, and again each time you leave the route and directions are worked out again
   ("rerouting"). Like any website, it also sees your internet address. Nothing is sent when

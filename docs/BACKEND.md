@@ -144,7 +144,7 @@ Supabase CLI), then turn on anonymous sign-ins (below).
    message: any driver let into `convoy:<id>` (anyone going) can put another going driver's car id
    on a position or message. For now each phone checks what arrives (`ConvoyInput` and `LiveConvoy`):
    positions and messages are kept only from cars in the meet's Going list (asked for again, at most
-   every 30 s, when an unknown car turns up), shown under the name the meet has for that car, texts
+   every 30 s, when an unknown car turns up; up to 20 of its messages wait for the answer), shown under the name the meet has for that car, texts
    are cut to 200 characters, positions off the map are dropped, speeds kept within 0-400 km/h and
    times no more than a minute ahead; an End carrying a car id other than the organiser's is dropped,
    and an End is still only believed once `convoys.ended_at` says so. Messages without a car id

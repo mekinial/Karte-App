@@ -2,8 +2,11 @@ package com.example.regroup.core
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
+import kotlin.time.TimeSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,11 +28,18 @@ class ConvoyInputTest {
     private val route = meet.route
     private fun along(m: Double) = route.pointAt(m)
 
-    private fun convoy(backend: ConvoyBackend, scope: kotlinx.coroutines.CoroutineScope, latestGoing: (suspend () -> List<Rsvp>)? = null) =
-        LiveConvoy(
-            "c1", meet, backend, scope, clock = { 1_000L }, myCarId = "u-ben", myName = "Ben",
-            leaderCarId = "u-aisha", latestGoing = latestGoing,
-        )
+    private fun convoy(
+        backend: ConvoyBackend,
+        scope: kotlinx.coroutines.CoroutineScope,
+        latestGoing: (suspend () -> List<Rsvp>)? = null,
+        timeSource: TimeSource = TimeSource.Monotonic,
+        startPhase: ConvoyPhase = ConvoyPhase.DRIVING,
+        isEndedInBackend: (suspend () -> Boolean)? = null,
+    ) = LiveConvoy(
+        "c1", meet, backend, scope, clock = { 1_000L }, myCarId = "u-ben", myName = "Ben",
+        leaderCarId = "u-aisha", startPhase = startPhase, isEndedInBackend = isEndedInBackend,
+        latestGoing = latestGoing, timeSource = timeSource,
+    )
 
     @Test
     fun positionsFromCarsNotGoingAreDropped() = runTest {
@@ -158,19 +168,79 @@ class ConvoyInputTest {
     fun someoneWhoSaidGoingAfterTheStartIsLetIn() = runTest {
         val backend = InMemoryConvoyBackend()
         var asked = 0
-        val live = convoy(backend, backgroundScope, latestGoing = {
+        var going = meet.going + Rsvp("Mo", "Golf", RsvpStatus.GOING, "u-mo")
+        val live = convoy(backend, backgroundScope, timeSource = testTimeSource, latestGoing = {
             asked++
-            meet.going + Rsvp("Mo", "Golf", RsvpStatus.GOING, "u-mo")
+            going
         })
         live.start()
         runCurrent()
         backend.publish("c1", PositionUpdate("u-mo", "Mo", along(400.0), 50.0, 1_000))
         runCurrent() // the first is dropped while the convoy asks who's going now
         backend.publish("c1", PositionUpdate("u-mo", "Mo", along(420.0), 50.0, 1_000))
-        backend.publish("c1", PositionUpdate("u-stranger", "X", along(420.0), 50.0, 1_000))
+        going = going + Rsvp("Zed", "Mini", RsvpStatus.GOING, "u-zed") // says Going just after
+        backend.publish("c1", PositionUpdate("u-zed", "Zed", along(420.0), 50.0, 1_000))
         runCurrent()
         assertEquals(listOf("u-mo"), live.state.value.cars.map { it.id })
         assertEquals(1, asked, "unknown cars ask the backend at most every ${LiveConvoy.ROSTER_ASK_MS} ms")
+
+        // The second unknown car isn't forgotten: one ask is made once the 30 s are up.
+        advanceTimeBy(LiveConvoy.ROSTER_ASK_MS + 1)
+        runCurrent()
+        assertEquals(2, asked)
+        backend.publish("c1", PositionUpdate("u-zed", "Zed", along(430.0), 50.0, 1_000))
+        runCurrent()
+        assertEquals(setOf("u-mo", "u-zed"), live.state.value.cars.map { it.id }.toSet())
+    }
+
+    @Test
+    fun aLateJoinersMessageIsShownOnceTheGoingListIsIn() = runTest {
+        val backend = InMemoryConvoyBackend()
+        val live = convoy(backend, backgroundScope, timeSource = testTimeSource, latestGoing = {
+            meet.going + Rsvp("Mo", "Golf", RsvpStatus.GOING, "u-mo")
+        })
+        live.start()
+        runCurrent()
+        backend.send("c1", ConvoyMessage("Mo", "Running 5 min late", 1_000, carId = "u-mo"))
+        backend.send("c1", ConvoyMessage("X", "Spam", 1_000, carId = "u-stranger"))
+        runCurrent()
+        assertEquals(listOf("Mo: Running 5 min late"), live.state.value.messages)
+    }
+
+    @Test
+    fun theOrganisersRealEndEndsTheConvoy() = runTest {
+        val backend = InMemoryConvoyBackend()
+        val live = convoy(backend, backgroundScope, isEndedInBackend = { true })
+        live.start()
+        runCurrent()
+        backend.send("c1", ConvoyMessage("Aisha", "Ended the convoy", 1_000, ConvoyMessage.END, carId = "u-aisha"))
+        runCurrent()
+        assertTrue(live.state.value.isEnded)
+    }
+
+    @Test
+    fun everyoneGoingCheckingInSetsOff() = runTest {
+        val backend = InMemoryConvoyBackend()
+        val live = convoy(backend, backgroundScope, startPhase = ConvoyPhase.GATHERING)
+        live.start()
+        runCurrent()
+        assertEquals(setOf("u-aisha", "u-ben"), live.state.value.cars.map { it.id }.toSet())
+        assertTrue(live.updateMyPosition(meet.meetingPoint.location))
+        backend.publish("c1", PositionUpdate("u-aisha", "Aisha", meet.meetingPoint.location, 0.0, 1_000))
+        runCurrent()
+        assertEquals(ConvoyPhase.DRIVING, live.state.value.phase)
+        assertEquals(setOf("u-aisha", "u-ben"), live.state.value.checkedInIds)
+    }
+
+    @Test
+    fun yourOwnChatComesBackUnderYourName() = runTest {
+        val backend = InMemoryConvoyBackend()
+        val live = convoy(backend, backgroundScope)
+        live.start()
+        runCurrent()
+        live.sendQuickCall("Pulled over")
+        runCurrent()
+        assertEquals(listOf("Ben: Pulled over"), live.state.value.messages)
     }
 
     @Test
