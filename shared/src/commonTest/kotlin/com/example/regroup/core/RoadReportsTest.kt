@@ -70,4 +70,11 @@ class RoadReportsTest {
         assertTrue(kotlin.math.abs(got.metersAlongRoute - 1500.0) < 30)
         assertEquals("Aisha: 🚓 Police reported", b.state.value.messages.first())
     }
+
+    @Test
+    fun aReportRightAheadDoesNotSayZeroMetres() {
+        val r = RoadReport(ReportKind.HAZARD, "Aisha", 100.0, 0)
+        assertEquals("⚠️ Hazard just ahead, reported by Aisha", ReportAhead(r, 40.0).text)
+        assertEquals("⚠️ Hazard 50 m ahead, reported by Aisha", ReportAhead(r, 60.0).text)
+    }
 }

@@ -23,7 +23,10 @@ data class RoadReport(
 data class ReportAhead(val report: RoadReport, val metersAhead: Double) {
     /** "🚓 Police 800 m ahead, reported by Aisha" */
     val text: String
-        get() = "${report.kind.emoji} ${report.kind.label} ${formatDistance(roundedMeters)} ahead, reported by ${report.from}"
+        get() = "${report.kind.emoji} ${report.kind.label} $where, reported by ${report.from}"
+
+    /** "800 m ahead", or "just ahead" when it is closer than 50 m (rounding would say "0 m"). */
+    private val where: String get() = if (metersAhead < 50) "just ahead" else "${formatDistance(roundedMeters)} ahead"
 
     private val roundedMeters: Double get() = if (metersAhead < 1000) (metersAhead / 50).toInt() * 50.0 else metersAhead
 }
