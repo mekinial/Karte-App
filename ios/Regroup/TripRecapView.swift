@@ -138,9 +138,11 @@ struct RecapShare: View {
                             message: Text(recap.shareText),
                             preview: SharePreview("Trip recap", image: Image(uiImage: picture))
                         ) {
-                            Text("Share recap").font(.headline).frame(minHeight: 30)
+                            Text("Share recap").font(.headline).foregroundStyle(Brand.onGreenSoft).frame(minHeight: 30)
                         }
+                        // Tonal, as on Android: "Back to meets" stays the one filled button on this screen.
                         .buttonStyle(.borderedProminent)
+                        .tint(Brand.greenSoft)
                     }
                 }
             }

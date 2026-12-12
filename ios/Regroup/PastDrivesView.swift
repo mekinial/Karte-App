@@ -5,7 +5,9 @@ import SwiftUI
 struct PastDrivesView: View {
     @State private var drives: [PastDrive]?
     @State private var problem: String?
+    @State private var loading = false
     @State private var open: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -31,10 +33,12 @@ struct PastDrivesView: View {
                 ForEach(drives, id: \.meetId) { drive in
                     Section { driveRows(drive) }
                 }
-            } else if let problem {
+            } else if let problem, !loading {
                 Section {
                     Text(problem)
+                    // Clears the error and shows the spinner while it loads again.
                     Button("Try again") { Task { await load() } }
+                        .frame(minHeight: 44)
                 }
             } else {
                 Section {
@@ -50,26 +54,26 @@ struct PastDrivesView: View {
     @ViewBuilder
     private func driveRows(_ drive: PastDrive) -> some View {
         let expanded = open.contains(drive.meetId)
+        // With large text the headline gets its own line, so the meet's name isn't squeezed.
+        let largeText = typeSize >= .accessibility1
         Button {
             if expanded { open.remove(drive.meetId) } else { open.insert(drive.meetId) }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(dateText(drive).uppercased())
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(drive.title).font(.headline).lineLimit(2)
+                if largeText {
+                    titleBlock(drive)
+                    headline(drive)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        titleBlock(drive)
+                        Spacer()
+                        headline(drive)
                     }
-                    Spacer()
-                    Text(drive.headline)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(drive.convoyStarted ? Brand.green : .secondary)
                 }
                 HStack {
                     Text(drive.detail).font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
-                    if !drive.came.isEmpty || !drive.noShows.isEmpty {
+                    if drive.hasPeople {
                         Text(expanded ? "Hide" : "Who")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(Brand.green)
@@ -77,39 +81,80 @@ struct PastDrivesView: View {
                 }
             }
             .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(drive.spokenLabel)
+        .accessibilityHint(drive.hasPeople ? drive.spokenHint(expanded: expanded) : "")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(drive.hasPeople ? (expanded ? "Expanded" : "Collapsed") : "")
         if expanded {
             if !drive.came.isEmpty {
+                SectionLabel(text: "Came")
                 ForEach(Array(drive.came.enumerated()), id: \.offset) { _, d in
                     PersonRow(
                         name: d.name,
                         car: d.car,
-                        dot: d.arrived ? Brand.together : Brand.gathering,
+                        // Amber: came but didn't reach the finish (the "watch the gap" colour).
+                        dot: d.arrived ? Brand.together : Brand.spread,
                         note: d.arrived ? "Reached the finish" : "Didn't reach the finish"
                     )
                 }
             }
-            ForEach(Array(drive.noShows.enumerated()), id: \.offset) { _, name in
-                PersonRow(name: name, car: "", dot: Color(.systemGray3), note: "No show")
+            if !drive.noShows.isEmpty {
+                SectionLabel(text: "Said going, didn't come")
+                ForEach(Array(drive.noShows.enumerated()), id: \.offset) { _, name in
+                    PersonRow(name: name, car: "", dot: Color(.systemGray3), note: "No show")
+                }
             }
         }
     }
 
-    private func dateText(_ drive: PastDrive) -> String {
-        Date(timeIntervalSince1970: TimeInterval(drive.startsAtEpochMs) / 1000)
-            .formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
+    private func titleBlock(_ drive: PastDrive) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // The same "SUN 14 DEC 2026" as Android, from the shared code.
+            Text(drive.dateText)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(drive.title).font(.headline).lineLimit(2)
+        }
+    }
+
+    private func headline(_ drive: PastDrive) -> some View {
+        Text(drive.headline)
+            .font(.title3.weight(.bold))
+            // Green only when everyone who drove reached the finish (green means "together").
+            .foregroundStyle(drive.headlineIsGood ? Brand.together : Color.primary)
     }
 
     private func load() async {
+        await MainActor.run {
+            problem = nil
+            loading = true
+        }
         let (list, error): ([PastDrive]?, String?) = await withCheckedContinuation { done in
             MeetStore.shared.loadPastDrives { list, error in done.resume(returning: (list, error)) }
         }
         await MainActor.run {
             if let list { drives = list }
             problem = error
+            loading = false
         }
+    }
+}
+
+/// "CAME", "SAID GOING, DIDN'T COME": the same small headings as Android.
+private struct SectionLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -131,6 +176,7 @@ private struct PersonRow: View {
             Spacer()
             Text(note).font(.caption).foregroundStyle(.secondary)
         }
+        .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
     }
 }

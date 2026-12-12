@@ -16,6 +16,11 @@ struct CreateMeetView: View {
     @State private var notes = ""
     @State private var tried = false
 
+    init() {
+        // 15-minute steps in the time picker, the same as Android's Start time buttons (StartTimes in shared).
+        UIDatePicker.appearance().minuteInterval = Int(StartTimes.shared.STEP_MINUTES)
+    }
+
     private var draft: MeetDraft {
         MeetDraft(
             title: title,
@@ -32,18 +37,21 @@ struct CreateMeetView: View {
 
     var body: some View {
         let problems = draft.problems(nowEpochMs: Self.nowMs())
+        // The same sections, in the same order, as Android: When, Route, Cars and notes.
         Form {
             Section {
                 TextField("Name", text: $title)
-                DatePicker("Starts", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+            }
+            Section("When") {
+                DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
             }
             Section("Route") {
                 placePicker("Meet at", $start, optional: false)
-                placePicker("Stop on the way", $stop, optional: true)
+                placePicker("Stop on the way (optional)", $stop, optional: true)
                 placePicker("Finish", $finish, optional: false)
                 RouteShaperView(start: start, stops: stop.map { [$0] } ?? [], finish: finish, via: $via, loaded: $loaded)
             }
-            Section {
+            Section("Cars and notes") {
                 Stepper(
                     "Most cars: \(maxCars)",
                     value: $maxCars,
@@ -54,13 +62,13 @@ struct CreateMeetView: View {
                     .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
                     .lineLimit(2...5)
             }
-            if tried && !problems.isEmpty {
-                Section {
-                    ForEach(problems, id: \.self) { Text($0).foregroundStyle(.red) }
+        }
+        // The main action is pinned at the bottom within thumb reach, as on Android and the meet page.
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                if tried {
+                    ForEach(problems, id: \.self) { Text($0).font(.subheadline).foregroundStyle(Brand.cutOff) }
                 }
-            }
-            // The form's one action, drawn as a filled button (as on Android) rather than a row of text.
-            Section {
                 Button {
                     tried = true
                     if let meet = MeetStore.shared.create(
@@ -76,9 +84,12 @@ struct CreateMeetView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
         .navigationTitle("New meet")
     }

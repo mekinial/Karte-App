@@ -120,8 +120,8 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
                 items(meets, key = { it.id }) { meet ->
                     MeetCard(meet) { onOpen(meet.id) }
                 }
-                // Organisers look back at who came; it needs the backend, so only while online.
-                if (account.online) {
+                // Organisers look back at who came: shown only to organisers, and only while online (it needs the backend).
+                if (MeetStore.showsPastDrives(account, meets)) {
                     item(key = "past-drives") { PastDrivesRow(onPastDrives) }
                 }
             }
@@ -399,7 +399,7 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
                     InvitedPill(meet)
                     val s = signals
                     when (mine) {
-                        RsvpStatus.GOING -> Pill("You're going", s.together, s.onSignal)
+                        RsvpStatus.GOING -> Pill("You're going", s.togetherPill, s.onSignal)
                         RsvpStatus.MAYBE -> Pill("Maybe", s.warningSurface, s.onWarningSurface)
                         else -> {}
                     }

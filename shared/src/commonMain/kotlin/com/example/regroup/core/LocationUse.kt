@@ -39,12 +39,41 @@ object LocationNotice {
         else -> null
     }
 
-    /** Where directions started now lead: the meeting point while gathering, else the finish. */
-    fun directionsTarget(state: ConvoyState): String =
-        if (state.isGathering) state.meetingPointName else state.destinationName
+    /**
+     * Where directions started now lead first: the meeting point while gathering, else the next stop
+     * still ahead, else the finish. The same place the "Navigate to …" button names.
+     */
+    fun directionsTarget(state: ConvoyState): String = state.nextTargetName
 
-    fun text(use: LocationUse, convoyTitle: String, directionsTo: String): Text = when (use) {
-        LocationUse.SHARING -> Text("Sharing your location", "With $convoyTitle until you end the convoy", "End convoy")
+    /**
+     * The name of the place directions are heading for once under way: the meeting point, a stop or
+     * the finish within [WAYPOINT_MATCH_METERS] of [point] (the next waypoint the directions drive
+     * to), or null when [point] isn't one of them (a pass-through point, say).
+     */
+    fun placeAt(state: ConvoyState, point: LatLng): String? {
+        val places = buildList {
+            add(state.meetingPointName to state.route.points.first())
+            state.stops.forEach { add(it.name to it.location) }
+            add(state.destinationName to state.destination)
+        }
+        return places
+            .map { (name, at) -> name to distanceMeters(at, point) }
+            .filter { (_, d) -> d <= WAYPOINT_MATCH_METERS }
+            .minByOrNull { (_, d) -> d }
+            ?.first
+    }
+
+    /** How close a directions waypoint must be to a named place to be called by its name. */
+    const val WAYPOINT_MATCH_METERS = 150.0
+
+    /** [endLabel] is the notification's button while sharing: "End convoy", or "Leave convoy" (see [EndConvoyText]). */
+    fun text(
+        use: LocationUse,
+        convoyTitle: String,
+        directionsTo: String,
+        endLabel: String = EndConvoyText.END_FOR_EVERYONE.button,
+    ): Text = when (use) {
+        LocationUse.SHARING -> Text("Sharing your location", "With $convoyTitle until you end the convoy", endLabel)
         LocationUse.DIRECTIONS -> Text(
             if (directionsTo.isBlank()) "Directions" else "Directions to ${directionsTo.trim()}",
             "Your location stays on this phone",

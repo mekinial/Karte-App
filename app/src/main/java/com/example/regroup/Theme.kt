@@ -40,18 +40,23 @@ data class SignalColors(
     val onSignal: Color,
     val warningSurface: Color,
     val onWarningSurface: Color,
+    /** Behind small white text ("You're going"): dark enough for 4.5:1 in both modes (5.4:1). */
+    val togetherPill: Color,
 )
 
 private val LightSignals = SignalColors(
     together = Brand.Green, gathering = Brand.Blue, spread = Color(0xFFB86E00), cutOff = Color(0xFFC62828),
     ended = Color(0xFF5F6368), onSignal = Color.White,
     warningSurface = Color(0xFFFFF1D6), onWarningSurface = Color(0xFF5A3A00),
+    togetherPill = Brand.Green,
 )
 
 private val DarkSignals = SignalColors(
     together = Color(0xFF1F8F48), gathering = Color(0xFF3B7BE0), spread = Color(0xFFC77D0A), cutOff = Color(0xFFD23C3C),
     ended = Color(0xFF4A4F55), onSignal = Color.White,
     warningSurface = Color(0xFF3A2C0F), onWarningSurface = Color(0xFFFFD98A),
+    // The night "together" green (0x1F8F48) gives white text only 4.1:1, too little for a small label.
+    togetherPill = Brand.Green,
 )
 
 val LocalSignals = staticCompositionLocalOf { LightSignals }

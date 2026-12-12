@@ -234,10 +234,15 @@ object TurnByTurn {
     private fun show(mine: Int, state: NavigationState) {
         if (mine != session) return
         val muted = _guidance.value.muted
-        val to = _guidance.value.to
+        var to = _guidance.value.to
         val line = state.routeGeometry.map { LatLng(it.lat, it.lng) }
         _guidance.value = when (val trip = state.tripState) {
             is TripState.Navigating -> {
+                // Name the place the directions are heading for now (the next stop, then the finish),
+                // so the notification says "Directions to <that place>", not the finish all along.
+                trip.remainingWaypoints.firstOrNull { it.kind == WaypointKind.BREAK }
+                    ?.let { LocationNotice.placeAt(ConvoySession.current(), LatLng(it.coordinate.lat, it.coordinate.lng)) }
+                    ?.let { to = it }
                 val visual = trip.visualInstruction
                 val primary = visual?.primaryContent
                 val step = trip.remainingSteps.firstOrNull()

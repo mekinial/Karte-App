@@ -46,6 +46,7 @@ import com.example.regroup.core.GpxRoute
 import com.example.regroup.core.KnownPlaces
 import com.example.regroup.core.LatLng
 import com.example.regroup.core.MeetDraft
+import com.example.regroup.core.StartTimes
 import com.example.regroup.core.MeetStore
 import com.example.regroup.core.Place
 import java.text.SimpleDateFormat
@@ -58,7 +59,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
     // What was typed survives Android closing the app in the background (the GPX file picker can cause that).
     var title by rememberSaveable { mutableStateOf("") }
     var daysAhead by rememberSaveable { mutableIntStateOf(1) }
-    var hour by rememberSaveable { mutableIntStateOf(7) }
+    var minuteOfDay by rememberSaveable { mutableIntStateOf(7 * 60) }
     var start by remember { mutableStateOf<Place?>(null) }
     var stop by remember { mutableStateOf<Place?>(null) }
     var finish by remember { mutableStateOf<Place?>(null) }
@@ -68,7 +69,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
     var notes by rememberSaveable { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
 
-    val startsAt = startTime(daysAhead, hour)
+    val startsAt = startTime(daysAhead, minuteOfDay)
     val draft = MeetDraft(title, startsAt, start, finish, listOfNotNull(stop), maxCars, notes, via, loaded)
     val problems = draft.problems(System.currentTimeMillis())
 
@@ -109,10 +110,11 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
                         FilterChip(selected = daysAhead == d, onClick = { daysAhead = d }, label = { Text(dayLabel(d)) })
                     }
                 }
-                Stepper("Start time", hourLabel(hour), onMinus = { hour = (hour + 23) % 24 }, onPlus = { hour = (hour + 1) % 24 })
+                // 15-minute steps, as the iPhone's time picker.
+                Stepper("Start time", StartTimes.label(minuteOfDay), onMinus = { minuteOfDay = StartTimes.step(minuteOfDay, -1) }, onPlus = { minuteOfDay = StartTimes.step(minuteOfDay, 1) })
             }
             SectionCard {
-                SectionLabel("Where")
+                SectionLabel("Route")
                 PlacePicker("Meet at", start) { start = it }
                 PlacePicker("Stop on the way (optional)", stop, optional = true) { stop = it }
                 PlacePicker("Finish", finish, finish = true) { finish = it }
@@ -183,21 +185,14 @@ private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false
     }
 }
 
-private fun startTime(daysAhead: Int, hour: Int): Long = Calendar.getInstance().apply {
+private fun startTime(daysAhead: Int, minuteOfDay: Int): Long = Calendar.getInstance().apply {
     add(Calendar.DAY_OF_YEAR, daysAhead)
-    set(Calendar.HOUR_OF_DAY, hour)
-    set(Calendar.MINUTE, 0)
+    set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
+    set(Calendar.MINUTE, minuteOfDay % 60)
     set(Calendar.SECOND, 0)
     set(Calendar.MILLISECOND, 0)
 }.timeInMillis
 
 private fun dayLabel(daysAhead: Int): String =
     if (daysAhead == 1) "Tomorrow"
-    else SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(startTime(daysAhead, 12))
-
-private fun hourLabel(hour: Int): String = when {
-    hour == 0 -> "12 am"
-    hour < 12 -> "$hour am"
-    hour == 12 -> "12 pm"
-    else -> "${hour - 12} pm"
-}
+    else SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(startTime(daysAhead, 12 * 60))

@@ -21,6 +21,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.LatLng
+import com.example.regroup.core.EndConvoyText
 import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.LocationUse
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +70,10 @@ class LocationShareService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
         when (intent?.action) {
+            // No "are you sure?" here, unlike the convoy screen: a notification button can't ask without
+            // opening the app, and this is the way to stop sharing your location from anywhere, so it
+            // must work in one step. It is already two deliberate moves (pull down, tap), not a stray
+            // tap on the map, and it reads "Leave convoy" for anyone who isn't the organiser.
             ACTION_END -> {
                 ConvoySession.endConvoy()
                 stopSelf(startId)
@@ -156,13 +161,13 @@ class LocationShareService : Service() {
 
     private fun notices(): Flow<Pair<LocationUse, LocationNotice.Text>> =
         combine(ConvoySession.state, TurnByTurn.guidance) { state, guide ->
-            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to) }
+            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state).button) }
         }.filterNotNull().distinctUntilChanged()
 
     private fun currentNotice(): Pair<LocationUse, LocationNotice.Text>? {
         val guide = TurnByTurn.guidance.value
         return LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)
-            ?.let { it to LocationNotice.text(it, ConvoySession.current().title, guide.to) }
+            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s).button) }
     }
 
     @SuppressLint("MissingPermission") // started only once permission is granted

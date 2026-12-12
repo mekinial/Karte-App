@@ -51,8 +51,8 @@ struct MeetListView: View {
             ForEach(store.meets, id: \.id) { meet in
                 NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) }
             }
-            // Organisers look back at who came; it needs the backend, so only while online.
-            if store.account.online {
+            // Organisers look back at who came: shown only to organisers, and only while online (it needs the backend).
+            if MeetStore.shared.showsPastDrives(account: store.account, meets: store.meets) {
                 Section {
                     NavigationLink(value: Screen.pastDrives) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -245,8 +245,9 @@ struct MeetDetailView: View {
                 if MeetStore.shared.invitedLabel(meet: meet) != nil { InvitedPill(meet: meet) }
                 if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
                 if meet.demo {
-                    Text("Practice meet: only on this phone, and its convoy is simulated.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    // The amber pill, as on Android: amber means "watch out", here that it isn't real.
+                    Pill(text: "Practice meet: only on this phone, and its convoy is simulated", fill: Brand.warningSurface, ink: Brand.onWarning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             // Your answer comes first: it's the one thing most people open the page to do.
@@ -423,7 +424,7 @@ private struct MeetRow: View {
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     HStack(spacing: 6) {
                         InvitedPill(meet: meet)
-                        if mine == .going { Pill(text: "You're going", fill: Brand.together, ink: .white) }
+                        if mine == .going { Pill(text: "You're going", fill: Brand.togetherPill, ink: .white) }
                         if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
                         if meet.isFull {
                             Pill(text: "Full", fill: Brand.cutOff.opacity(0.15), ink: Brand.cutOff)
