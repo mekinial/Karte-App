@@ -66,6 +66,8 @@ struct RouteShaperView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+                .font(.subheadline)
+                .lineLimit(1)
             }
             .padding(.vertical, 6)
             .task(id: routeKey) { await lookUp() }
