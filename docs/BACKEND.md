@@ -24,7 +24,9 @@ profile sheet, "Keep my account" links an email to the same account (same user i
 "Get it back" (welcome screen and profile sheet) signs a new phone in to that account:
 `signInWith(OTP) { email; createUser = false }` mails a code, `verifyEmailOtp(EMAIL)` signs in, then
 `MeetStore` forgets the old guest's meets and loads the account's name, car and meets. The guest
-account that was on the phone is left behind (the app warns first). Code: `AccountLink.kt`.
+account that was on the phone is left behind (the app warns first). "Get it back" is refused while a
+convoy is running on the phone. Afterwards, and any time from the profile of a linked account, "Sign
+out other phones" (`signOut(SignOutScope.OTHERS)`) cuts off a lost phone. Code: `AccountLink.kt`.
 
 Code: `shared/.../core/Cloud.kt` (client), `LiveConvoy.kt`, `ConvoySession.kt` (live or practice), `MeetStore.kt`.
 
@@ -86,6 +88,9 @@ Supabase CLI), then turn on anonymous sign-ins (below).
      "Your Karte code is {{ .Token }}. It works for one hour."
    - Authentication, Sign In / Providers, Email: the **Email** provider on (it also allows the code
      sign-in); keep the code length at 6 digits (the apps say "6-digit code"; they accept up to 10).
+   - Authentication, Sign In / Providers, Email: **Confirm email ON**. If it is off, linking adds the
+     email at once without a code, so anyone could claim someone else's email. The apps show "Linking an
+     email isn't ready yet" if Supabase neither links the email nor waits for a code.
    - **Custom SMTP** before launch: Supabase's built-in mailer sends only a few emails an hour, and
      only to the project team's own addresses. Until then drivers see "Karte can't send email to that
      address yet" or "Too many emails sent".

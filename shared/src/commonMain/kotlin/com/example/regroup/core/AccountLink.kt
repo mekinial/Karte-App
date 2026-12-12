@@ -1,7 +1,9 @@
 package com.example.regroup.core
 
 import io.github.jan.supabase.auth.OtpType
+import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.providers.builtin.OTP
+import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import kotlinx.coroutines.CancellationException
@@ -18,11 +20,42 @@ import kotlinx.coroutines.launch
  */
 object AccountLink {
 
-    /** Step 1 of linking: mails a code to [email] for the account on this phone. */
+    /** Shown instead of "Get it back" while a convoy is running on this phone. */
+    const val CONVOY_RUNNING = "End or leave the convoy first, then get your account back."
+
+    /**
+     * Whether a convoy on this phone stops "Get it back": switching accounts mid-convoy would
+     * leave it, or record attendance, as the wrong driver. (Not [ConvoySession.wantsLocation]
+     * alone: the practice convoy shown at launch counts there too.)
+     */
+    fun convoyBlocksSwitch(): Boolean = ConvoySession.isLive || ConvoySession.isAnyRunning()
+
+    /**
+     * Step 1 of linking: mails a code to [email] for the account on this phone. If the account
+     * turns out to be linked to [email] already (the project confirmed it without a code, or this
+     * phone's copy was out of date), it is shown as linked straight away: check
+     * [Account.isLinked] after a null answer, and skip the code step.
+     */
     suspend fun sendLinkCodeNow(email: String): String? {
         val c = MeetStore.cloud ?: return NOT_READY
         if (!AccountEmail.looksValid(email)) return AccountEmail.BAD_EMAIL
-        return attempt(EmailStep.LINK) { c.sendLinkCode(AccountEmail.clean(email)) }
+        val clean = AccountEmail.clean(email)
+        return attempt(EmailStep.LINK) {
+            val user = try {
+                c.sendLinkCode(clean)
+            } catch (e: RestException) {
+                // "Already used": maybe by this very account, linked on another phone.
+                if (e.error in EMAIL_TAKEN && c.refreshedLinkedEmail().equals(clean, ignoreCase = true)) {
+                    MeetStore.emailLinked(AccountEmail.mask(clean))
+                    return@attempt
+                }
+                throw e
+            }
+            when {
+                user.email.equals(clean, ignoreCase = true) -> MeetStore.emailLinked(AccountEmail.mask(clean))
+                user.newEmail.isNullOrBlank() -> throw LinkNotSetUp()
+            }
+        }
     }
 
     /** Step 2 of linking: checks the code. The account keeps its id; only the email is added. */
@@ -38,6 +71,7 @@ object AccountLink {
 
     /** Step 1 of getting an account back: mails a code, only if an account already uses [email]. */
     suspend fun sendRecoveryCodeNow(email: String): String? {
+        if (convoyBlocksSwitch()) return CONVOY_RUNNING
         val c = MeetStore.cloud ?: return NOT_READY
         if (!AccountEmail.looksValid(email)) return AccountEmail.BAD_EMAIL
         return attempt(EmailStep.RECOVER) { c.sendRecoveryCode(AccountEmail.clean(email)) }
@@ -45,21 +79,35 @@ object AccountLink {
 
     /**
      * Step 2 of getting an account back: checks the code, signs this phone in to that account and
-     * loads its name, car and meets. The account that was on this phone is left behind.
+     * loads its name, car and meets. The account that was on this phone is left behind. Refused
+     * while a convoy is running here (checked again just before the code is checked).
      */
     suspend fun confirmRecoveryCodeNow(email: String, code: String): String? {
+        if (convoyBlocksSwitch()) return CONVOY_RUNNING
         val c = MeetStore.cloud ?: return NOT_READY
         if (!AccountEmail.codeReady(code)) return AccountEmail.SHORT_CODE
         return attempt(EmailStep.CONFIRM) {
+            if (convoyBlocksSwitch()) throw ConvoyRunning()
             c.confirmRecoveryCode(AccountEmail.clean(email), AccountEmail.cleanCode(code))
             MeetStore.switchedAccount()
         }
     }
 
+    /**
+     * Signs this account out on every other phone (a lost one stops working; it keeps nothing it
+     * can sign back in with). This phone stays signed in.
+     */
+    suspend fun signOutOtherPhonesNow(): String? {
+        val c = MeetStore.cloud ?: return NOT_READY
+        return attempt(EmailStep.SIGN_OUT) { c.signOutOtherPhones() }
+    }
+
     /** What getting another account back would leave behind on this phone, or null if nothing. */
     fun leaveBehindWarning(): String? {
-        val organised = MeetStore.current().count { !it.demo && MeetStore.isMine(it) }
-        return leaveBehindWarning(MeetStore.currentAccount(), organised)
+        val mine = MeetStore.current().filter { !it.demo }
+        val organised = mine.count { MeetStore.isMine(it) }
+        val answered = mine.count { !MeetStore.isMine(it) && MeetStore.myRsvp(it) != null }
+        return leaveBehindWarning(MeetStore.currentAccount(), organised, answered)
     }
 
     fun sendLinkCode(email: String, onDone: (String?) -> Unit) {
@@ -78,7 +126,12 @@ object AccountLink {
         sharedScope.launch { onDone(confirmRecoveryCodeNow(email, code)) }
     }
 
+    fun signOutOtherPhones(onDone: (String?) -> Unit) {
+        sharedScope.launch { onDone(signOutOtherPhonesNow()) }
+    }
+
     private const val NOT_READY = "Still connecting. Try again in a moment."
+    private val EMAIL_TAKEN = setOf("email_exists", "user_already_exists", "identity_already_exists")
 
     private suspend fun attempt(step: EmailStep, block: suspend () -> Unit): String? = try {
         block()
@@ -90,8 +143,13 @@ object AccountLink {
     }
 }
 
+/** Linking gave neither a linked email nor one waiting for its code: "Confirm email" is off or email is turned off. */
+internal class LinkNotSetUp : Exception("Email linking isn't set up")
+
+internal class ConvoyRunning : Exception(AccountLink.CONVOY_RUNNING)
+
 /** Which part of linking or getting an account back failed, so the words can fit. */
-internal enum class EmailStep { LINK, RECOVER, CONFIRM }
+internal enum class EmailStep { LINK, RECOVER, CONFIRM, SIGN_OUT }
 
 /** Plain checks and words for emails and codes, shared so both phones say the same. */
 object AccountEmail {
@@ -132,24 +190,33 @@ object AccountEmail {
  * What switching to another account leaves behind on this phone: null when there is nothing to
  * lose (a brand-new guest), otherwise a warning to show before the code is sent.
  */
-internal fun leaveBehindWarning(account: Account, organisedMeets: Int): String? {
+internal fun leaveBehindWarning(account: Account, organisedMeets: Int, answeredMeets: Int = 0): String? {
     account.maskedEmail?.let {
         return "You'll switch from the account linked to $it. You can get it back later with that email."
     }
-    if (account.needsProfile && organisedMeets == 0) return null
-    val who = account.me.name.takeIf { !account.needsProfile && it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+    if (account.needsProfile && organisedMeets == 0 && answeredMeets == 0) return null
+    val name = account.me.name.takeIf { !account.needsProfile && it.isNotBlank() }
+    val who = name?.let { " ($it)" }.orEmpty()
     val meets = if (organisedMeets > 0) {
         val n = if (organisedMeets == 1) "1 meet" else "$organisedMeets meets"
         " It organises $n: they stay for the drivers going, but nobody will be able to change or cancel them."
     } else {
         ""
     }
-    return "The guest account on this phone$who will be left behind for good, as it has no email linked.$meets" +
+    val answers = if (answeredMeets > 0) {
+        val n = if (answeredMeets == 1) "1 other meet" else "$answeredMeets other meets"
+        " Its answers to $n stay${name?.let { " under the name $it" }.orEmpty()}."
+    } else {
+        ""
+    }
+    return "The guest account on this phone$who will be left behind for good, as it has no email linked.$meets$answers" +
         " To keep it, use Keep my account first."
 }
 
 /** A failed request in plain words. */
 internal fun problemFor(e: Throwable, step: EmailStep): String {
+    if (e is ConvoyRunning) return AccountLink.CONVOY_RUNNING
+    if (e is LinkNotSetUp) return "Linking an email isn't ready yet on Karte's side. Please try again later."
     val rest = e as? RestException
     val network = e is HttpRequestException || rest == null && isNetworkMessage(e.message.orEmpty())
     return emailProblem(rest?.error, rest?.statusCode, e.message.orEmpty(), network, step)
@@ -190,8 +257,26 @@ internal fun emailProblem(code: String?, status: Int?, message: String, network:
 /** The email linked to the account on this phone, or null for a guest account. */
 internal fun Cloud.linkedEmail(): String? = auth.currentUserOrNull()?.email?.takeIf { it.isNotBlank() }
 
-internal suspend fun Cloud.sendLinkCode(email: String) {
-    auth.updateUser { this.email = email }
+/**
+ * The linked email as the server has it now (another phone may have linked one), saved on this
+ * phone too. Falls back to this phone's copy when the server can't be reached.
+ */
+internal suspend fun Cloud.refreshedLinkedEmail(): String? {
+    val fresh = try {
+        auth.retrieveUserForCurrentSession(updateSession = true)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        return linkedEmail()
+    }
+    return fresh.email?.takeIf { it.isNotBlank() }
+}
+
+/** Asks for the code; the answer says whether the email now waits for it ([UserInfo.newEmail]). */
+internal suspend fun Cloud.sendLinkCode(email: String): UserInfo = auth.updateUser { this.email = email }
+
+internal suspend fun Cloud.signOutOtherPhones() {
+    auth.signOut(SignOutScope.OTHERS)
 }
 
 internal suspend fun Cloud.confirmLinkCode(email: String, code: String) {

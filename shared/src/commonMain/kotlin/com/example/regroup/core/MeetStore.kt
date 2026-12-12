@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
@@ -54,6 +55,7 @@ object MeetStore {
     private val loaded = MutableStateFlow(false)
     private val connecting = MutableStateFlow(false)
     private var listening: Job? = null
+    private var connectJob: Job? = null
     private const val FIRST_RETRY_MS = 5_000L
     private const val MAX_RETRY_MS = 60_000L
     private var retryDelayMs = FIRST_RETRY_MS / 2
@@ -79,11 +81,11 @@ object MeetStore {
     /** Signs in (as a guest the first time) and loads meets from the backend. Safe to call again to retry. */
     fun connect() {
         if (!connecting.compareAndSet(expect = false, update = true)) return
-        sharedScope.launch {
+        connectJob = sharedScope.launch {
             try {
                 val c = cloud ?: Cloud.create().also { cloud = it }
                 c.signIn()
-                _account.update { it.copy(maskedEmail = c.linkedEmail()?.let(AccountEmail::mask)) }
+                _account.update { it.copy(maskedEmail = c.refreshedLinkedEmail()?.let(AccountEmail::mask)) }
                 val profile = c.myProfile()
                 if (profile == null) {
                     _account.update { it.copy(needsProfile = true, notice = null) }
@@ -160,11 +162,14 @@ object MeetStore {
 
     /**
      * This phone just signed in to another account (see [AccountLink]): forget the old account's
-     * meets and load the new one's name, car and meets.
+     * meets and load the new one's name, car and meets. Never touches a convoy: [AccountLink]
+     * refuses to switch while one is running, as ending it now would act as the new account.
      */
     internal suspend fun switchedAccount() {
-        if (ConvoySession.isLive) ConvoySession.endConvoy()
-        listening?.cancel()
+        // Stop the old account's work first, so only one connect runs and the old live list is closed.
+        connectJob?.cancelAndJoin()
+        connectJob = null
+        listening?.cancelAndJoin()
         listening = null
         _meets.update { list -> list.filter { it.demo } }
         _account.value = Account(me = Profile(ConvoySimulator.ME, ""))

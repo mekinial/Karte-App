@@ -1,6 +1,8 @@
 package com.example.regroup.core
 
 import kotlin.test.Test
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -61,6 +63,33 @@ class AccountLinkTest {
         assertTrue("1 meet:" in one, one)
         val none = leaveBehindWarning(Account(Profile("Kai", "Civic"), online = true), organisedMeets = 0)!!
         assertFalse("organises" in none, none)
+    }
+
+    @Test
+    fun answersLeftBehindAreMentioned() {
+        val text = leaveBehindWarning(Account(Profile("Kai", "Civic"), online = true), organisedMeets = 0, answeredMeets = 2)!!
+        assertTrue("answers to 2 other meets stay under the name Kai" in text, text)
+        val one = leaveBehindWarning(Account(Profile("Kai", "Civic"), online = true), organisedMeets = 1, answeredMeets = 1)!!
+        assertTrue("1 meet:" in one && "1 other meet stay" in one, one)
+    }
+
+    @Test
+    fun gettingAnAccountBackIsRefusedDuringAConvoy() = runTest {
+        ConvoySession.startConvoy(SampleMeets.sundayRun(Clock.System.now().toEpochMilliseconds() + 3_600_000))
+        try {
+            assertTrue(AccountLink.convoyBlocksSwitch())
+            // Refused before anything is sent or checked: no backend is needed to get this answer.
+            assertEquals(AccountLink.CONVOY_RUNNING, AccountLink.sendRecoveryCodeNow("kai@example.com"))
+            assertEquals(AccountLink.CONVOY_RUNNING, AccountLink.confirmRecoveryCodeNow("kai@example.com", "123456"))
+        } finally {
+            ConvoySession.endConvoy()
+        }
+    }
+
+    @Test
+    fun guardWordsAreTheConvoyMessage() {
+        assertEquals(AccountLink.CONVOY_RUNNING, problemFor(ConvoyRunning(), EmailStep.CONFIRM))
+        assertTrue(problemFor(LinkNotSetUp(), EmailStep.LINK).startsWith("Linking an email isn't ready"))
     }
 
     @Test

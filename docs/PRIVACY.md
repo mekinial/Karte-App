@@ -11,7 +11,7 @@ collects to do that, who can see it, and how to remove it.
 | What | Why | Kept |
 |---|---|---|
 | A guest account (a random ID made by the app; no email, phone number or password) | So the app knows which meets and answers are yours | Until you delete your account |
-| Your email, **only if you choose** "Keep my account" | Only to send you a code so you can get your account back on a new phone. Not shown to other drivers or organisers, and never used for news or adverts | Until you delete your account |
+| Your email, **only if you choose** "Keep my account" | Only to send you a code so you can get your account back on a new phone. Not shown to other drivers or organisers, and never used for news or adverts | Until you delete your account. An email you asked a code for but never confirmed waits on your account, unused, until you confirm another one or delete your account. Supabase's sign-in logs also record emails used to sign in, for a limited time |
 | The name and car you type in (for example "Kai", "Civic Type R") | So other drivers in your meets know who you are | Until you change it or delete your account |
 | Meets you create: title, time, meeting point, stops, finish, route, notes | To show the meet to the people you invite | Until you delete the meet or your account |
 | Your answers to meets (going, maybe, can't) | To show the organiser and other drivers who's coming | Until you change it, the meet is deleted, or you delete your account |

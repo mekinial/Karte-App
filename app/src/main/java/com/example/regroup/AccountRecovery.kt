@@ -1,13 +1,13 @@
 package com.example.regroup
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.example.regroup.core.Account
 import com.example.regroup.core.AccountEmail
 import com.example.regroup.core.AccountLink
+import com.example.regroup.core.ConvoySession
+import com.example.regroup.core.MeetStore
 import kotlinx.coroutines.launch
 
 /** Linking an email to the account on this phone, or getting another account back with one. */
@@ -52,6 +55,7 @@ fun KeepAccountSection(account: Account, onSwitched: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SignOutOtherPhonesButton()
         } else if (account.online && !account.needsProfile) {
             OutlinedButton(onClick = { flow = EmailFlow.KEEP }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Keep my account")
@@ -72,23 +76,59 @@ fun KeepAccountSection(account: Account, onSwitched: () -> Unit) {
     }
 }
 
-/** "Already have an account? Get it back", on the welcome screen and in the profile dialog. */
+/**
+ * "Already have an account? Get it back", on the welcome screen and in the profile dialog.
+ * While a convoy is running it says to end or leave it first instead.
+ */
 @Composable
 fun GetAccountBackButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text("Already have an account? Get it back")
+    // Read the convoy so this updates when one starts or ends.
+    @Suppress("UNUSED_VARIABLE")
+    val convoy by ConvoySession.state.collectAsState()
+    if (AccountLink.convoyBlocksSwitch()) {
+        Text(
+            "Already have an account? End or leave the convoy first.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Already have an account? Get it back")
+        }
     }
 }
 
+/** Signs this account out on every other phone, so a lost one can't use it. */
+@Composable
+fun SignOutOtherPhonesButton() {
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    TextButton(
+        enabled = !busy,
+        onClick = {
+            busy = true
+            scope.launch {
+                result = AccountLink.signOutOtherPhonesNow() ?: "Other phones are signed out of this account."
+                busy = false
+            }
+        },
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text("Sign out other phones") }
+    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+}
+
 /**
- * The two steps of either flow: type an email, then the code that was mailed to it.
- * Getting an account back first says what the account on this phone would leave behind.
+ * The steps of either flow: type an email, then the code that was mailed to it. Getting an
+ * account back first says what the account on this phone would leave behind, and afterwards
+ * offers to sign out other phones (a lost one).
  */
 @Composable
 fun EmailCodeDialog(flow: EmailFlow, onDismiss: () -> Unit, onFinished: () -> Unit) {
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var codeSent by remember { mutableStateOf(false) }
+    var recovered by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val warning = remember(flow) { if (flow == EmailFlow.RECOVER) AccountLink.leaveBehindWarning() else null }
@@ -102,7 +142,12 @@ fun EmailCodeDialog(flow: EmailFlow, onDismiss: () -> Unit, onFinished: () -> Un
             val p = if (flow == EmailFlow.KEEP) AccountLink.sendLinkCodeNow(email) else AccountLink.sendRecoveryCodeNow(email)
             busy = false
             problem = p
-            if (p == null) codeSent = true
+            when {
+                p != null -> {}
+                // Already linked to this email (no code needed): done.
+                flow == EmailFlow.KEEP && MeetStore.currentAccount().isLinked -> onFinished()
+                else -> codeSent = true
+            }
         }
     }
 
@@ -114,8 +159,28 @@ fun EmailCodeDialog(flow: EmailFlow, onDismiss: () -> Unit, onFinished: () -> Un
             val p = if (flow == EmailFlow.KEEP) AccountLink.confirmLinkCodeNow(email, code) else AccountLink.confirmRecoveryCodeNow(email, code)
             busy = false
             problem = p
-            if (p == null) onFinished()
+            if (p == null) {
+                if (flow == EmailFlow.RECOVER) recovered = true else onFinished()
+            }
         }
+    }
+
+    if (recovered) {
+        AlertDialog(
+            onDismissRequest = onFinished,
+            title = { Text("You're back in") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Your name, car and meets are loading. Lost your old phone? Sign out other phones so it can't use your account.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    SignOutOtherPhonesButton()
+                }
+            },
+            confirmButton = { Button(onClick = onFinished, modifier = Modifier.heightIn(min = 48.dp)) { Text("Done") } },
+        )
+        return
     }
 
     AlertDialog(

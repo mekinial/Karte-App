@@ -13,6 +13,8 @@ struct KeepAccountSection: View {
     let account: Account
     /// After getting another account back: the sheet's name and car are out of date.
     let onSwitched: () -> Void
+    // Watched so "Get it back" updates when a convoy starts or ends.
+    @ObservedObject private var convoy = ConvoyStore.shared
 
     var body: some View {
         Section {
@@ -23,6 +25,7 @@ struct KeepAccountSection: View {
                 }
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
+                SignOutOtherPhonesButton()
             } else if account.online && !account.needsProfile {
                 NavigationLink {
                     EmailCodeView(flow: .keep)
@@ -30,10 +33,16 @@ struct KeepAccountSection: View {
                     Text("Keep my account").font(.headline).padding(.vertical, 6)
                 }
             }
-            NavigationLink {
-                EmailCodeView(flow: .recover, onFinished: onSwitched)
-            } label: {
-                Text("Already have an account? Get it back").padding(.vertical, 6)
+            if AccountLink.shared.convoyBlocksSwitch() {
+                Text("Already have an account? End or leave the convoy first.")
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                NavigationLink {
+                    EmailCodeView(flow: .recover, onFinished: onSwitched)
+                } label: {
+                    Text("Already have an account? Get it back").padding(.vertical, 6)
+                }
             }
         } footer: {
             if account.isLinked {
@@ -45,8 +54,44 @@ struct KeepAccountSection: View {
     }
 }
 
-/// The two steps of either flow: type an email, then the code that was mailed to it.
-/// Getting an account back first says what the account on this phone would leave behind.
+/// Signs this account out on every other phone, so a lost one can't use it.
+struct SignOutOtherPhonesButton: View {
+    @State private var busy = false
+    @State private var result: String?
+
+    var body: some View {
+        Button {
+            Task { await signOutOthers() }
+        } label: {
+            HStack {
+                Text("Sign out other phones")
+                if busy {
+                    Spacer()
+                    ProgressView()
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .disabled(busy)
+        if let result {
+            Text(result).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    @MainActor
+    private func signOutOthers() async {
+        busy = true
+        let problem: String? = await withCheckedContinuation { done in
+            AccountLink.shared.signOutOtherPhones { p in done.resume(returning: p) }
+        }
+        busy = false
+        result = problem ?? "Other phones are signed out of this account."
+    }
+}
+
+/// The steps of either flow: type an email, then the code that was mailed to it. Getting an
+/// account back first says what the account on this phone would leave behind, and afterwards
+/// offers to sign out other phones (a lost one).
 struct EmailCodeView: View {
     let flow: EmailFlow
     /// Shows a Cancel button (when this is the first page of a sheet).
@@ -57,13 +102,29 @@ struct EmailCodeView: View {
     @State private var email = ""
     @State private var code = ""
     @State private var codeSent = false
+    @State private var recovered = false
     @State private var busy = false
     @State private var problem: String?
     @State private var warning: String?
 
     var body: some View {
         Form {
-            if !codeSent {
+            if recovered {
+                Section {
+                    Text("You're back in. Your name, car and meets are loading.").font(.headline)
+                    Text("Lost your old phone? Sign out other phones so it can't use your account.")
+                }
+                Section {
+                    SignOutOtherPhonesButton()
+                }
+                Section {
+                    Button {
+                        onFinished()
+                    } label: {
+                        Text("Done").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }
+                }
+            } else if !codeSent {
                 Section {
                     Text(flow == .keep
                         ? "Type your email. We'll send a 6-digit code. Your email is only for getting this account back: other drivers never see it."
@@ -111,29 +172,31 @@ struct EmailCodeView: View {
                     .disabled(busy)
                 }
             }
-            if let problem {
+            if !recovered, let problem {
                 Section {
                     Text(problem).foregroundStyle(.red)
                 }
             }
-            Section {
-                Button {
-                    Task {
-                        if codeSent { await confirm() } else { await send() }
-                    }
-                } label: {
-                    HStack {
-                        Spacer()
-                        if busy {
-                            ProgressView()
-                        } else {
-                            Text(codeSent ? "Confirm" : "Send code").font(.headline)
+            if !recovered {
+                Section {
+                    Button {
+                        Task {
+                            if codeSent { await confirm() } else { await send() }
                         }
-                        Spacer()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if busy {
+                                ProgressView()
+                            } else {
+                                Text(codeSent ? "Confirm" : "Send code").font(.headline)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 6)
                     }
-                    .padding(.vertical, 6)
+                    .disabled(busy || !ready)
                 }
-                .disabled(busy || !ready)
             }
         }
         .navigationTitle(flow == .keep ? "Keep my account" : "Get your account back")
@@ -171,7 +234,14 @@ struct EmailCodeView: View {
         }
         busy = false
         problem = result
-        if result == nil { codeSent = true }
+        guard result == nil else { return }
+        if keep && MeetStore.shared.currentAccount().isLinked {
+            // Already linked to this email: no code needed.
+            dismiss()
+            onFinished()
+        } else {
+            codeSent = true
+        }
     }
 
     @MainActor
@@ -192,7 +262,11 @@ struct EmailCodeView: View {
         busy = false
         problem = result
         guard result == nil else { return }
-        if keep { dismiss() }
-        onFinished()
+        if keep {
+            dismiss()
+            onFinished()
+        } else {
+            recovered = true
+        }
     }
 }
