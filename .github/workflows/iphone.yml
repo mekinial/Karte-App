@@ -95,7 +95,8 @@ jobs:
 
       - name: Show why the screen tests failed
         if: failure()
-        run: cat build.log ui-tests.log 2>/dev/null | grep -E "error: |failed - " | head -10 | while read -r m; do echo "::warning title=Screen tests::$m"; done || true
+        run: |
+          cat build.log ui-tests.log 2>/dev/null | grep -E "error: |failed - " | head -10 | while read -r m; do echo "::warning title=Screen tests::$m"; done || true
 
       - name: Save the screenshots
         if: always()
