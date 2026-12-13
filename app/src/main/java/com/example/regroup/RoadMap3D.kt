@@ -45,9 +45,9 @@ import kotlin.math.abs
 
 /**
  * The convoy on a tilted 3D road map: MapLibre (open source) drawing OpenFreeMap's vector tiles,
- * which are free and need no account or key. By day it uses the quiet "Positron" style (no shop
- * icons, soft colours) so the route stands out; at night the matching dark style. Buildings are
- * raised into 3D on both. The camera follows the middle of the convoy, turned to face the way it
+ * which are free and need no account or key, in Karte's own day and night styles (the app's
+ * assets/map, built by tools/map-style/build-styles.mjs): white streets, yellow main roads, orange
+ * motorways, green parks, blue water and 3D buildings, like a current navigation app. The camera follows the middle of the convoy, turned to face the way it
  * is driving; after you pan or pinch it leaves you alone for 15 seconds.
  *
  * What's drawn: the road every car has driven (faded), the stretch the convoy covers (green when
@@ -58,8 +58,8 @@ import kotlin.math.abs
  * Before a public release: OpenFreeMap is free and asks for no key, but check its usage terms
  * for an app with many drivers (or host the tiles yourself), and keep the attribution visible.
  */
-internal const val LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron"
-internal const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
+internal const val LIGHT_STYLE = "asset://map/karte-day.json"
+internal const val DARK_STYLE = "asset://map/karte-night.json"
 
 private const val DRIVEN_SOURCE = "regroup-driven"
 private const val AHEAD_SOURCE = "regroup-ahead"
@@ -158,17 +158,25 @@ internal fun addBuildings3D(style: Style, dark: Boolean) {
 internal fun routeLayers(prefix: String, source: String, color: String, casing: String, width: Float): List<Layer> = listOf(
     LineLayer("$prefix-casing", source).withProperties(
         PropertyFactory.lineColor(casing),
-        PropertyFactory.lineWidth(width + 5f),
-        PropertyFactory.lineOpacity(0.55f),
+        PropertyFactory.lineWidth(zoomWidth(width + 4f)),
+        PropertyFactory.lineOpacity(0.85f),
         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
     ),
     LineLayer(prefix, source).withProperties(
         PropertyFactory.lineColor(color),
-        PropertyFactory.lineWidth(width),
+        PropertyFactory.lineWidth(zoomWidth(width)),
         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
     ),
+)
+
+/** A line [width] at street level (zoom 15), thinner zoomed out and bolder close up, as navigation apps draw the route. */
+internal fun zoomWidth(width: Float): Expression = Expression.interpolate(
+    Expression.exponential(1.5f), Expression.zoom(),
+    Expression.stop(10, width * 0.45f),
+    Expression.stop(15, width),
+    Expression.stop(18, width * 1.9f),
 )
 
 /** Icons for the meeting point, stops and finish: an emoji on a white disc with a soft shadow. */
@@ -253,16 +261,46 @@ private fun pointerBitmap(density: Float): Bitmap {
     return bmp
 }
 
-/** A round badge with the driver's initial, ringed in white. */
-private fun badgeBitmap(color: Int, initial: String, big: Boolean, density: Float): Bitmap {
-    val r = (if (big) 15f else 13f) * density
-    val s = (r * 2 + 2 * density).toInt()
+/**
+ * Your own car: a navigation arrow (blue, ringed in white, with a soft shadow) inside a pale halo,
+ * pointing up; the map turns it the way you drive and lays it flat on the road.
+ */
+private fun puckBitmap(density: Float): Bitmap {
+    val s = (56 * density).toInt()
     val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val mid = s / 2f
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.color = 0x332F6FD6
+    c.drawCircle(mid, mid, 27 * density, p) // halo
+    fun arrow(grow: Float, dy: Float) = Path().apply {
+        moveTo(mid, mid - (15 + grow) * density + dy)
+        lineTo(mid + (12 + grow) * density, mid + (13 + grow) * density + dy)
+        lineTo(mid, mid + (7 + grow * 0.4f) * density + dy)
+        lineTo(mid - (12 + grow) * density, mid + (13 + grow) * density + dy)
+        close()
+    }
+    p.color = 0x40000000
+    c.drawPath(arrow(3f, 1.5f * density), p) // shadow
     p.color = 0xFFFFFFFF.toInt()
-    c.drawCircle(mid, mid, r, p)
+    c.drawPath(arrow(3f, 0f), p) // white ring
+    p.color = android.graphics.Color.parseColor(MapColors.ME)
+    c.drawPath(arrow(0f, 0f), p)
+    return bmp
+}
+
+/** A round badge with the driver's initial, ringed in white. */
+private fun badgeBitmap(color: Int, initial: String, big: Boolean, density: Float): Bitmap {
+    val r = (if (big) 15f else 13f) * density
+    val s = (r * 2 + 4 * density).toInt()
+    val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val mid = s / 2f
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.color = 0x30000000
+    c.drawCircle(mid, mid + density, r, p) // soft shadow, so the badge lifts off the map
+    p.color = 0xFFFFFFFF.toInt()
+    c.drawCircle(mid, mid, r - 0.5f * density, p)
     p.color = color
     c.drawCircle(mid, mid, r - 2.5f * density, p)
     p.color = 0xFFFFFFFF.toInt()
@@ -335,6 +373,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         listOf(DRIVEN_SOURCE, AHEAD_SOURCE, CONVOY_SOURCE, MARKERS_SOURCE, CARS_SOURCE, NAV_SOURCE).forEach { style.addSource(GeoJsonSource(it)) }
         style.addImage("route-arrow", arrowBitmap(density))
         style.addImage("car-pointer", pointerBitmap(density), true)
+        style.addImage("me-puck", puckBitmap(density))
         addMarkerImages(style, density)
 
         // Road already driven by every car: thin and faded, so the eye goes to what's ahead.
@@ -374,8 +413,9 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         )
         style.addLayer(markerLayer("regroup-markers", MARKERS_SOURCE))
         // Each car: a pointer turned the way it drives (lying flat on the road), with a badge on top.
+        val notMe = Expression.neq(Expression.get("me"), Expression.literal(true))
         style.addLayer(
-            SymbolLayer("regroup-car-pointers", CARS_SOURCE).withProperties(
+            SymbolLayer("regroup-car-pointers", CARS_SOURCE).withFilter(notMe).withProperties(
                 PropertyFactory.iconImage("car-pointer"),
                 PropertyFactory.iconColor(Expression.get("color")),
                 PropertyFactory.iconRotate(Expression.get("heading")),
@@ -384,6 +424,17 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconOpacity(0.9f),
+            ),
+        )
+        // Your car: a navigation arrow lying on the road, turned the way you drive.
+        style.addLayer(
+            SymbolLayer("regroup-me-puck", CARS_SOURCE).withFilter(Expression.eq(Expression.get("me"), Expression.literal(true))).withProperties(
+                PropertyFactory.iconImage("me-puck"),
+                PropertyFactory.iconRotate(Expression.get("heading")),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
             ),
         )
         // Badges are always drawn (every car must show), but they now take up room, so the name labels
@@ -504,7 +555,8 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 Feature.fromGeometry(Point.fromLngLat(me.lng, me.lat)).apply {
                     addStringProperty("color", MapColors.ME)
                     addNumberProperty("heading", guide.heading ?: 0.0)
-                    addStringProperty("badge", badge(style, MapColors.ME, "•", big = true))
+                    addStringProperty("badge", "") // the arrow (regroup-me-puck) stands for you
+                    addBooleanProperty("me", true)
                     addStringProperty("name", "You")
                     addNumberProperty("rank", 0)
                 }
@@ -537,7 +589,9 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         return Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
             addStringProperty("color", color)
             addNumberProperty("heading", state.route.headingAt(meters))
-            addStringProperty("badge", badge(style, color, car.initial, big = mine))
+            // Your car is the navigation arrow (regroup-me-puck); its label still shows.
+            addStringProperty("badge", if (mine) "" else badge(style, color, car.initial, big = false))
+            addBooleanProperty("me", mine)
             addStringProperty("name", label)
             // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
             addNumberProperty("rank", if (mine) 0 else if (label.isNotBlank()) 1 else 2)
