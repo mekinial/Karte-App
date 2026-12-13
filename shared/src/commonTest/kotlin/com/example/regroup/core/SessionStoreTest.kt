@@ -285,14 +285,15 @@ class SessionStoreTest {
     }
 
     @Test
-    fun deleteDoesNotRemoveACopyThatCouldNotBeRead() = runTest {
+    fun deleteNeverRemovesACopyThatCouldNotBeRead() = runTest {
         manager.saveSession(session("guest"))
+        val stored = plain.get(ENCRYPTED_KEY)
+        (1..5).forEach { plain.put(CipherSlot.asidePrefix(ENCRYPTED_KEY) + it, "v1:full") }
         cipher.readFails = true
         assertNull(manager.loadSessionOrNull())
-        manager.deleteSession()
-        cipher.readFails = false
+        manager.deleteSession() // No room to set it aside: left where it is, never deleted.
 
-        assertEquals(session("guest"), manager.loadSessionOrNull())
+        assertEquals(stored, plain.get(ENCRYPTED_KEY))
     }
 
     @Test
@@ -456,6 +457,125 @@ class SessionStoreTest {
         }
         assertTrue(failure.exceptionOrNull() is Permanent)
         assertEquals(0, resets)
+    }
+
+    // Cloud.signIn's whole decision (resumeStoredSignIn), with fakes for supabase-kt.
+
+    /** Fake supabase-kt around a stored session: [refreshWorks] decides what its background refresh does. */
+    private class FakeAuth(var stored: UserSession?, var refreshWorks: Boolean?) {
+        var signedInId: String? = null
+        var reloads = 0
+        var signedOut = true
+        suspend fun awaitSignedIn(): String? {
+            when (refreshWorks) {
+                true -> signedInId = sessionAccount(stored!!)
+                false -> signedOut = false // RefreshFailure: no network; it keeps retrying.
+                null -> { stored = null; signedOut = true } // 4xx: token revoked, supabase-kt clears the session.
+            }
+            return signedInId
+        }
+    }
+
+    private suspend fun FakeAuth.decide(state: SessionReadState? = FakeState(false)): String? = resumeStoredSignIn(
+        state = state,
+        storedSession = { stored },
+        signedOut = { signedOut },
+        reload = { reloads++; stored != null },
+        awaitSignedIn = { awaitSignedIn() },
+        sleep = {},
+    )
+
+    @Test
+    fun expiredSessionWhoseRefreshFailsMakesNoGuest() = runTest {
+        val auth = FakeAuth(stored = session("expired", userId = "guest-a"), refreshWorks = false)
+        val error = kotlin.runCatching { auth.decide() }.exceptionOrNull()
+        assertTrue(error is SignInNotReadyException, "retryable, not a new guest")
+        assertEquals(0, auth.reloads, "supabase-kt retries its own refresh: not imported again")
+    }
+
+    @Test
+    fun expiredSessionThatRefreshesSignsIn() = runTest {
+        val auth = FakeAuth(stored = session("expired", userId = "guest-a"), refreshWorks = true)
+        assertEquals("guest-a", auth.decide())
+    }
+
+    @Test
+    fun signedOutWithASessionStoredImportsItAgain() = runTest {
+        val auth = FakeAuth(stored = session("s", userId = "guest-a"), refreshWorks = false)
+        var waits = 0
+        val id = resumeStoredSignIn(
+            state = FakeState(false),
+            storedSession = { auth.stored },
+            signedOut = { true },
+            reload = { auth.reloads++; true },
+            awaitSignedIn = { if (++waits == 2) "guest-a" else null },
+            sleep = {},
+        )
+        assertEquals("guest-a", id)
+        assertEquals(1, auth.reloads)
+    }
+
+    @Test
+    fun revokedTokenIsTheOnlyWayToAGuestWithASessionStored() = runTest {
+        val auth = FakeAuth(stored = session("revoked", userId = "guest-a"), refreshWorks = null)
+        assertNull(auth.decide(), "the server refused the token and supabase-kt removed it: a new guest")
+    }
+
+    @Test
+    fun nothingStoredMeansAGuest() = runTest {
+        val auth = FakeAuth(stored = null, refreshWorks = true)
+        assertNull(auth.decide())
+    }
+
+    @Test
+    fun unreadableAndNothingElseIsNeverAGuest() = runTest {
+        val auth = FakeAuth(stored = null, refreshWorks = true)
+        val error = kotlin.runCatching { auth.decide(FakeState(true)) }.exceptionOrNull()
+        assertTrue(error is SessionUnreadableException)
+    }
+
+    @Test
+    fun signOutWhileUnreadableSetsTheCopyAsideForGood() = runTest {
+        manager.saveSession(session("guest"))
+        cipher.readFails = true
+        assertNull(manager.loadSessionOrNull())
+        manager.deleteSession()
+        cipher.readFails = false
+
+        assertNull(plain.get(ENCRYPTED_KEY))
+        assertNotNull(plain.get(CipherSlot.asidePrefix(ENCRYPTED_KEY) + "1"), "kept aside, not deleted")
+        assertNull(manager.loadSessionOrNull(), "not signed in again after signing out")
+        assertFalse(manager.unreadable)
+    }
+
+    @Test
+    fun keychainOnlyNotFoundIsNothingStored() {
+        assertEquals(KeychainRead.FOUND, keychainRead(0))
+        assertEquals(KeychainRead.NOTHING, keychainRead(-25300)) // errSecItemNotFound
+        assertEquals(KeychainRead.MAY_OPEN_LATER, keychainRead(-25308)) // errSecInteractionNotAllowed
+        assertEquals(KeychainRead.MAY_OPEN_LATER, keychainRead(-25291)) // errSecNotAvailable
+        assertEquals(KeychainRead.MAY_OPEN_LATER, keychainRead(-34018)) // errSecMissingEntitlement
+        assertEquals(KeychainRead.MAY_OPEN_LATER, keychainRead(-50)) // errSecParam
+    }
+
+    private fun jwt(sub: String): String {
+        val payload = kotlin.io.encoding.Base64.UrlSafe.withPadding(kotlin.io.encoding.Base64.PaddingOption.ABSENT)
+            .encode("""{"sub":"$sub","role":"authenticated"}""".encodeToByteArray())
+        return "eyJhbGciOiJIUzI1NiJ9.$payload.sig"
+    }
+
+    private fun userlessSession(sub: String, expiresAt: Long) = session("x", expiresAt).copy(user = null, accessToken = jwt(sub))
+
+    @Test
+    fun accountsWithoutUsersAreToldApartByTheTokenSubject() = runTest {
+        assertEquals("account-a", sessionAccount(userlessSession("account-a", 1)))
+        assertEquals("guest-a", sessionAccount(session("x")), "the user's id first")
+
+        manager.saveSession(userlessSession("account-a", 1_800_000_000))
+        plain.put(key, plainJson(userlessSession("account-b", 1_800_003_600)))
+        assertEquals(userlessSession("account-b", 1_800_003_600), manager.loadSessionOrNull())
+        assertTrue(logs.any { "different accounts" in it })
+        assertNotNull(plain.get(CipherSlot.asidePrefix(ENCRYPTED_KEY) + "1"))
     }
 
     private companion object {

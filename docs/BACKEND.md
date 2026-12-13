@@ -164,6 +164,8 @@ Supabase CLI), then turn on anonymous sign-ins (below).
      new guest), never a crash. The key is only deleted and made again when it can never work again
      (`KeyPermanentlyInvalidatedException`, `UnrecoverableKeyException`), and never while a copy is set
      aside (below); any other Keystore error is tried once more, then the session goes to plain storage.
+     If the key can never work again but a copy set aside keeps it, the app stays on plain storage
+     (logged: "kept for a sign-in set aside"); removing the copies set aside by hand lets it start over.
    - iPhone: the Keychain (generic password, service `karte.session`, `kSecAttrAccessibleAfterFirstUnlock`,
      so it can be refreshed with the screen locked during directions), written from Kotlin/Native
      (`platform.Security`); Swift is unchanged. Like the old `NSUserDefaults` copy it moves to a new
@@ -179,14 +181,32 @@ Supabase CLI), then turn on anonymous sign-ins (below).
      app keeps working; the next load or token refresh tries again. If both copies exist, the one
      with the later `expiresAt` wins; if they are of **different accounts** that is logged and the
      other one is kept aside, not removed.
-   - **A copy that can't be read now is never replaced by a new guest.** A Keystore hiccup (after a
-     reboot) or an iPhone not unlocked since it started (`errSecInteractionNotAllowed`) makes the copy
-     "unreadable", not "nothing stored": `Cloud.signIn()` loads again over about 10 s and then fails
-     with "Couldn't open your sign-in. Try again in a moment.", which `MeetStore.connect` shows with
-     Retry (and retries by itself). A copy that failed to read is never written over or removed: before
-     the next save it is set aside (`karte-session-encrypted-unreadable-<n>`; on iPhone the Keychain
-     account `<key>-aside-<n>`), up to 5, and nothing removes those by itself. A copy set aside wins
-     later only over an older copy of the same account (`user.id`); if there's no room to set it aside,
-     the new session goes to plain storage instead. Sign-out leaves alone a copy that couldn't be read.
+   - **A new guest is made only when nothing at all is stored.** `Cloud.signIn()` (after
+     supabase-kt's start-up) first looks for a stored session:
+     - Stored but can't be read now: a Keystore hiccup (after a reboot), or any Keychain error other
+       than `errSecItemNotFound` (not unlocked since the phone started, `errSecNotAvailable`, a missing
+       entitlement -34018, ...). That is "unreadable", not "nothing stored": it loads again over about
+       10 s, then fails with "Couldn't open your sign-in. Try again in a moment.", which
+       `MeetStore.connect` shows with Retry (and retries by itself). On an iPhone where the Keychain
+       keeps failing, the app stays like that (practice meets only) until it works; there's no
+       "start as a new driver" button for that case. Only data that isn't text counts as gone.
+     - Stored and readable, but supabase-kt isn't signed in: usually the token expired (after a
+       reboot or a long time off) and supabase-kt is refreshing it in the background. `signIn()` waits
+       up to 10 s for it; if supabase-kt is signed out with no refresh running, it imports the session
+       again once. Still not signed in (no network: RefreshFailure, which supabase-kt keeps retrying)
+       is "Offline" with Retry, never a new guest.
+     - The one way from a readable stored session to a new guest (besides "Delete my data", and a
+       copy that can never be read, like one whose Keystore key is gone): the server refuses its refresh token (a 4xx:
+       revoked, or reused), so supabase-kt removes the session itself; the next `signIn()` then finds
+       nothing stored. That account can't be signed in to again anyway.
+   - A copy that failed to read is never written over or removed: before the next save it is set
+     aside (`karte-session-encrypted-unreadable-<n>`; on iPhone the Keychain account
+     `<key>-aside-<n>`), up to 5, and nothing removes those by itself; sign-out sets it aside too, so
+     it can't come back as the signed-in account. A copy set aside wins later only over an older copy
+     of the same account (`user.id`, or the access token's subject when a copy has no user); if there's
+     no room to set it aside, the new session goes to plain storage instead. Known gap: a copy set
+     aside is only used next to an older active copy of its account. If that active copy's token is
+     refused (4xx) and supabase-kt removes it, a newer copy of the same account still set aside isn't
+     tried, and a new guest follows.
    - Failures are logged (`KarteSession`) with the error type only, never the token.
      `Cloud.create(rememberSignIn = false)` (the backend test) still keeps the session in memory.

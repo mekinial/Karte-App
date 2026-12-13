@@ -1,16 +1,24 @@
 package com.example.regroup.core
 
 import com.russhwolf.settings.Settings
+import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.SessionManager
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Where the sign-in (the Supabase session: access and refresh tokens) is kept on the phone:
@@ -179,7 +187,10 @@ internal fun <T> withKeyRules(
         block()
     } catch (e: Exception) {
         if (isPermanent(e)) {
-            if (!mayReset()) throw e
+            if (!mayReset()) {
+                log("Keystore key unusable (${e::class.simpleName}) but kept for a sign-in set aside: staying on plain storage")
+                throw e
+            }
             log("Keystore key unusable (${e::class.simpleName}); making a new one")
             reset()
         } else {
@@ -226,6 +237,77 @@ internal suspend fun awaitStoredSession(
 }
 
 /**
+ * A sign-in is stored but supabase-kt hasn't brought it back yet (its refresh failed, usually for
+ * want of a network after the token expired): try again later, never start a new guest. Shown as
+ * "offline" by [MeetStore.connect], which retries by itself.
+ */
+class SignInNotReadyException : Exception("The stored sign-in couldn't be refreshed yet")
+
+/**
+ * [Cloud.signIn]'s decision once supabase-kt has no signed-in user: brings back the session stored
+ * on this phone if there is one, and only says "start a new guest" (null) when nothing at all is
+ * stored and nothing is unreadable.
+ *
+ * - [state] unreadable: waits for it ([awaitStoredSession]); still unreadable throws [SessionUnreadableException].
+ * - [storedSession] (the session manager's load) gives a session: [awaitSignedIn] waits a while for
+ *   supabase-kt to be signed in (an expired session is imported by refreshing it in the background,
+ *   with the status NotAuthenticated meanwhile) and gives the user id. If it isn't, and supabase-kt
+ *   is still signed out ([signedOut], not RefreshFailure, which retries by itself) with the session
+ *   still stored, it is imported again ([reload]) and waited for once more.
+ * - Not signed in by then: if the stored session is gone meanwhile, supabase-kt removed it because
+ *   the server refused its refresh token (revoked or reused: the account can't be signed in to
+ *   again), so a new guest is fine. Otherwise throws [SignInNotReadyException].
+ */
+internal suspend fun resumeStoredSignIn(
+    state: SessionReadState?,
+    storedSession: suspend () -> UserSession?,
+    signedOut: () -> Boolean,
+    reload: suspend () -> Boolean,
+    awaitSignedIn: suspend () -> String?,
+    waits: List<Long> = SIGN_IN_WAITS_MS,
+    sleep: suspend (Long) -> Unit = { delay(it) },
+): String? {
+    awaitStoredSession(state, reload, waits, sleep)
+    if (storedSession() == null) {
+        if (state?.unreadable == true) throw SessionUnreadableException()
+        return null
+    }
+    // Usually supabase-kt is refreshing it already (an expired session is imported by refreshing it).
+    awaitSignedIn()?.let { return it }
+    // Signed out with a session still stored, so no refresh is running: import it again, once.
+    if (signedOut() && storedSession() != null) {
+        reload()
+        awaitSignedIn()?.let { return it }
+    }
+    if (storedSession() == null && state?.unreadable != true) return null
+    throw SignInNotReadyException()
+}
+
+/**
+ * The Keychain's answer to reading the sign-in: only `errSecItemNotFound` (-25300) is "nothing
+ * stored". Every other failure (not unlocked yet, `errSecNotAvailable`, missing entitlement -34018,
+ * ...) may clear up later, so it never counts as no session.
+ */
+internal enum class KeychainRead { FOUND, NOTHING, MAY_OPEN_LATER }
+
+internal fun keychainRead(status: Int): KeychainRead = when (status) {
+    0 -> KeychainRead.FOUND // errSecSuccess
+    -25300 -> KeychainRead.NOTHING // errSecItemNotFound
+    else -> KeychainRead.MAY_OPEN_LATER
+}
+
+/** The account a session is for: its user's id, or the access token's subject when the user isn't kept. */
+internal fun sessionAccount(session: UserSession): String? = session.user?.id ?: jwtSubject(session.accessToken)
+
+private fun jwtSubject(token: String): String? = try {
+    val payload = token.split('.').getOrNull(1) ?: return null
+    val text = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL).decode(payload).decodeToString()
+    Json.parseToJsonElement(text).jsonObject["sub"]?.jsonPrimitive?.contentOrNull
+} catch (e: Exception) {
+    null
+}
+
+/**
  * supabase-kt's [SessionManager], storing the same `UserSession` JSON in [secure], and moving a
  * session found in the [plain] store (under any of [plainKeys], newest key first) into it.
  *
@@ -241,7 +323,9 @@ internal suspend fun awaitStoredSession(
  *   (key gone after app data was copied to another phone, corrupt data) counts as no session.
  * - Save: to [secure], read back; then the plain copies are removed. If that fails, the session is
  *   written to [plain] instead (and the encrypted copy removed, so an older one can't win later).
- * - Delete: removes the encrypted copy (unless it couldn't be read here) and the plain ones.
+ * - Delete (sign-out): removes the encrypted copy and the plain ones. An encrypted copy that couldn't
+ *   be read here is set aside instead, so it can't come back as the signed-in account later.
+ * - Accounts are compared by `user.id`, or the access token's subject when a copy has no user.
  */
 internal class EncryptedSessionManager(
     private val secure: SecretSlot,
@@ -280,7 +364,14 @@ internal class EncryptedSessionManager(
     override suspend fun loadSessionOrNull(): UserSession? = locked { load() }
 
     override suspend fun deleteSession(): Unit = locked {
-        if (!mainUnreadHere) attempt("remove the encrypted sign-in") { secure.delete() }
+        if (!mainUnreadHere) {
+            attempt("remove the encrypted sign-in") { secure.delete() }
+        } else if (attempt("set the unreadable sign-in aside") { secure.setAside() } == true) {
+            // Signed out: a copy that couldn't be read here is kept aside (never brought back by itself), not left to return.
+            mainUnreadHere = false
+        } else {
+            log("Couldn't set aside an encrypted sign-in that couldn't be read: left in place")
+        }
         plainKeys.forEach { plain.remove(it) }
         unreadable = false
     }
@@ -391,7 +482,7 @@ internal class EncryptedSessionManager(
         keys.forEach { key -> attempt("remove the plain sign-in") { plain.remove(key) } }
     }
 
-    private fun sameAccount(a: UserSession, b: UserSession): Boolean = a.user?.id == b.user?.id
+    private fun sameAccount(a: UserSession, b: UserSession): Boolean = sessionAccount(a) == sessionAccount(b)
 
     private fun decode(text: String, where: String): UserSession? =
         attempt("read the $where sign-in") { json.decodeFromString(UserSession.serializer(), text) }
@@ -407,4 +498,25 @@ internal class EncryptedSessionManager(
 
     // Keystore and Keychain calls block, so they run off the main thread, one at a time.
     private suspend fun <T> locked(block: () -> T): T = mutex.withLock { withContext(Dispatchers.Default) { block() } }
+}
+
+/** How long [storedSignIn] waits for supabase-kt to finish bringing back a stored session. */
+private val SIGNED_IN_WAIT = 10.seconds
+
+/**
+ * [resumeStoredSignIn] for this client's [Auth]: the user id of the stored session once supabase-kt
+ * is signed in with it, or null when nothing is stored (a new guest is fine).
+ */
+internal suspend fun Auth.storedSignIn(): String? {
+    val manager = config.sessionManager
+    return resumeStoredSignIn(
+        state = manager as? SessionReadState,
+        storedSession = { manager?.loadSessionOrNull() },
+        signedOut = { sessionStatus.value is SessionStatus.NotAuthenticated },
+        reload = { loadFromStorage() },
+        awaitSignedIn = {
+            withTimeoutOrNull(SIGNED_IN_WAIT) { sessionStatus.first { it is SessionStatus.Authenticated } }
+                ?.let { currentUserOrNull()?.id ?: retrieveUserForCurrentSession(updateSession = true).id }
+        },
+    )
 }

@@ -33,7 +33,6 @@ import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
 import platform.Security.SecItemUpdate
 import platform.Security.errSecDuplicateItem
-import platform.Security.errSecInteractionNotAllowed
 import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
@@ -61,25 +60,26 @@ internal actual fun logSessionStore(message: String) {
  * during directions. Like the old `NSUserDefaults` copy, it moves to a new iPhone through an
  * encrypted backup or a phone-to-phone transfer (not through an unencrypted computer backup).
  *
- * Reading before the first unlock gives `errSecInteractionNotAllowed`: thrown as a passing error,
- * so the sign-in waits rather than starting a new guest. Other Keychain errors and unreadable data
- * are [SecretGoneException]: no session, but the item is still never written over (see
- * [EncryptedSessionManager]). Items saved with the earlier `...ThisDeviceOnly` accessibility are
- * found the same way (the query doesn't name the accessibility), and the next write changes it.
+ * Only `errSecItemNotFound` is "nothing stored", and only data that isn't UTF-8 text is
+ * [SecretGoneException]. Every other status ([keychainRead]: not unlocked yet since the phone
+ * started, `errSecNotAvailable`, a missing entitlement -34018, ...) is thrown as a passing error, so
+ * the sign-in waits rather than starting a new guest. Items saved with the earlier
+ * `...ThisDeviceOnly` accessibility are found the same way (the query doesn't name the
+ * accessibility), and the next write changes it.
  */
 internal class KeychainSlot(private val service: String, private val account: String) : SecretSlot {
 
     override fun read(): String? = withQuery(kSecReturnData to kCFBooleanTrue, kSecMatchLimit to kSecMatchLimitOne) { query ->
         memScoped {
             val result = alloc<CFTypeRefVar>()
-            when (val status = SecItemCopyMatching(query, result.ptr)) {
-                errSecSuccess -> {
+            val status = SecItemCopyMatching(query, result.ptr)
+            when (keychainRead(status)) {
+                KeychainRead.FOUND -> {
                     val data = CFBridgingRelease(result.value) as? NSData ?: throw SecretGoneException("Not data")
                     NSString.create(data, NSUTF8StringEncoding)?.toString() ?: throw SecretGoneException("Not text")
                 }
-                errSecItemNotFound -> null
-                errSecInteractionNotAllowed -> throw KeychainException("read", status) // Not unlocked yet since the phone started.
-                else -> throw SecretGoneException("Keychain read failed: $status")
+                KeychainRead.NOTHING -> null
+                KeychainRead.MAY_OPEN_LATER -> throw KeychainException("read", status)
             }
         }
     }

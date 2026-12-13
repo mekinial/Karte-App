@@ -68,13 +68,10 @@ class Cloud(private val client: SupabaseClient) {
     suspend fun signIn(): String {
         client.auth.awaitInitialization()
         client.auth.currentUserOrNull()?.let { return it.id }
-        // A sign-in that is stored but can't be opened yet (a Keystore hiccup, an iPhone not unlocked
-        // since it started) must never be replaced by a new guest: wait for it, or fail (SessionStore.kt).
-        val stored = client.auth.config.sessionManager as? SessionReadState
-        if (awaitStoredSession(stored, reload = { client.auth.loadFromStorage() })) {
-            client.auth.currentUserOrNull()?.let { return it.id }
-            return client.auth.retrieveUserForCurrentSession(updateSession = true).id
-        }
+        // A new guest only when nothing at all is stored: a stored sign-in that can't be opened yet
+        // (a Keystore hiccup, an iPhone not unlocked since it started), or whose expired token is still
+        // being refreshed (no network), is waited for or fails as retryable (SessionStore.kt).
+        client.auth.storedSignIn()?.let { return it }
         client.auth.signInAnonymously()
         return client.auth.currentUserOrNull()?.id ?: error("Sign-in didn't return an account")
     }
