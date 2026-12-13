@@ -74,14 +74,26 @@ struct ConvoyView: View {
             let labels = state.mapLabels
             let hidden = state.mapHiddenIds // cars stacked under the one ahead, as at the meeting point
             ForEach(state.cars.filter { !hidden.contains($0.id) }, id: \.id) { car in
-                Annotation(labels[car.id] ?? "", coordinate: position(of: car, in: state)) {
+                // The name sits beside the badge, not under it: cars follow each other along the road,
+                // so a name drawn underneath lands on the next car's badge.
+                let label = labels[car.id] ?? ""
+                let big = car.id == state.myCarId
+                Annotation("", coordinate: position(of: car, in: state)) {
                     CarBadge(
                         initial: String(car.driver.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased(),
                         color: color(of: car, in: state),
-                        big: car.id == state.myCarId,
+                        big: big,
                         pointing: state.isGathering ? nil : state.headingOf(car: car) - mapHeading
                     )
+                    .overlay(alignment: .leading) {
+                        if !label.isEmpty {
+                            CarName(text: label).offset(x: CarBadge.labelOffset(big: big))
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(label.isEmpty ? car.driver : label)
                 }
+                .annotationTitles(.hidden)
             }
         }
         // Apple's own 3D map: real buildings and terrain where Apple has them, free with MapKit.
@@ -450,7 +462,7 @@ private struct DirectionsCard: View {
                     // bottom panel for the convoy.
                     VStack(spacing: 8) {
                         cardPill(guidance.muted ? "Sound on" : "Mute") { TurnByTurn.shared.toggleMute() }
-                        cardPill("End") { TurnByTurn.shared.stop() }
+                        cardPill("Exit") { TurnByTurn.shared.stop() }
                     }
                 }
             }

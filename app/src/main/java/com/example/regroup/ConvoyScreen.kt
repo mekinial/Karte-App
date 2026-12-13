@@ -416,7 +416,7 @@ private fun DirectionsCard(guide: TurnByTurn.Guidance) {
                 // panel for the convoy.
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CardPill(if (guide.muted) "Sound on" else "Mute") { TurnByTurn.setMuted(!guide.muted) }
-                    CardPill("End") { TurnByTurn.stop() }
+                    CardPill("Exit") { TurnByTurn.stop() }
                 }
             }
         }

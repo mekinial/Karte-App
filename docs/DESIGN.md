@@ -83,7 +83,7 @@ Notes:
   `TurnByTurn.kt` and `valhallaURL` in `TurnByTurn.swift`.
 - Valhalla also routes motorbikes (`motorcycle`) and bicycles (`bicycle`), if bike meets come later.
 - Directions run only while the convoy screen is open; they stop when you leave it or the convoy ends.
-- The directions card says what to do ("Turn left onto Raffles Avenue", from `TurnByTurnText.instruction`) and holds its own Mute and End buttons, so the bottom panel stays for the convoy: Waze / Google Maps, then the quick calls.
+- The directions card says what to do ("Turn left onto Raffles Avenue", from `TurnByTurnText.instruction`) and holds its own Mute and Exit buttons (Exit, not End, so it never reads like ending the convoy), so the bottom panel stays for the convoy: Waze / Google Maps, then the quick calls.
 - While directions are on, the convoy banner below the card shows only its headline ("1 car cut off").
 
 ## Battery, data and weak signal

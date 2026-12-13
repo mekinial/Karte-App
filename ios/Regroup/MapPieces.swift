@@ -104,6 +104,28 @@ struct CarBadge: View {
         .frame(width: size + 26, height: size + 26)
         .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
     }
+
+    /// How far right of the badge's frame edge a name starts: just past the circle's right side.
+    static func labelOffset(big: Bool) -> CGFloat {
+        let size: CGFloat = big ? 30 : 26
+        return (size + 26) / 2 + size / 2 + 4
+    }
+}
+
+/// A car's name on the convoy map, beside its badge, readable over any map colour.
+struct CarName: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.regularMaterial, in: Capsule())
+    }
 }
 
 /// A small map of a meet's route with its markers, for the meet list and the meet page. It can't be
