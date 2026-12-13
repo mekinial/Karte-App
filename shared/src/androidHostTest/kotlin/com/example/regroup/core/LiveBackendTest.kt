@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -175,6 +176,33 @@ class LiveBackendTest {
             assertTrue(outsider.meets(stamp).none { it.id == next }, "an invite shows the meet only to the invited driver")
             assertTrue(follower.rsvp(next, RsvpStatus.MAYBE, "GR86"), "an invited driver answers without a token")
             assertEquals(0, leader.invitePastDrivers(next))
+
+            // Make a new invite link: the old one stops working for anyone new; who already answered keeps the meet.
+            val oldLink = leader.meetLinkToken(answered)
+            assertTrue(runCatching { follower.newMeetLink(answered) }.isFailure, "only the organiser makes a new link")
+            assertTrue(runCatching { outsider.newMeetLink(answered) }.isFailure)
+            assertEquals(oldLink, leader.meetLinkToken(answered), "a refused attempt changes nothing")
+            val newLink = leader.newMeetLink(answered)
+            assertTrue(MeetLinks.isToken(newLink), "64 hex characters, like the first")
+            assertTrue(newLink != oldLink)
+            assertEquals(newLink, leader.meetLinkToken(answered), "Invite and the QR code get the new link")
+            assertNull(outsider.meetByLink(answered, oldLink), "the old link opens nothing")
+            assertTrue(runCatching { outsider.rsvp(answered, RsvpStatus.MAYBE, "Golf", oldLink) }.isFailure, "nor answers it")
+            assertTrue(follower.meets(stamp).any { it.id == answered }, "a driver who answered keeps the meet")
+            assertTrue(follower.rsvp(answered, RsvpStatus.NOT_GOING, "GR86"), "and can still change their answer")
+            assertEquals(2, follower.visibleAnswerers(answered).size, "and still sees the answers")
+            assertEquals("Live test, answered", outsider.meetByLink(answered, newLink)?.title, "the new link works")
+            assertTrue(outsider.rsvp(answered, RsvpStatus.MAYBE, "Golf", newLink), "and lets a new driver answer")
+            leader.newMeetLink(next)
+            assertTrue(follower.meets(stamp).any { it.id == next }, "an invited driver keeps the meet too")
+
+            // Live updates arrive on the follower's own private channel (meet-changes:<uid>).
+            val heard = java.util.concurrent.atomic.AtomicInteger(0)
+            val listening = scope.launch { follower.meetChanges().collect { heard.incrementAndGet() } }
+            delay(3_000) // let the channel join
+            leader.updateMeet(leader.meet(answered)!!.copy(notes = "Changed by the live test"))
+            waitFor { heard.get() > 0 }
+            listening.cancel()
             leader.deleteMeet(answered)
             leader.deleteMeet(next)
             outsider.deleteMeet(outsiders)

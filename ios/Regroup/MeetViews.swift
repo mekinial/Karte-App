@@ -301,6 +301,8 @@ struct MeetDetailView: View {
                 if (meet.demo || MeetStore.shared.isMine(meet: meet)) && meet.canShareInvite {
                     Button("Show QR code") { showingQR = true }
                 }
+                // Beside the QR code: the organiser can swap a link that was shared too widely.
+                NewInviteLinkRow(meet: meet)
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until you end or leave the convoy. Nothing is shared between meets.")
             }

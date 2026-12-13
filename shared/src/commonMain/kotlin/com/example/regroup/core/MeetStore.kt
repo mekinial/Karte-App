@@ -282,12 +282,13 @@ object MeetStore {
             val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
             val listed = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
             loadLinkTokens(c, listed)
-            val tokens = linkTokens.value
-            val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
-            refreshLinkedMeets(c, fromBackend.map { it.id }.toSet())
+            refreshLinkedMeets(c, listed.map { it.id }.toSet())
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
+                // Tokens read here, not earlier, so a new invite link made meanwhile isn't swapped back for the old one.
+                val tokens = linkTokens.value
+                val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
                 val stillSaving = list.filter { it.id in saving && fromBackend.none { b -> b.id == it.id } }
                 // Read here, not earlier, so a link opened meanwhile doesn't drop out.
                 val linked = linkedMeets.value.values.filter { l -> fromBackend.none { it.id == l.id } }
@@ -526,6 +527,38 @@ object MeetStore {
                 onResult(Invites.errorText(plain(e)))
             }
         }
+    }
+
+    /** Whether the meet page offers "Make a new invite link" (see [MeetLinks.canMakeNew]). */
+    fun canMakeNewLink(meet: Meet): Boolean = MeetLinks.canMakeNew(meet, isMine(meet), _account.value.online)
+
+    /**
+     * "Make a new invite link", after the organiser has confirmed: the backend swaps the meet's link
+     * token, and Invite and the QR code use the new link straight away. [onResult] (on a background
+     * thread) gets the words to show: [MeetLinks.NEW_LINK_DONE], or why it didn't work.
+     */
+    fun makeNewLink(meetId: String, onResult: (String) -> Unit) {
+        val c = cloud
+        if (c == null || !_account.value.online) return onResult(MeetLinks.newLinkFailed("you're offline"))
+        sharedScope.launch { onResult(replaceLinkToken(meetId) { c.newMeetLink(it) }) }
+    }
+
+    /**
+     * Asks [newToken] for the meet's new link token and puts it in place of the old one, on the meet
+     * and in the tokens later refreshes use. On failure the old link stays. Returns the words to show.
+     */
+    internal suspend fun replaceLinkToken(meetId: String, newToken: suspend (String) -> String): String {
+        val token = try {
+            newToken(meetId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return MeetLinks.newLinkFailed(plain(e))
+        }
+        if (!MeetLinks.isToken(token)) return MeetLinks.newLinkFailed("the backend sent back something unexpected")
+        linkTokens.update { it + (meetId to token) }
+        _meets.update { list -> list.map { if (it.id == meetId) it.copy(linkToken = token) else it } }
+        return MeetLinks.NEW_LINK_DONE
     }
 
     /** "Invited by Aisha" on a meet you were invited to and haven't answered yet, else null. */

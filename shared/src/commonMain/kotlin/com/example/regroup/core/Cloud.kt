@@ -154,6 +154,14 @@ class Cloud(private val client: SupabaseClient) {
     suspend fun meetLinkToken(meetId: String): String =
         client.postgrest.rpc("meet_link_token", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<String>()
 
+    /**
+     * Swaps the invite link of a meet you organise for a new one and returns its token. The old link
+     * stops working for anyone who hasn't answered; drivers who answered or were invited keep the meet.
+     * An error for anyone else.
+     */
+    suspend fun newMeetLink(meetId: String): String =
+        client.postgrest.rpc("new_meet_link", buildJsonObject { put("p_meet_id", meetId) }).decodeAs<String>()
+
     /** The meet an invite link opens, or null when the token is wrong or the meet is gone. */
     suspend fun meetByLink(meetId: String, token: String): Meet? {
         val result = client.postgrest.rpc(
@@ -253,9 +261,11 @@ class Cloud(private val client: SupabaseClient) {
     /**
      * Emits whenever any meet or answer changes, so lists can reload straight away.
      * Collecting it keeps one realtime channel open; stopping the collection closes it.
+     * The channel is private and your own ([changesChannel]); the changes on it are still only the
+     * rows your account may read.
      */
     fun meetChanges(): Flow<Unit> = channelFlow {
-        val channel = freshChannel("meet-changes")
+        val channel = freshChannel(changesChannel(MEET_CHANGES, userId)) { isPrivate = true }
         try {
             val meets = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meets" }
             val rsvps = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "rsvps" }
@@ -272,7 +282,7 @@ class Cloud(private val client: SupabaseClient) {
      * can never stop live updates of meets and answers.
      */
     fun inviteChanges(): Flow<Unit> = channelFlow {
-        val channel = freshChannel("invite-changes")
+        val channel = freshChannel(changesChannel(INVITE_CHANGES, userId)) { isPrivate = true }
         try {
             val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
             launch { invites.collect { send(Unit) } }
@@ -332,6 +342,20 @@ class Cloud(private val client: SupabaseClient) {
 
     companion object {
         private const val DAY_MS = 24L * 60 * 60 * 1000
+
+        /** Channel name prefixes for live meet and invite updates (see [changesChannel]). */
+        internal const val MEET_CHANGES = "meet-changes"
+        internal const val INVITE_CHANGES = "invite-changes"
+
+        /**
+         * `meet-changes:<uid>` / `invite-changes:<uid>`: a private channel of your own. The backend's
+         * policy on realtime.messages lets only the account [userId] join it, so the project can turn
+         * off public Realtime access. Not signed in: an error, which the listeners' retry loops catch.
+         */
+        internal fun changesChannel(prefix: String, userId: String?): String {
+            require(!userId.isNullOrEmpty()) { "Not signed in" }
+            return "$prefix:$userId"
+        }
 
         /** The most meets one list load brings back. */
         const val MAX_MEETS = 200

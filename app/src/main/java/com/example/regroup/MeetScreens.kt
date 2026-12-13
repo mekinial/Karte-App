@@ -316,6 +316,8 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
+            // Beside the QR code: the organiser can swap a link that was shared too widely.
+            NewInviteLinkButton(meet)
             if (MeetStore.isMine(meet)) {
                 InvitePastDriversButton(meet)
                 var editing by remember { mutableStateOf(false) }
