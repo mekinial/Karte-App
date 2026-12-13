@@ -30,21 +30,24 @@ internal object CarIcons {
     const val UNKNOWN_PAINT = "#8E959D"
 
     /**
-     * A map icon: [look] drawn over a soft ring in [ring] (the car's status: yours, together, cut
-     * off, out of signal), so the map still says at a glance who has fallen behind.
+     * A map icon: [look], over a soft ring in [ring] when the car's status needs one (yours, cut
+     * off, out of signal), so the map still says at a glance who has fallen behind. A car that's
+     * simply with the group gets no ring, so a bunched convoy doesn't turn into a pile of circles.
      */
-    fun mapIcon(look: CarLook, ring: Int, strongRing: Boolean, density: Float): Bitmap {
+    fun mapIcon(look: CarLook, ring: Int?, density: Float): Bitmap {
         val s = (ICON_DP * density).toInt()
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val mid = s / 2f
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = withAlpha(ring, if (strongRing) 0.30f else 0.20f)
-        c.drawCircle(mid, mid, 25 * density, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = (if (strongRing) 2.5f else 1.8f) * density
-        p.color = withAlpha(ring, if (strongRing) 1f else 0.85f)
-        c.drawCircle(mid, mid, 24 * density, p)
+        if (ring != null) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = withAlpha(ring, 0.26f)
+            c.drawCircle(mid, mid, 25 * density, p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2.5f * density
+            p.color = ring
+            c.drawCircle(mid, mid, 24 * density, p)
+        }
         drawCar(c, look, mid, mid, density)
         return bmp
     }

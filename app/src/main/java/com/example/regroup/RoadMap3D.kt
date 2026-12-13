@@ -430,13 +430,14 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.iconOpacity(0.9f),
             ),
         )
-        // Cars in their own shape and colour, lying on the road and turned the way they drive.
+        // Cars in their own shape and colour, turned the way they drive. They face the screen rather
+        // than lying flat, so on the tilted 3D map they stay full size instead of squashing to a sliver.
         style.addLayer(
             SymbolLayer("regroup-car-shapes", CARS_SOURCE).withFilter(kind("shape")).withProperties(
                 PropertyFactory.iconImage(Expression.get("shape")),
                 PropertyFactory.iconRotate(Expression.get("heading")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.symbolSortKey(Expression.get("rank")),
@@ -609,7 +610,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             if (look != null) {
                 // Its own shape and colour, on a ring in its status colour; the label still shows.
                 addStringProperty("kind", "shape")
-                addStringProperty("shape", shape(style, look, color, strong = mine || car.id in state.cutOffIds))
+                addStringProperty("shape", shape(style, look, color.takeUnless { it == MapColors.TOGETHER }))
                 addStringProperty("badge", "")
             } else {
                 addStringProperty("kind", "badge")
@@ -622,9 +623,9 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
     }
 
     /** The image name for a car shape on its status ring, drawing it the first time it's needed. */
-    private fun shape(style: Style, look: CarLook, ring: String, strong: Boolean): String {
-        val name = "car-${look.encode()}-$ring-$strong"
-        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, android.graphics.Color.parseColor(ring), strong, density))
+    private fun shape(style: Style, look: CarLook, ring: String?): String {
+        val name = "car-${look.encode()}-${ring.orEmpty()}"
+        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, ring?.let { android.graphics.Color.parseColor(it) }, density))
         return name
     }
 
