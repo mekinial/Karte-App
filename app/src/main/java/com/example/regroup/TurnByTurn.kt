@@ -1,28 +1,36 @@
 package com.example.regroup
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
 import android.util.Log
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.LatLng
 import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.NavPoint
 import com.example.regroup.core.TurnByTurnText
-import com.stadiamaps.ferrostar.core.AndroidSystemLocationProvider
 import com.stadiamaps.ferrostar.core.AndroidTtsObserver
 import com.stadiamaps.ferrostar.core.FerrostarCore
-import com.stadiamaps.ferrostar.core.LocationUpdateListener
 import com.stadiamaps.ferrostar.core.NavigationState
 import com.stadiamaps.ferrostar.core.SpokenInstructionObserver
 import com.stadiamaps.ferrostar.core.http.OkHttpClientProvider.Companion.toOkHttpClientProvider
+import com.stadiamaps.ferrostar.core.location.NavigationLocationProviding
+import com.stadiamaps.ferrostar.core.location.toAndroidLocation
+import com.stadiamaps.ferrostar.core.location.toUserLocation
 import com.stadiamaps.ferrostar.core.withJsonOptions
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -31,7 +39,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import uniffi.ferrostar.CourseFiltering
 import uniffi.ferrostar.GeographicCoordinate
-import uniffi.ferrostar.Heading
 import uniffi.ferrostar.ManeuverModifier
 import uniffi.ferrostar.ManeuverType
 import uniffi.ferrostar.NavigationControllerConfig
@@ -45,7 +52,6 @@ import uniffi.ferrostar.WaypointKind
 import uniffi.ferrostar.WellKnownRouteProvider
 import uniffi.ferrostar.stepAdvanceDistanceEntryAndExit
 import uniffi.ferrostar.stepAdvanceDistanceToEndOfStep
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -109,13 +115,13 @@ object TurnByTurn {
     private var endJob: Job? = null
     private var arrivedJob: Job? = null
     private var core: FerrostarCore? = null
-    private var location: AndroidSystemLocationProvider? = null
+    private var location: SystemLocation? = null
     private var speech: AndroidTtsObserver? = null
 
     private fun core(context: Context): FerrostarCore {
         core?.let { return it }
         val app = context.applicationContext
-        val provider = AndroidSystemLocationProvider(app).also { location = it }
+        val provider = SystemLocation(app).also { location = it }
         val http = OkHttpClient.Builder()
             .callTimeout(20, TimeUnit.SECONDS)
             // The public server asks apps to say who they are.
@@ -216,21 +222,51 @@ object TurnByTurn {
     /** Your current position, waiting up to 20 seconds for the first GPS fix. */
     private suspend fun firstFix(): UserLocation? {
         val provider = location ?: return null
-        provider.lastLocation?.let { return it }
-        val got = CompletableDeferred<UserLocation>()
-        val listener = object : LocationUpdateListener {
-            override fun onLocationUpdated(location: UserLocation) { got.complete(location) }
-            override fun onHeadingUpdated(heading: Heading) {}
-        }
-        val executor = Executors.newSingleThreadExecutor()
+        provider.last?.let { return it }
         return try {
-            provider.addListener(listener, executor)
-            withTimeoutOrNull(20_000) { got.await() }
+            // Stops listening once the first fix comes, or after 20 seconds.
+            withTimeoutOrNull(20_000) { provider.locationUpdates().first().toUserLocation() }
         } catch (e: SecurityException) {
             null // no location permission
-        } finally {
-            provider.removeListener(listener)
-            executor.shutdown()
+        }
+    }
+
+    /**
+     * The phone's GPS for directions, set up as Ferrostar's own system provider was before 0.49 (it
+     * was replaced by one with other settings): the best provider on the phone, a fix at most every
+     * 100 ms and only after moving 5 m, and the latest fix kept for the next start.
+     * Directions only start once location is allowed (the convoy screen asks first).
+     */
+    private class SystemLocation(context: Context) : NavigationLocationProviding {
+        private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
+        /** The latest fix from any listener, as the old provider's lastLocation. */
+        @Volatile
+        var last: UserLocation? = null
+            private set
+
+        override suspend fun lastLocation(): Location? = last?.toAndroidLocation()
+
+        @SuppressLint("MissingPermission")
+        override fun locationUpdates(intervalMillis: Long): Flow<Location> = callbackFlow {
+            val listener = LocationListener {
+                last = it.toUserLocation()
+                trySend(it)
+            }
+            manager.getLastKnownLocation(bestProvider())?.let { listener.onLocationChanged(it) }
+            manager.requestLocationUpdates(bestProvider(), 100L, 5.0f, listener, Looper.getMainLooper())
+            awaitClose { manager.removeUpdates(listener) }
+        }
+
+        private fun bestProvider(): String {
+            val providers = manager.getProviders(true).toSet()
+            return when {
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                    LocationManager.FUSED_PROVIDER in providers -> LocationManager.FUSED_PROVIDER
+                LocationManager.GPS_PROVIDER in providers -> LocationManager.GPS_PROVIDER
+                LocationManager.NETWORK_PROVIDER in providers -> LocationManager.NETWORK_PROVIDER
+                else -> LocationManager.PASSIVE_PROVIDER
+            }
         }
     }
 

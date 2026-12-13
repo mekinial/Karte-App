@@ -26,6 +26,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Ferrostar 0.61 needs Xcode 26: one of its packages (MapLibre's SwiftUI DSL) needs Swift 6.2,
+      # and this Mac's default is Xcode 16.4. 26.0 is the newest Xcode that Kotlin 2.3 supports.
+      - name: Use Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.0.1.app
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

@@ -65,15 +65,16 @@ every stop still ahead to the finish. Waze and Google Maps stay one tap below it
 
 | | |
 |---|---|
-| Library | [Ferrostar](https://github.com/stadiamaps/ferrostar) 0.47.2 (BSD), core only, on both phones |
+| Library | [Ferrostar](https://github.com/stadiamaps/ferrostar) 0.61.0 (BSD), core only, on both phones |
 | Routes | Valhalla, at FOSSGIS's free public server (`valhalla1.openstreetmap.de`, no key) |
 | Voice | the phone's own text-to-speech; road names are cut to their first language |
 | Map | our own 3D maps: the directions are a blue line and the camera follows your car |
 
 Notes:
-- 0.47.2 is the newest Ferrostar that suits Kotlin 2.1 and compileSdk 35. Moving to a newer one
-  means Kotlin 2.3, compileSdk 37 and AGP 9 for the Android app.
-- Android pins kotlinx-datetime to `0.7.1-0.6.x-compat`: Ferrostar wants 0.7, Supabase still needs 0.6.
+- Ferrostar 0.61 needs Kotlin 2.3, compileSdk 37 and AGP 9 on Android, and Xcode 26 on iPhone.
+  Keep the version the same in `gradle/libs.versions.toml` and `ios/project.yml`.
+- Android directions use our own GPS provider in `TurnByTurn.kt` (a fix at most every 100 ms or 5 m),
+  set up as Ferrostar's old built-in one was.
 - The FOSSGIS server is a shared community service for light use. Before launch, run your own
   Valhalla (free software, needs a server) or use a hosted Valhalla API. Change `VALHALLA_URL` in
   `TurnByTurn.kt` and `valhallaURL` in `TurnByTurn.swift`.

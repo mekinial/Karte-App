@@ -163,7 +163,7 @@ object ConvoySimulator {
         )
     }
 
-    private fun now(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+    private fun now(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
     private fun stateFor(meet: Meet, phase: ConvoyPhase): ConvoyState {
         // The organiser leads; everyone else follows in the order they said yes.

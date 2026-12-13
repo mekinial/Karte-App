@@ -2,7 +2,7 @@ package com.example.regroup.core
 
 import kotlin.test.Test
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull

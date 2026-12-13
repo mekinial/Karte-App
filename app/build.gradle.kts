@@ -1,17 +1,18 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
     // The app id the stores know (com.mekinial.karte). The code package keeps its old name; users never see it.
     namespace = "com.example.regroup"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.mekinial.karte"
         minSdk = 26
+        // Still 35: a higher target changes how the app behaves on newer Android (test that on its own).
+        // Google Play asks for 36 for new uploads, so raise it before the first store release.
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
@@ -53,8 +54,12 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+}
+
+// AGP 9 compiles the Kotlin itself (no separate Kotlin Android plugin).
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -79,10 +84,4 @@ dependencies {
     implementation(libs.maplibre.android)
     // Draws the invite QR code (encoder only, no camera).
     implementation(libs.zxing.core)
-}
-
-// Ferrostar wants kotlinx-datetime 0.7, which dropped classes the Supabase library (built on 0.6)
-// still uses at sign-in. The "0.6.x-compat" build of 0.7 has both, so both libraries work.
-configurations.configureEach {
-    resolutionStrategy.force("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1-0.6.x-compat")
 }

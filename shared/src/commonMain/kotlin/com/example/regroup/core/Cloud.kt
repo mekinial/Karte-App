@@ -1,6 +1,7 @@
 package com.example.regroup.core
 
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseExperimental
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
@@ -26,9 +27,10 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.Clock
-import kotlinx.datetime.Instant
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -323,6 +325,7 @@ class Cloud(private val client: SupabaseClient) {
                 "convoys(id, attendance(user_id, arrived_at, profiles(display_name)))"
 
         /** [rememberSignIn] false keeps the session in memory only (tests run several accounts at once). */
+        @OptIn(SupabaseExperimental::class)
         fun create(
             url: String = BackendConfig.URL,
             key: String = BackendConfig.PUBLISHABLE_KEY,
@@ -330,12 +333,20 @@ class Cloud(private val client: SupabaseClient) {
         ): Cloud = Cloud(
             createSupabaseClient(url, key) {
                 install(Auth) {
+                    // Newer supabase-kt also refreshes an expired session before each request; 3.0 left
+                    // that to the automatic refresh alone. Kept as it was.
+                    checkSessionOnRequest = false
                     if (!rememberSignIn) {
                         sessionManager = MemorySessionManager()
                         codeVerifierCache = MemoryCodeVerifierCache()
                     }
                 }
-                install(Postgrest)
+                install(Postgrest) {
+                    // Newer supabase-kt retries failed reads up to 3 times and waits up to 30 s for an
+                    // answer; 3.0 did not retry and gave up after the client's 10 s. Kept as it was.
+                    maxRetries = 0
+                    timeout = 10.seconds
+                }
                 install(Realtime)
             },
         )
