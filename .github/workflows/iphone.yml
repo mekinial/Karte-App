@@ -41,6 +41,15 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :shared:iosSimulatorArm64Test
 
+      # Failure messages as run annotations, which can be read without signing in to GitHub.
+      - name: Show why the shared tests failed
+        if: failure()
+        run: |
+          for f in shared/build/test-results/iosSimulatorArm64Test/*.xml; do
+            grep -o '<failure message="[^"]*"' "$f" | head -5 | sed 's/<failure message="//; s/"$//' |
+              while read -r m; do echo "::warning title=$(basename "$f" .xml)::$m"; done
+          done
+
       - name: Build the shared code for the iPhone app
         run: ./gradlew --no-daemon :shared:assembleSharedDebugXCFramework
 
@@ -60,15 +69,34 @@ jobs:
           xcrun simctl privacy "$UDID" grant location com.mekinial.karte || true
           xcrun simctl location "$UDID" set 1.2834,103.8607 || true
 
-      - name: Build the app and walk through its screens
+      # Signed "to run locally" (ad hoc, no team or certificate), as Xcode signs a simulator app, so the
+      # Keychain works as on a phone. Built first on its own, so a build problem shows as its own step.
+      - name: Build the app
         run: |
           cd ios
-          xcodebuild test \
+          set -o pipefail
+          xcodebuild build-for-testing \
             -project Regroup.xcodeproj \
             -scheme Regroup \
             -destination "id=$UDID" \
-            -resultBundlePath ../Screenshots.xcresult \
-            CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath ../DerivedData \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= | tee ../build.log
+
+      - name: Walk through its screens
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Regroup.xcodeproj \
+            -scheme Regroup \
+            -destination "id=$UDID" \
+            -derivedDataPath ../DerivedData \
+            -resultBundlePath ../Screenshots.xcresult | tee ../ui-tests.log
+
+      - name: Show why the screen tests failed
+        if: failure()
+        run: |
+          cat build.log ui-tests.log 2>/dev/null | grep -E "error: |failed - " | head -10 | while read -r m; do echo "::warning title=Screen tests::$m"; done || true
 
       - name: Save the screenshots
         if: always()

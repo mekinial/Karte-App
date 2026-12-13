@@ -41,6 +41,8 @@ kotlin {
             implementation(libs.supabase.auth)
             implementation(libs.supabase.postgrest)
             implementation(libs.supabase.realtime)
+            // The plain settings supabase-kt kept the session in; SessionStore.kt moves it to encrypted storage.
+            implementation(libs.multiplatform.settings.noarg)
             // Dates in local time (Past drives). Instant and Clock come from kotlin.time.
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)

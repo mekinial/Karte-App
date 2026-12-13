@@ -36,6 +36,14 @@ struct RegroupApp: App {
             .tint(Brand.green)
             // Lets the screenshot test take the same pictures in dark mode.
             .preferredColorScheme(ProcessInfo.processInfo.environment["REGROUP_DARK"] == "1" ? .dark : nil)
+            // The iPhone CI checks the sign-in's Keychain steps inside the signed app (KeychainCheck in shared).
+            .overlay(alignment: .top) {
+                if ProcessInfo.processInfo.environment["KARTE_KEYCHAIN_CHECK"] == "1" {
+                    Text(KeychainCheck.shared.run())
+                        .padding()
+                        .background(.yellow)
+                }
+            }
             // Invite links look like karte://meet/<id>?t=<token>. The shared code checks the token;
             // the meet's page waits for it (or says the link is wrong).
             .onOpenURL { url in
