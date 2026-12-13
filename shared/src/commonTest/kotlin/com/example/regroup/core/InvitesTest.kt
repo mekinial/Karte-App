@@ -27,6 +27,7 @@ class InvitesTest {
         assertEquals("Sign in first", plain(backend("Sign in first")))
         assertEquals("You can invite up to 500 drivers a day", plain(backend("You can invite up to 500 drivers a day")))
         assertEquals("You can only invite drivers to a meet that hasn't started", plain(backend("You can only invite drivers to a meet that hasn't started")))
+        assertEquals("no connection", plain(io.github.jan.supabase.auth.exception.TokenExpiredException()), "the sign-in ran out offline")
     }
 
     @Test

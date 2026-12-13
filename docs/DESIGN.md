@@ -75,6 +75,9 @@ Notes:
   Keep the version the same in `gradle/libs.versions.toml` and `ios/project.yml`.
 - Android directions use our own GPS provider in `TurnByTurn.kt` (a fix at most every 100 ms or 5 m),
   set up as Ferrostar's old built-in one was.
+- A new route is asked for only when you've left the route altogether (more than 50 m from it).
+  On a later part of the same route (a shortcut, or GPS jumping ahead), the route is kept, as before
+  Ferrostar 0.61. While off the route the card says "Off route" and "Finding a new route…".
 - The FOSSGIS server is a shared community service for light use. Before launch, run your own
   Valhalla (free software, needs a server) or use a hosted Valhalla API. Change `VALHALLA_URL` in
   `TurnByTurn.kt` and `valhallaURL` in `TurnByTurn.swift`.

@@ -96,7 +96,8 @@ while that convoy is live and they are going to its meet. A stranger's messages 
 - `LiveBackendTest` runs two guest "phones" through a real convoy: both counted at the meeting point,
   the split, a quick call, the organiser ending it, then it deletes its meet. It needs the internet,
   so it runs only with `REGROUP_LIVE_TEST=1`:
-  `REGROUP_LIVE_TEST=1 ./gradlew :shared:testDebugUnitTest`
+  `REGROUP_LIVE_TEST=1 ./gradlew :shared:testDebugUnitTest --tests '*LiveBackendTest*'` (about a minute;
+  it gives up after 5 minutes and still deletes its test accounts)
 - To check the rules by hand, sign up a guest with `POST /auth/v1/signup` and call the REST API with
   its token. A second "driver" can join a convoy from the command line through the Realtime REST
   endpoint `POST /realtime/v1/api/broadcast` with `"private": true`.

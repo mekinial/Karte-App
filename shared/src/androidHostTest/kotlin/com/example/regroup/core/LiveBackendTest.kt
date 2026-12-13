@@ -1,17 +1,20 @@
 package com.example.regroup.core
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.setMain
 import java.util.concurrent.Executors
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,20 +32,25 @@ class LiveBackendTest {
     @Test
     fun twoPhonesShareOneConvoy() = runBlocking {
         assumeTrue("Set REGROUP_LIVE_TEST=1 to run against the backend", System.getenv("REGROUP_LIVE_TEST") == "1")
-        // The sign-in library watches the app's lifecycle on the main thread, which a plain JVM test lacks.
+        // Nothing here should need the main thread, which a plain JVM test lacks; just in case.
         Dispatchers.setMain(Executors.newSingleThreadExecutor().asCoroutineDispatcher())
+        // A stuck step fails the test (and still deletes the test accounts) instead of hanging the build.
+        withTimeout(5.minutes) { twoPhones() }
+    }
+
+    private suspend fun twoPhones() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val clock = { Clock.System.now().toEpochMilliseconds() }
         val stamp = clock()
 
-        val leader = Cloud.create(rememberSignIn = false)
-        val follower = Cloud.create(rememberSignIn = false)
-        val outsider = Cloud.create(rememberSignIn = false)
-        leader.signIn(); follower.signIn(); outsider.signIn()
-        leader.saveProfile(Profile("Test leader $stamp", "Civic"))
-        follower.saveProfile(Profile("Test follower", "GR86"))
-        outsider.saveProfile(Profile("Test outsider", "Golf"))
+        val leader = Cloud.create(rememberSignIn = false, followAppLifecycle = false)
+        val follower = Cloud.create(rememberSignIn = false, followAppLifecycle = false)
+        val outsider = Cloud.create(rememberSignIn = false, followAppLifecycle = false)
         try {
+            leader.signIn(); follower.signIn(); outsider.signIn()
+            leader.saveProfile(Profile("Test leader $stamp", "Civic"))
+            follower.saveProfile(Profile("Test follower", "GR86"))
+            outsider.saveProfile(Profile("Test outsider", "Golf"))
             val id = "zz-live-test-$stamp"
             val draft = SampleMeets.sundayRun(stamp + 30 * 60_000).copy(id = id, title = "Live test", maxCars = 2)
             leader.createMeet(draft)
@@ -175,10 +183,15 @@ class LiveBackendTest {
             leader.deleteMeet(id)
             assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")
         } finally {
-            // The test drivers delete their own accounts (and the meet with them), even when a check fails.
-            runCatching { follower.deleteMyAccount() }
-            runCatching { outsider.deleteMyAccount() }
-            runCatching { leader.deleteMyAccount() }
+            // The test drivers delete their own accounts (and the meet with them), even when a check fails
+            // or the test runs out of time.
+            withContext(NonCancellable) {
+                withTimeoutOrNull(30_000) {
+                    runCatching { follower.deleteMyAccount() }
+                    runCatching { outsider.deleteMyAccount() }
+                    runCatching { leader.deleteMyAccount() }
+                }
+            }
             scope.cancel()
         }
     }

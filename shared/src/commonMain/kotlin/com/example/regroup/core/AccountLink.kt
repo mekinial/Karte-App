@@ -4,6 +4,7 @@ import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.auth.user.UserInfo
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import kotlinx.coroutines.CancellationException
@@ -218,7 +219,8 @@ internal fun problemFor(e: Throwable, step: EmailStep): String {
     if (e is ConvoyRunning) return AccountLink.CONVOY_RUNNING
     if (e is LinkNotSetUp) return "Linking an email isn't ready yet on Karte's side. Please try again later."
     val rest = e as? RestException
-    val network = e is HttpRequestException || rest == null && isNetworkMessage(e.message.orEmpty())
+    // TokenExpiredException: the sign-in ran out while offline and couldn't be renewed.
+    val network = e is HttpRequestException || e is TokenExpiredException || rest == null && isNetworkMessage(e.message.orEmpty())
     return emailProblem(rest?.error, rest?.statusCode, e.message.orEmpty(), network, step)
 }
 

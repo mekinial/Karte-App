@@ -58,6 +58,8 @@ final class TurnByTurn: ObservableObject {
     private let voice = CleanSpeech()
     private lazy var speech = SpokenInstructionObserver(synthesizer: voice, isMuted: false)
     private var core: FerrostarCore?
+    /// Decides when to ask for a new route (FerrostarCore only keeps a weak reference to it).
+    private let reroute = RerouteWhenLost()
     private var updates: AnyCancellable?
     private var task: Task<Void, Never>?
     /// Goes up with each start and stop, so a late callback from directions already stopped is ignored.
@@ -95,6 +97,7 @@ final class TurnByTurn: ObservableObject {
             networkSession: URLSession(configuration: settings),
             spokenInstructionObserver: speech
         )
+        made.delegate = reroute
         updates = made.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
             self?.show(state)
         }
@@ -218,6 +221,15 @@ final class TurnByTurn: ObservableObject {
                 next.heading = me.courseOverGround.map { Double($0.degrees) }
             }
             next.rerouting = state.isCalculatingNewRoute
+            // Off the route altogether: the old step's turn no longer applies (Ferrostar stops giving one),
+            // so say so until the new route comes (as on Android).
+            if case let .deviation(kind: kind)? = state.currentDeviation, case .completelyOffRoute = kind {
+                next.instruction = TurnByTurnText.shared.OFF_ROUTE
+                next.then = nil
+                next.symbol = "arrow.triangle.branch"
+                next.distanceToTurn = ""
+                next.rerouting = true
+            }
             guidance = next
         case .complete:
             // Arrived: directions and their GPS stop a little later by themselves, so a phone in a
@@ -250,6 +262,27 @@ final class TurnByTurn: ObservableObject {
         case .uTurn: return "arrow.uturn.left"
         default: return "arrow.up"
         }
+    }
+}
+
+/// A new route only when you've left the route altogether, as before Ferrostar 0.61 (and as on Android).
+/// Being on a later part of the same route (a shortcut, or GPS jumping ahead) keeps it: the shared
+/// public routing server is meant for light use. Setting a delegate replaces Ferrostar's default
+/// handling, so the new route is also taken here, as the default did.
+private final class RerouteWhenLost: FerrostarCoreDelegate {
+    func core(_: FerrostarCore, didStartWith _: FerrostarCoreFFI.Route) {}
+
+    func core(
+        _: FerrostarCore,
+        correctiveActionForDeviation deviation: DeviationKind,
+        remainingWaypoints waypoints: [Waypoint]
+    ) -> CorrectiveAction {
+        if case .completelyOffRoute = deviation { return .getNewRoutes(waypoints: waypoints) }
+        return .doNothing
+    }
+
+    func core(_ core: FerrostarCore, loadedAlternateRoutes routes: [FerrostarCoreFFI.Route]) {
+        if let route = routes.first { try? core.startNavigation(route: route) }
     }
 }
 

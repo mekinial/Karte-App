@@ -73,6 +73,7 @@ import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.EndConvoyText
 import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.TripRecap
+import com.example.regroup.core.TurnByTurnText
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.regroup.core.formatDistance
@@ -402,7 +403,7 @@ private fun DirectionsCard(guide: TurnByTurn.Guidance) {
                     }
                     Text(guide.instruction, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val footer = when {
-                        guide.rerouting -> "Finding a new route…"
+                        guide.rerouting -> TurnByTurnText.FINDING_ROUTE
                         guide.then != null -> "Then ${guide.then}"
                         else -> guide.remaining
                     }

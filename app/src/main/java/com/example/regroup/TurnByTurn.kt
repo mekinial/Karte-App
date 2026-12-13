@@ -13,8 +13,10 @@ import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.NavPoint
 import com.example.regroup.core.TurnByTurnText
 import com.stadiamaps.ferrostar.core.AndroidTtsObserver
+import com.stadiamaps.ferrostar.core.CorrectiveAction
 import com.stadiamaps.ferrostar.core.FerrostarCore
 import com.stadiamaps.ferrostar.core.NavigationState
+import com.stadiamaps.ferrostar.core.RouteDeviationHandler
 import com.stadiamaps.ferrostar.core.SpokenInstructionObserver
 import com.stadiamaps.ferrostar.core.http.OkHttpClientProvider.Companion.toOkHttpClientProvider
 import com.stadiamaps.ferrostar.core.location.NavigationLocationProviding
@@ -33,15 +35,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import uniffi.ferrostar.CourseFiltering
+import uniffi.ferrostar.DeviationKind
 import uniffi.ferrostar.GeographicCoordinate
 import uniffi.ferrostar.ManeuverModifier
 import uniffi.ferrostar.ManeuverType
 import uniffi.ferrostar.NavigationControllerConfig
+import uniffi.ferrostar.RouteDeviation
 import uniffi.ferrostar.RouteDeviationTracking
 import uniffi.ferrostar.SpokenInstruction
 import uniffi.ferrostar.TripState
@@ -52,6 +57,8 @@ import uniffi.ferrostar.WaypointKind
 import uniffi.ferrostar.WellKnownRouteProvider
 import uniffi.ferrostar.stepAdvanceDistanceEntryAndExit
 import uniffi.ferrostar.stepAdvanceDistanceToEndOfStep
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -68,6 +75,9 @@ object TurnByTurn {
      */
     private const val VALHALLA_URL = "https://valhalla1.openstreetmap.de/route"
     private const val TAG = "TurnByTurn"
+
+    /** How old the last fix may be to start directions from it. */
+    private val FRESH_FIX: Duration = Duration.ofSeconds(30)
 
     /** What the screen shows while navigating. */
     data class Guidance(
@@ -137,7 +147,15 @@ object TurnByTurn {
             RouteDeviationTracking.StaticThreshold(15u, 50.0),
             CourseFiltering.SNAP_TO_ROUTE,
         )
-        return FerrostarCore(routes, http, provider, config).also { core = it }
+        return FerrostarCore(routes, http, provider, config).also {
+            // A new route only when you've left the route altogether, as before Ferrostar 0.61. Being on
+            // a later part of the same route (a shortcut, or GPS jumping ahead) keeps it: the shared
+            // public routing server is meant for light use.
+            it.deviationHandler = RouteDeviationHandler { _, deviation, waypoints ->
+                if (deviation is DeviationKind.CompletelyOffRoute) CorrectiveAction.GetNewRoutes(waypoints) else CorrectiveAction.DoNothing
+            }
+            core = it
+        }
     }
 
     /**
@@ -222,14 +240,17 @@ object TurnByTurn {
     /** Your current position, waiting up to 20 seconds for the first GPS fix. */
     private suspend fun firstFix(): UserLocation? {
         val provider = location ?: return null
-        provider.last?.let { return it }
+        // The latest fix, if it's fresh: an old one would route from where you were, not where you are.
+        provider.last?.takeIf(::isFresh)?.let { return it }
         return try {
-            // Stops listening once the first fix comes, or after 20 seconds.
-            withTimeoutOrNull(20_000) { provider.locationUpdates().first().toUserLocation() }
+            // Stops listening once a fresh fix comes (the phone's remembered one may be old), or after 20 seconds.
+            withTimeoutOrNull(20_000) { provider.locationUpdates().map { it.toUserLocation() }.first(::isFresh) }
         } catch (e: SecurityException) {
             null // no location permission
         }
     }
+
+    private fun isFresh(fix: UserLocation) = Duration.between(fix.timestamp, Instant.now()) < FRESH_FIX
 
     /**
      * The phone's GPS for directions, set up as Ferrostar's own system provider was before 0.49 (it
@@ -288,7 +309,22 @@ object TurnByTurn {
                 val instruction = if (road == null) "Follow the route" else
                     TurnByTurnText.instruction(primary?.maneuverType?.name, primary?.maneuverModifier?.name, road)
                 val snapped = trip.snappedUserLocation
-                Guidance(
+                // Off the route altogether: the old step's turn no longer applies (Ferrostar stops giving
+                // one), so say so until the new route comes.
+                val offRoute = (trip.deviation as? RouteDeviation.Deviation)?.kind is DeviationKind.CompletelyOffRoute
+                if (offRoute) Guidance(
+                    active = true,
+                    instruction = TurnByTurnText.OFF_ROUTE,
+                    arrow = "↺",
+                    remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}",
+                    line = line,
+                    me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng),
+                    heading = snapped.courseOverGround?.degrees?.toDouble(),
+                    rerouting = true,
+                    muted = muted,
+                    to = to,
+                )
+                else Guidance(
                     active = true,
                     instruction = instruction,
                     then = visual?.secondaryContent?.text?.let(TurnByTurnText::clean)?.takeIf { it.isNotBlank() },

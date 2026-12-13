@@ -1,7 +1,6 @@
 package com.example.regroup.core
 
 import io.github.jan.supabase.SupabaseClient
-import io.github.jan.supabase.annotations.SupabaseExperimental
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.MemoryCodeVerifierCache
 import io.github.jan.supabase.auth.MemorySessionManager
@@ -15,17 +14,20 @@ import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.RealtimeChannelBuilder
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.broadcast
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -253,12 +255,16 @@ class Cloud(private val client: SupabaseClient) {
      * Collecting it keeps one realtime channel open; stopping the collection closes it.
      */
     fun meetChanges(): Flow<Unit> = channelFlow {
-        val channel = client.channel("meet-changes")
-        val meets = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meets" }
-        val rsvps = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "rsvps" }
-        launch { merge(meets, rsvps).collect { send(Unit) } }
-        channel.subscribe()
-        awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
+        val channel = freshChannel("meet-changes")
+        try {
+            val meets = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "meets" }
+            val rsvps = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "rsvps" }
+            launch { merge(meets, rsvps).collect { send(Unit) } }
+            channel.subscribe()
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable) { removeIfCurrent(channel) }
+        }
     }
 
     /**
@@ -266,11 +272,31 @@ class Cloud(private val client: SupabaseClient) {
      * can never stop live updates of meets and answers.
      */
     fun inviteChanges(): Flow<Unit> = channelFlow {
-        val channel = client.channel("invite-changes")
-        val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
-        launch { invites.collect { send(Unit) } }
-        channel.subscribe()
-        awaitClose { launch(NonCancellable) { client.realtime.removeChannel(channel) } }
+        val channel = freshChannel("invite-changes")
+        try {
+            val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
+            launch { invites.collect { send(Unit) } }
+            channel.subscribe()
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable) { removeIfCurrent(channel) }
+        }
+    }
+
+    /**
+     * A new channel for [channelId]. The client library hands back the channel it already has for
+     * that name, which may be an old one still closing (after a quick restart or an account
+     * switch), so that one is removed first and never reused.
+     */
+    private suspend fun freshChannel(channelId: String, setup: RealtimeChannelBuilder.() -> Unit = {}): RealtimeChannel {
+        // The library names a channel's topic "realtime:" + its id.
+        client.realtime.subscriptions["realtime:$channelId"]?.let { client.realtime.removeChannel(it) }
+        return client.channel(channelId, setup)
+    }
+
+    /** Removes [channel], unless a newer channel with the same name has already replaced it. */
+    internal suspend fun removeIfCurrent(channel: RealtimeChannel) {
+        if (client.realtime.subscriptions[channel.topic] === channel) client.realtime.removeChannel(channel)
     }
 
     /** Who is invited to [meetId], as far as this account may see (for the live test's privacy check). */
@@ -295,11 +321,11 @@ class Cloud(private val client: SupabaseClient) {
 
     /** Joins a convoy's private channel. Only drivers going to the meet are let in. */
     suspend fun joinConvoy(convoyId: String): SupabaseConvoyBackend {
-        val channel = client.channel("convoy:$convoyId") {
+        val channel = freshChannel("convoy:$convoyId") {
             isPrivate = true
             broadcast { receiveOwnBroadcasts = true }
         }
-        val backend = SupabaseConvoyBackend(convoyId, channel, client)
+        val backend = SupabaseConvoyBackend(convoyId, channel, this)
         channel.subscribe(blockUntilSubscribed = true)
         return backend
     }
@@ -324,22 +350,27 @@ class Cloud(private val client: SupabaseClient) {
             "id, title, starts_at, destination, rsvps(status, car, user_id, profiles(display_name)), " +
                 "convoys(id, attendance(user_id, arrived_at, profiles(display_name)))"
 
-        /** [rememberSignIn] false keeps the session in memory only (tests run several accounts at once). */
-        @OptIn(SupabaseExperimental::class)
+        /**
+         * [rememberSignIn] false keeps the session in memory only (tests run several accounts at once).
+         * [followAppLifecycle] false is for JVM tests, which have no Android app lifecycle: on Android the
+         * sign-in library only finishes starting up when the app comes to the foreground.
+         */
         fun create(
             url: String = BackendConfig.URL,
             key: String = BackendConfig.PUBLISHABLE_KEY,
             rememberSignIn: Boolean = true,
+            followAppLifecycle: Boolean = true,
         ): Cloud = Cloud(
             createSupabaseClient(url, key) {
                 install(Auth) {
-                    // Newer supabase-kt also refreshes an expired session before each request; 3.0 left
-                    // that to the automatic refresh alone. Kept as it was.
-                    checkSessionOnRequest = false
+                    // supabase-kt 3.6 refreshes an expired session before each request (3.0 left that to the
+                    // automatic refresh alone) and no longer reads its checkSessionOnRequest switch. Offline,
+                    // that refresh fails with TokenExpiredException, which Wording treats as no signal.
                     if (!rememberSignIn) {
                         sessionManager = MemorySessionManager()
                         codeVerifierCache = MemoryCodeVerifierCache()
                     }
+                    if (!followAppLifecycle) enableLifecycleCallbacks = false
                 }
                 install(Postgrest) {
                     // Newer supabase-kt retries failed reads up to 3 times and waits up to 30 s for an
@@ -347,7 +378,12 @@ class Cloud(private val client: SupabaseClient) {
                     maxRetries = 0
                     timeout = 10.seconds
                 }
-                install(Realtime)
+                install(Realtime) {
+                    // The session's token as it is, as 3.0 did. The default also tries to refresh an expired
+                    // one, and throws when that fails offline (after a long screen-off drive), inside the
+                    // library's reconnect, where nothing can catch it.
+                    accessToken = { auth.currentAccessTokenOrNull() }
+                }
             },
         )
     }
@@ -360,8 +396,10 @@ class Cloud(private val client: SupabaseClient) {
 class SupabaseConvoyBackend internal constructor(
     private val convoyId: String,
     private val channel: RealtimeChannel,
-    private val client: SupabaseClient,
+    private val cloud: Cloud,
 ) : ConvoyBackend {
+    private val left = MutableStateFlow(false)
+
     // Registered before the channel subscribes, as the client library requires.
     private val positionFlow: Flow<PositionWire> = channel.broadcastFlow(POSITION)
     private val messageFlow: Flow<MessageWire> = channel.broadcastFlow(MESSAGE)
@@ -382,8 +420,9 @@ class SupabaseConvoyBackend internal constructor(
     override fun messages(convoyId: String): Flow<ConvoyMessage> =
         messageFlow.map { ConvoyMessage(it.from, it.text, it.at, it.kind, it.carId) }
 
+    /** Leaves the channel, once. A newer join of the same convoy (End, then Start again) is left alone. */
     suspend fun leave() {
-        client.realtime.removeChannel(channel)
+        if (left.compareAndSet(expect = false, update = true)) cloud.removeIfCurrent(channel)
     }
 
     private companion object {

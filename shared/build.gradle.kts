@@ -60,9 +60,24 @@ kotlin {
 }
 
 // The Android plugin for multiplatform modules names the JVM test task testAndroidHostTest.
-// Keeps the old name working for CI, docs/BACKEND.md and habit.
-tasks.register("testDebugUnitTest") {
+// Keeps the old name working for CI, docs/BACKEND.md and habit, --tests included.
+abstract class HostTestAlias : DefaultTask() {
+    @get:Internal
+    @get:Option(option = "tests", description = "Runs only the matching tests, as testAndroidHostTest --tests does.")
+    abstract val tests: ListProperty<String>
+}
+
+val testAlias = tasks.register<HostTestAlias>("testDebugUnitTest") {
     group = "verification"
     description = "Runs the shared code's JVM tests (same as testAndroidHostTest)."
     dependsOn("testAndroidHostTest")
+}
+
+// Command-line options are known only once the tasks to run are chosen.
+gradle.taskGraph.whenReady {
+    if (!hasTask(testAlias.get())) return@whenReady
+    val patterns = testAlias.get().tests.get()
+    if (patterns.isNotEmpty()) {
+        tasks.named<Test>("testAndroidHostTest").get().filter.setIncludePatterns(*patterns.toTypedArray())
+    }
 }
