@@ -74,22 +74,28 @@ jobs:
       - name: Build the app
         run: |
           cd ios
+          set -o pipefail
           xcodebuild build-for-testing \
             -project Regroup.xcodeproj \
             -scheme Regroup \
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= | tee ../build.log
 
       - name: Walk through its screens
         run: |
           cd ios
+          set -o pipefail
           xcodebuild test-without-building \
             -project Regroup.xcodeproj \
             -scheme Regroup \
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
-            -resultBundlePath ../Screenshots.xcresult
+            -resultBundlePath ../Screenshots.xcresult | tee ../ui-tests.log
+
+      - name: Show why the screen tests failed
+        if: failure()
+        run: cat build.log ui-tests.log 2>/dev/null | grep -E "error: |failed - " | head -10 | while read -r m; do echo "::warning title=Screen tests::$m"; done || true
 
       - name: Save the screenshots
         if: always()

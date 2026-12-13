@@ -25,7 +25,8 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
         let ok = app.staticTexts["Keychain OK"].waitForExistence(timeout: 10)
         snap("zz Keychain check")
-        XCTAssertTrue(ok, "The Keychain check in the app didn't say Keychain OK (see the zz Keychain check screenshot)")
+        let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Keychain'")).firstMatch
+        XCTAssertTrue(ok, "The app's Keychain check said: \(said.exists ? said.label : "nothing")")
     }
 
     /// What a new driver sees the first time they open Karte.
