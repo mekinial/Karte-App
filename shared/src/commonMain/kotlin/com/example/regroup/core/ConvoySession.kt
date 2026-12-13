@@ -105,6 +105,7 @@ object ConvoySession {
                     endInBackend = { cloud.endConvoy(id) },
                     isEndedInBackend = { cloud.convoyEnded(id) },
                     latestGoing = { cloud.meet(meet.id)?.going.orEmpty() },
+                    myLook = MyCarLook.current(),
                 )
                 // Installed on the main thread, where Start and End taps run, so they can't interleave.
                 val kept = withContext(Dispatchers.Main) {

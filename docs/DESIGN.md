@@ -27,12 +27,30 @@ icon, iPhone 1024 px icon), so they never drift apart. Change the shapes there a
 | | Android | iPhone |
 |---|---|---|
 | Library | MapLibre Native (open source, BSD) | Apple MapKit |
-| Tiles | OpenFreeMap "positron" (quiet light) and "dark" | Apple's, `emphasis: .muted` |
-| 3D | buildings from the style; the dark style gets ours (`RoadMap3D.kt`) | `.realistic` elevation, Apple's 3D buildings |
+| Tiles | OpenFreeMap's tiles in Karte's own "Karte Day" and "Karte Night" styles | Apple's, `emphasis: .muted` |
+| 3D | buildings from the style (`building-3d`) | `.realistic` elevation, Apple's 3D buildings |
 | Cost / account | free, no key, no account | free with the app |
 
 The camera follows the middle of the convoy, tilted 60° and turned to face the way it drives.
 After you pan or pinch, Android leaves the camera alone for 15 seconds.
+
+Cars are drawn from above in their own shape and paint colour (`CarIcons.kt`; iPhone
+`CarLookView.swift` for the picker), turned the way they drive, on a ring in their status colour:
+blue for you, green together, red cut off, grey out of signal. A driver picks the shape (sedan,
+hatchback, SUV, coupe, convertible, wagon, pickup, van, motorbike) and colour in "Your name and car";
+anything not picked is guessed from the car's name ("red Mazda MX-5": a red convertible, see
+`CarLook.kt`). Nothing new is stored on the server: each phone keeps its own look and sends it to
+the convoy as a "look" message when it joins and every two minutes. A car whose look hasn't arrived
+is drawn in the shape its car name suggests, in grey; older apps ignore "look" messages. Watching
+with directions but not driving in the convoy, you're a blue navigation arrow. The route line gets
+bolder as you zoom in. (The iPhone map still shows badges until it moves to MapLibre.)
+
+Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
+`node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white
+streets, yellow main roads, orange motorways, green parks, blue water; at night a dark blue-grey
+with muted amber main roads. To change a colour, edit the palette in the script, run it, and commit
+both files. Credits: Liberty (MIT, OpenFreeMap) from OSM Liberty / OSM Bright (code BSD 3-Clause,
+design CC BY 4.0); map data © OpenStreetMap contributors (shown on the map).
 
 Notes:
 - Android uses MapLibre's **Vulkan** build. The OpenGL build crashed in the Android emulator's

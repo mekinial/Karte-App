@@ -86,6 +86,8 @@ fun AccountBar(account: Account, onEdit: () -> Unit) {
 fun ProfileDialog(account: Account, onDone: () -> Unit) {
     var name by remember { mutableStateOf(if (account.needsProfile) "" else account.me.name) }
     var car by remember { mutableStateOf(if (account.needsProfile) "" else account.me.car) }
+    var body by remember { mutableStateOf(com.example.regroup.core.MyCarLook.pickedBody()) }
+    var paint by remember { mutableStateOf(com.example.regroup.core.MyCarLook.pickedPaint()) }
     AlertDialog(
         onDismissRequest = { if (!account.needsProfile) onDone() },
         title = { Text("Your name and car") },
@@ -94,6 +96,7 @@ fun ProfileDialog(account: Account, onDone: () -> Unit) {
                 Text("Other drivers in your meets see these.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(car, { car = it.take(60) }, label = { Text("Car (optional)") }, singleLine = true)
+                CarLookPicker(car, body, paint) { b, p -> body = b; paint = p }
                 KeepAccountSection(account, onSwitched = onDone)
                 if (account.online && !account.needsProfile) {
                     var confirming by remember { mutableStateOf(false) }
@@ -118,6 +121,7 @@ fun ProfileDialog(account: Account, onDone: () -> Unit) {
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 MeetStore.saveProfile(name, car)
+                com.example.regroup.core.MyCarLook.save(body, paint)
                 onDone()
             }) { Text("Save") }
         },

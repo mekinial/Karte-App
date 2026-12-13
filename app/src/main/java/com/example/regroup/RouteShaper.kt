@@ -17,7 +17,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,10 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.regroup.core.Gpx
 import com.example.regroup.core.GpxRoute
 import com.example.regroup.core.LatLng
@@ -234,30 +229,12 @@ private fun ShapingMap(
         }
     }
 
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        // Adding the observer replays the screen's current state (start, then resume).
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> view.onStop()
-                else -> {}
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            view.onPause()
-            view.onStop()
-            view.onDestroy()
-        }
-    }
+    val frame = remember { MapFrame(context, view) }
 
-    AndroidView(factory = { view }, modifier = modifier, update = {
-        val s = style ?: return@AndroidView
-        val m = map ?: return@AndroidView
+    // The map follows the screen's lifecycle and is torn down cleanly when it leaves (MapViewHost.kt).
+    MapViewHost(frame, modifier, update = {
+        val s = style ?: return@MapViewHost
+        val m = map ?: return@MapViewHost
         s.getSourceAs<GeoJsonSource>(LINE_SOURCE)?.setGeoJson(
             Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.lng, it.lat) })),
         )
