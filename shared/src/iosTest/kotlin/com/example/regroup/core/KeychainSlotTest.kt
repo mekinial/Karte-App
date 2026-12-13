@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 
 /**
  * The real Keychain on the iPhone simulator: write, read back, replace, set aside, delete.
- * A test binary with no app around it may have no Keychain access at all (-34018, missing
- * entitlement); then there is nothing to check here and the test says so and passes.
+ * A test binary with no app around it may have no Keychain at all (-34018 or -25291; the
+ * signed app checks it in the iPhone CI instead, KeychainCheck); then the test says so and passes.
  */
 class KeychainSlotTest {
     private val service = "karte.session.test"
@@ -21,9 +21,9 @@ class KeychainSlotTest {
         try {
             slot.write("first")
         } catch (e: KeychainException) {
-            if (STRICT_PROBE && e.message.orEmpty().endsWith("-34018")) error("probe: no Keychain access in the test binary (-34018)")
-            if (e.message.orEmpty().endsWith("-34018")) {
-                println("KeychainSlotTest: no Keychain access in this test binary (-34018), skipped")
+            if (STRICT_PROBE && noKeychainHere(e)) error("probe: no Keychain in the test binary")
+            if (noKeychainHere(e)) {
+                println("KeychainSlotTest: no Keychain in this test binary, skipped")
                 return
             }
             throw e
@@ -46,6 +46,10 @@ class KeychainSlotTest {
             cleanUp()
         }
     }
+
+    /** -34018 (missing entitlement) or -25291 (no keychain available): a bare test binary, not a bug. */
+    private fun noKeychainHere(e: KeychainException) =
+        e.message.orEmpty().let { it.endsWith("-34018") || it.endsWith("-25291") }
 
     private fun cleanUp() {
         runCatching { KeychainSlot(service, account).delete() }
