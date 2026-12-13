@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.regroup.core.Car
+import com.example.regroup.core.CarLook
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.LatLng
 import com.example.regroup.core.MarkerKind
@@ -413,9 +414,12 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         )
         style.addLayer(markerLayer("regroup-markers", MARKERS_SOURCE))
         // Each car: a pointer turned the way it drives (lying flat on the road), with a badge on top.
-        val notMe = Expression.neq(Expression.get("me"), Expression.literal(true))
+        // Each car is drawn one of three ways ("kind"): its own car shape (most cars), a badge with an
+        // initial and a pointer (a car whose look isn't known), or the navigation arrow (you, watching
+        // with directions but not in the convoy).
+        fun kind(k: String) = Expression.eq(Expression.get("kind"), Expression.literal(k))
         style.addLayer(
-            SymbolLayer("regroup-car-pointers", CARS_SOURCE).withFilter(notMe).withProperties(
+            SymbolLayer("regroup-car-pointers", CARS_SOURCE).withFilter(kind("badge")).withProperties(
                 PropertyFactory.iconImage("car-pointer"),
                 PropertyFactory.iconColor(Expression.get("color")),
                 PropertyFactory.iconRotate(Expression.get("heading")),
@@ -426,9 +430,21 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.iconOpacity(0.9f),
             ),
         )
-        // Your car: a navigation arrow lying on the road, turned the way you drive.
+        // Cars in their own shape and colour, lying on the road and turned the way they drive.
         style.addLayer(
-            SymbolLayer("regroup-me-puck", CARS_SOURCE).withFilter(Expression.eq(Expression.get("me"), Expression.literal(true))).withProperties(
+            SymbolLayer("regroup-car-shapes", CARS_SOURCE).withFilter(kind("shape")).withProperties(
+                PropertyFactory.iconImage(Expression.get("shape")),
+                PropertyFactory.iconRotate(Expression.get("heading")),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.symbolSortKey(Expression.get("rank")),
+            ),
+        )
+        // You, watching with directions: a navigation arrow lying on the road, turned the way you drive.
+        style.addLayer(
+            SymbolLayer("regroup-me-puck", CARS_SOURCE).withFilter(kind("puck")).withProperties(
                 PropertyFactory.iconImage("me-puck"),
                 PropertyFactory.iconRotate(Expression.get("heading")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -556,7 +572,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                     addStringProperty("color", MapColors.ME)
                     addNumberProperty("heading", guide.heading ?: 0.0)
                     addStringProperty("badge", "") // the arrow (regroup-me-puck) stands for you
-                    addBooleanProperty("me", true)
+                    addStringProperty("kind", "puck")
                     addStringProperty("name", "You")
                     addNumberProperty("rank", 0)
                 }
@@ -589,13 +605,27 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         return Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
             addStringProperty("color", color)
             addNumberProperty("heading", state.route.headingAt(meters))
-            // Your car is the navigation arrow (regroup-me-puck); its label still shows.
-            addStringProperty("badge", if (mine) "" else badge(style, color, car.initial, big = false))
-            addBooleanProperty("me", mine)
+            val look = state.looks[car.id]
+            if (look != null) {
+                // Its own shape and colour, on a ring in its status colour; the label still shows.
+                addStringProperty("kind", "shape")
+                addStringProperty("shape", shape(style, look, color, strong = mine || car.id in state.cutOffIds))
+                addStringProperty("badge", "")
+            } else {
+                addStringProperty("kind", "badge")
+                addStringProperty("badge", badge(style, color, car.initial, big = mine))
+            }
             addStringProperty("name", label)
             // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
             addNumberProperty("rank", if (mine) 0 else if (label.isNotBlank()) 1 else 2)
         }
+    }
+
+    /** The image name for a car shape on its status ring, drawing it the first time it's needed. */
+    private fun shape(style: Style, look: CarLook, ring: String, strong: Boolean): String {
+        val name = "car-${look.encode()}-$ring-$strong"
+        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, android.graphics.Color.parseColor(ring), strong, density))
+        return name
     }
 
     /** The image name for a badge, drawing it the first time it's needed. */

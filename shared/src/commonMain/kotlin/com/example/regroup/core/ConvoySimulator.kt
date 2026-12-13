@@ -28,6 +28,7 @@ object ConvoySimulator {
     const val MAX_METERS_OFF_ROUTE = 1000.0
 
     private const val MAX_GAP_METERS = 600.0
+    private val DEMO_PAINTS = listOf(CarPaint.RED, CarPaint.WHITE, CarPaint.BLUE, CarPaint.YELLOW, CarPaint.BLACK, CarPaint.SILVER, CarPaint.ORANGE, CarPaint.GREEN)
     private const val MAX_GAP_SECONDS = 90.0
     private const val SPEED_UP = 4.0 // run the demo 4x faster than real time
     private const val REGROUP_SECONDS = 25
@@ -176,9 +177,15 @@ object ConvoySimulator {
                 speedKmh = 0.0,
             )
         }
+        // Practice cars get the shape their car name suggests and a colour each, so the map shows what a real convoy looks like.
+        val looks = going.mapIndexed { i, rsvp ->
+            val id = cars[i].id
+            id to if (id == MY_CAR_ID) MyCarLook.current() else CarLook.guess(rsvp.car).let { it.copy(paint = it.paint ?: DEMO_PAINTS[i % DEMO_PAINTS.size]) }
+        }.toMap()
         return ConvoyState(
             route = meet.route,
             cars = cars,
+            looks = looks,
             maxGapMeters = MAX_GAP_METERS,
             maxGapSeconds = MAX_GAP_SECONDS,
             title = meet.title,

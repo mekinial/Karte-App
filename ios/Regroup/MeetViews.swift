@@ -149,6 +149,8 @@ private struct ProfileSheet: View {
     let onDone: () -> Void
     @State private var name = ""
     @State private var car = ""
+    @State private var pickedBody: CarBody?
+    @State private var pickedPaint: CarPaint?
     @State private var confirmingDelete = false
 
     var body: some View {
@@ -158,6 +160,7 @@ private struct ProfileSheet: View {
                     TextField("Name", text: $name)
                     TextField("Car (optional)", text: $car)
                 }
+                CarLookSection(car: car, pickedBody: $pickedBody, pickedPaint: $pickedPaint)
                 KeepAccountSection(account: account, onSwitched: onDone)
                 if account.online && !account.needsProfile {
                     Section {
@@ -180,6 +183,7 @@ private struct ProfileSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         MeetStore.shared.saveProfile(name: String(name.prefix(40)), car: String(car.prefix(60)))
+                        MyCarLook.shared.save(body: pickedBody, paint: pickedPaint)
                         onDone()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -193,6 +197,8 @@ private struct ProfileSheet: View {
                     name = account.me.name
                     car = account.me.car
                 }
+                pickedBody = MyCarLook.shared.pickedBody()
+                pickedPaint = MyCarLook.shared.pickedPaint()
             }
         }
     }

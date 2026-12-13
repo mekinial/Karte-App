@@ -45,7 +45,9 @@ data class ConvoyMessage(
         const val END = "end"
         /** A road report (police, hazard…); see [RoadReports]. */
         const val REPORT = "report"
-        val KINDS = setOf(CHAT, SET_OFF, END, REPORT)
+        /** The sender's car look, as [CarLook.encode] writes it. Older apps drop it (it isn't in their KINDS). */
+        const val LOOK = "look"
+        val KINDS = setOf(CHAT, SET_OFF, END, REPORT, LOOK)
     }
 }
 
@@ -164,6 +166,8 @@ class LiveConvoy(
     private val latestGoing: (suspend () -> List<Rsvp>)? = null,
     /** Times how often [latestGoing] is asked. Not the wall clock, which can jump. */
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** How your car is drawn on the others' maps; sent when you join and again now and then. */
+    private val myLook: CarLook? = null,
 ) {
     // Who may be in this convoy: car id to the name the meet knows them by. Only meets from the
     // backend (whose answers carry account ids) are checked; practice meets have no accounts.
@@ -185,6 +189,9 @@ class LiveConvoy(
     private val sending = Mutex()
     private var endJob: Job? = null
     private var lastEndCheckAt = 0L
+    // When your look was last sent, and the cars heard from by then: a car heard from since gets it again.
+    private var lookSentAt: Long? = null
+    private var lookSentTo: Set<String> = emptySet()
 
     /** False when the organiser's End couldn't reach the backend, so the others weren't told. */
     var endedForEveryone: Boolean = true
@@ -212,6 +219,9 @@ class LiveConvoy(
             leaderCarId = leaderCarId,
             stops = meet.stops,
             via = meet.via,
+            // Until a car's own look arrives, its shape is guessed from the car name its driver gave.
+            looks = meet.going.associate { carIdOf(it) to CarLook.guess(it.car) } +
+                listOfNotNull(myCarId?.let { id -> myLook?.let { id to it } }),
         ),
     )
     val state: StateFlow<ConvoyState> = _state
@@ -223,6 +233,26 @@ class LiveConvoy(
             scope.launch { backend.positions(convoyId).collect { onRemotePosition(it) } },
             scope.launch { backend.messages(convoyId).collect { onRemoteMessage(it) } },
         )
+        sendLookIfDue()
+    }
+
+    /**
+     * Sends your car's look to the convoy: when you join, when a car you haven't sent it to turns up,
+     * and every [LOOK_RESEND_MS] for anyone who missed it. Not queued when offline (the next one
+     * goes out soon enough), and never shown as a message.
+     */
+    private fun sendLookIfDue() {
+        val me = myCarId ?: return
+        val look = myLook ?: return
+        if (_state.value.isEnded) return
+        val now = clock()
+        val heard = lastHeard.value.keys - me
+        val sentAt = lookSentAt
+        if (sentAt != null && now - sentAt < LOOK_RESEND_MS && lookSentTo.containsAll(heard)) return
+        lookSentAt = now
+        lookSentTo = heard
+        val message = ConvoyMessage(ConvoyInput.name(myName), look.encode(), now, ConvoyMessage.LOOK, me)
+        scope.launch { if (runCatching { backend.send(convoyId, message) }.isFailure) lookSentAt = null }
     }
 
     fun stop() {
@@ -239,6 +269,7 @@ class LiveConvoy(
             withStaleness(s).let { it.copy(reports = RoadReports.prune(it.reports, clock(), it.carsInOrder.lastOrNull()?.metersAlongRoute)) }
         }
         if (pending.value.isNotEmpty()) scope.launch { flushPending() }
+        sendLookIfDue()
         val me = myCarId
         val fix = lastFix.value
         val now = clock()
@@ -481,6 +512,12 @@ class LiveConvoy(
     }
 
     private fun apply(m: ConvoyMessage) {
+        if (m.kind == ConvoyMessage.LOOK) {
+            val look = CarLook.decode(m.text) ?: return
+            if (m.carId.isEmpty() || m.carId == myCarId) return
+            _state.update { it.copy(looks = it.looks + (m.carId to look)) }
+            return
+        }
         _state.update { s ->
             val text = if (m.kind == ConvoyMessage.REPORT) RoadReports.note(m.text) else m.text
             val withNote = s.copy(messages = (listOf("${m.from}: $text") + s.messages).take(5))
@@ -545,5 +582,7 @@ class LiveConvoy(
         const val ROSTER_ASK_MS = 30_000L
         /** Messages from unknown cars kept while the Going list is asked again. */
         const val MAX_WAITING_MESSAGES = 20
+        /** How often your car's look is sent again, for anyone who joined the channel late. */
+        const val LOOK_RESEND_MS = 120_000L
     }
 }

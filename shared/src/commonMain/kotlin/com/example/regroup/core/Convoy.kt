@@ -101,6 +101,8 @@ data class ConvoyState(
     val reports: List<RoadReport> = emptyList(),
     /** Pass-through points that shape a scenic route (see [ScenicRoutes]); directions go through them. */
     val via: List<LatLng> = emptyList(),
+    /** How each car is drawn on the map (see [CarLook]), by car id. A car missing here is drawn as a badge. */
+    val looks: Map<String, CarLook> = emptyMap(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
