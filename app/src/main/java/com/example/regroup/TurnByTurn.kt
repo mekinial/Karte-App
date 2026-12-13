@@ -79,6 +79,10 @@ object TurnByTurn {
     /** How old the last fix may be to start directions from it. */
     private val FRESH_FIX: Duration = Duration.ofSeconds(30)
 
+    /** How long to wait for a fresh fix before using an older one, and for any fix at all. */
+    private const val FRESH_WAIT_MS = 8_000L
+    private const val FIRST_FIX_WAIT_MS = 20_000L
+
     /** What the screen shows while navigating. */
     data class Guidance(
         val active: Boolean = false,
@@ -237,14 +241,24 @@ object TurnByTurn {
         _guidance.value = _guidance.value.copy(loading = false, problem = problem)
     }
 
-    /** Your current position, waiting up to 20 seconds for the first GPS fix. */
+    /**
+     * Your current position, waiting up to 20 seconds for the first GPS fix.
+     *
+     * A fix under 30 s old is used straight away: an old one would route from where you were. But a
+     * phone parked at the meeting point may not get one quickly, and the phone's remembered fix may be
+     * the only one it has. So after 8 seconds without a fresh fix, the newest fix the phone has is used,
+     * whatever its age (as before). Only with no fix at all after 20 seconds does the card say it's
+     * waiting for your location.
+     */
     private suspend fun firstFix(): UserLocation? {
         val provider = location ?: return null
-        // The latest fix, if it's fresh: an old one would route from where you were, not where you are.
         provider.last?.takeIf(::isFresh)?.let { return it }
         return try {
-            // Stops listening once a fresh fix comes (the phone's remembered one may be old), or after 20 seconds.
-            withTimeoutOrNull(20_000) { provider.locationUpdates().map { it.toUserLocation() }.first(::isFresh) }
+            // No minimum distance here: a parked car doesn't move, and with Ferrostar's 5 m the phone
+            // could hold back every fix after the first (which may be the stale remembered one).
+            withTimeoutOrNull(FRESH_WAIT_MS) { provider.updates(minDistanceM = 0f).map { it.toUserLocation() }.first(::isFresh) }
+                ?: provider.last
+                ?: withTimeoutOrNull(FIRST_FIX_WAIT_MS - FRESH_WAIT_MS) { provider.updates(minDistanceM = 0f).first().toUserLocation() }
         } catch (e: SecurityException) {
             null // no location permission
         }
@@ -268,14 +282,17 @@ object TurnByTurn {
 
         override suspend fun lastLocation(): Location? = last?.toAndroidLocation()
 
+        // Every 100 ms at most, and only after moving 5 m, for navigating.
+        override fun locationUpdates(intervalMillis: Long): Flow<Location> = updates(minDistanceM = 5.0f)
+
         @SuppressLint("MissingPermission")
-        override fun locationUpdates(intervalMillis: Long): Flow<Location> = callbackFlow {
+        fun updates(minDistanceM: Float): Flow<Location> = callbackFlow {
             val listener = LocationListener {
                 last = it.toUserLocation()
                 trySend(it)
             }
             manager.getLastKnownLocation(bestProvider())?.let { listener.onLocationChanged(it) }
-            manager.requestLocationUpdates(bestProvider(), 100L, 5.0f, listener, Looper.getMainLooper())
+            manager.requestLocationUpdates(bestProvider(), 100L, minDistanceM, listener, Looper.getMainLooper())
             awaitClose { manager.removeUpdates(listener) }
         }
 
