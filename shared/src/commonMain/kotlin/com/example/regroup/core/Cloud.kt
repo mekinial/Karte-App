@@ -319,11 +319,18 @@ class Cloud(private val client: SupabaseClient) {
      * leave first: by now the server has no join for it (refused, dropped, or the socket went), and a
      * leave would be answered with a close that the library applies to whichever channel then has the
      * topic. If the server did still have one, Phoenix replaces a repeated join quietly. Nothing is
-     * sent while the socket is down: the library rejoins every channel itself when it's back.
+     * sent while the socket is reconnecting: the library rejoins every channel itself when it's back. If the
+     * socket was closed outright (DISCONNECTED, nothing reconnecting), subscribe() opens it again.
      */
     private suspend fun rejoin(channel: RealtimeChannel) {
-        if (client.realtime.status.value != Realtime.Status.CONNECTED) return
-        withTimeoutOrNull(REJOIN_SEND_TIMEOUT) { channel.subscribe() }
+        if (client.realtime.status.value == Realtime.Status.CONNECTING) return
+        // A failed send (the socket was mid-reconnect after all) is tried again on the next wait.
+        try {
+            withTimeoutOrNull(REJOIN_SEND_TIMEOUT) { channel.subscribe() }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -492,6 +499,9 @@ class Cloud(private val client: SupabaseClient) {
                     // message loop and blocks every channel on the socket, convoys too, for 15-30 s.
                     // maxAttempts is read nowhere else in 3.6.0 (only by the channel error event).
                     maxAttempts = 1
+                    // Keep the socket open when the server closes every channel at once: closing it here
+                    // schedules no reconnect, so nothing would ever bring the live channels back.
+                    disconnectOnNoSubscriptions = false
                     // The session's token as it is, as 3.0 did. The default also tries to refresh an expired
                     // one, and throws when that fails offline (after a long screen-off drive), inside the
                     // library's reconnect, where nothing can catch it.
