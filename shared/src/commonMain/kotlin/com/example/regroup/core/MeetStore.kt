@@ -67,6 +67,10 @@ object MeetStore {
     /** Invite-link tokens of meets you organise, by meet id, once loaded from the backend. */
     private val linkTokens = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    /** When each of those tokens was last fetched (epoch ms), so they're checked again now and then ([loadLinkTokens]). */
+    private val tokenFetchedAt = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private const val TOKEN_REFETCH_MS = 60_000L
+
     /** Tokens of invite links opened on this phone, by meet id: answering such a meet passes it on. */
     private val openedLinks = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -209,6 +213,7 @@ object MeetStore {
      */
     private fun forgetLinks() {
         linkTokens.value = emptyMap()
+        tokenFetchedAt.value = emptyMap()
         openedLinks.value = emptyMap()
         linkedMeets.value = emptyMap()
         failedLinks.value = emptyMap()
@@ -283,19 +288,23 @@ object MeetStore {
             val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
             val listed = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
             loadLinkTokens(c, listed)
-            val tokens = linkTokens.value
-            val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
-            refreshLinkedMeets(c, fromBackend.map { it.id }.toSet())
+            refreshLinkedMeets(c, listed.map { it.id }.toSet())
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
+                // Tokens read here, not earlier, so a new invite link made meanwhile isn't swapped back for the old one.
+                val tokens = linkTokens.value
+                val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
                 val stillSaving = list.filter { it.id in saving && fromBackend.none { b -> b.id == it.id } }
                 // Read here, not earlier, so a link opened meanwhile doesn't drop out.
                 val linked = linkedMeets.value.values.filter { l -> fromBackend.none { it.id == l.id } }
                 (fromBackend + linked + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
             }
         } catch (e: Throwable) {
-            _account.update { it.copy(notice = "Couldn't load meets: ${plain(e)}") }
+            if (e is CancellationException) throw e
+            // Only "no connection" (a retry after a dropped live channel, say) is left unsaid: the list catches up by itself.
+            val reason = plain(e)
+            if (reason != NO_CONNECTION) _account.update { it.copy(notice = "Couldn't load meets: $reason") }
         }
     }
 
@@ -305,12 +314,45 @@ object MeetStore {
         val missing = meets.filter { it.organiserId == me && it.id !in linkTokens.value }
         for (m in missing) {
             try {
-                val token = c.meetLinkToken(m.id)
-                linkTokens.update { it + (m.id to token) }
+                fetchLinkToken(c, m.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 // Tried again with the next refresh; until then the Invite button waits.
+            }
+        }
+    }
+
+    /** Fetches one meet's token and keeps it, unless a new link was made on this phone meanwhile (that one is newer). */
+    private suspend fun fetchLinkToken(c: Cloud, meetId: String) {
+        val before = linkTokens.value[meetId]
+        val asked = Clock.System.now().toEpochMilliseconds()
+        val token = c.meetLinkToken(meetId)
+        tokenFetchedAt.update { it + (meetId to asked) }
+        if (linkTokens.value[meetId] != before) return
+        linkTokens.update { if (it[meetId] == before) it + (meetId to token) else it }
+        _meets.update { list -> list.map { if (it.id == meetId && linkTokens.value[meetId] == token) it.copy(linkToken = token) else it } }
+    }
+
+    /**
+     * Checks the invite link of a meet you organise again when its page, or its QR code, opens, if
+     * it was last fetched over a minute ago: a new link made on another phone signed in to the same
+     * account then reaches this one before it's shared. One meet, in the background; a failure
+     * keeps the link as it was.
+     */
+    fun refreshLinkToken(meetId: String) {
+        val c = cloud ?: return
+        val meet = meet(meetId) ?: return
+        if (meet.demo || !isMine(meet) || !_account.value.online) return
+        val fetched = tokenFetchedAt.value[meetId] ?: 0L
+        if (meetId in linkTokens.value && Clock.System.now().toEpochMilliseconds() - fetched <= TOKEN_REFETCH_MS) return
+        sharedScope.launch {
+            try {
+                fetchLinkToken(c, meetId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Kept as it was; tried again next time the page opens.
             }
         }
     }
@@ -527,6 +569,39 @@ object MeetStore {
                 onResult(Invites.errorText(plain(e)))
             }
         }
+    }
+
+    /** Whether the meet page offers "Make a new invite link" (see [MeetLinks.canMakeNew]). */
+    fun canMakeNewLink(meet: Meet): Boolean = MeetLinks.canMakeNew(meet, isMine(meet), _account.value.online)
+
+    /**
+     * "Make a new invite link", after the organiser has confirmed: the backend swaps the meet's link
+     * token, and Invite and the QR code use the new link straight away. [onResult] (on a background
+     * thread) gets the words to show: [MeetLinks.NEW_LINK_DONE], or why it didn't work.
+     */
+    fun makeNewLink(meetId: String, onResult: (String) -> Unit) {
+        val c = cloud
+        if (c == null || !_account.value.online) return onResult(MeetLinks.newLinkFailed("you're offline"))
+        sharedScope.launch { onResult(replaceLinkToken(meetId) { c.newMeetLink(it) }) }
+    }
+
+    /**
+     * Asks [newToken] for the meet's new link token and puts it in place of the old one, on the meet
+     * and in the tokens later refreshes use. On failure the old link stays. Returns the words to show.
+     */
+    internal suspend fun replaceLinkToken(meetId: String, newToken: suspend (String) -> String): String {
+        val token = try {
+            newToken(meetId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return MeetLinks.newLinkFailed(plain(e))
+        }
+        if (!MeetLinks.isToken(token)) return MeetLinks.newLinkFailed("the backend sent back something unexpected")
+        linkTokens.update { it + (meetId to token) }
+        tokenFetchedAt.update { it + (meetId to Clock.System.now().toEpochMilliseconds()) }
+        _meets.update { list -> list.map { if (it.id == meetId) it.copy(linkToken = token) else it } }
+        return MeetLinks.NEW_LINK_DONE
     }
 
     /** "Invited by Aisha" on a meet you were invited to and haven't answered yet, else null. */
@@ -759,14 +834,17 @@ object KnownPlaces {
     )
 }
 
+/** What [plain] says when the phone has no connection (or a sign-in ran out offline). */
+internal const val NO_CONNECTION = "no connection"
+
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
     // The sign-in ran out while offline and couldn't be renewed.
-    if (e is TokenExpiredException) return "no connection"
+    if (e is TokenExpiredException) return NO_CONNECTION
     val text = e.message.orEmpty()
     Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|This invite link |Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
-        return "no connection"
+        return NO_CONNECTION
     }
     return text.lineSequence().firstOrNull()?.take(120) ?: "unknown error"
 }

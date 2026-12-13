@@ -154,7 +154,11 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     val account by MeetStore.account.collectAsStateWithLifecycle()
     val me = account.me.name
     // Fresh answers each time the page opens (others may have replied since).
-    LaunchedEffect(meetId) { MeetStore.refresh() }
+    // The organiser's invite link too, in case a new one was made on another phone.
+    LaunchedEffect(meetId) {
+        MeetStore.refresh()
+        MeetStore.refreshLinkToken(meetId)
+    }
     // Recomposes when an opened invite link has been checked.
     val linkStatus by MeetStore.linkStatus.collectAsStateWithLifecycle()
     val meet = meets.firstOrNull { it.id == meetId }
@@ -309,13 +313,18 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             val canShowQr = (meet.demo || MeetStore.isMine(meet)) && meet.canShareInvite
             if (canShowQr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
+                    TextButton(onClick = {
+                        if (!showQr) MeetStore.refreshLinkToken(meet.id)
+                        showQr = !showQr
+                    }) { Text(if (showQr) "Hide QR code" else "Show QR code") }
                 }
             }
             if (showQr && canShowQr) {
                 InviteQr(meet.inviteLink, Modifier.align(Alignment.CenterHorizontally))
                 Text("Scan to open this meet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
+            // Beside the QR code: the organiser can swap a link that was shared too widely.
+            NewInviteLinkButton(meet)
             if (MeetStore.isMine(meet)) {
                 InvitePastDriversButton(meet)
                 var editing by remember { mutableStateOf(false) }

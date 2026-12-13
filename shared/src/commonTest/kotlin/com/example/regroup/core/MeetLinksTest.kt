@@ -1,5 +1,6 @@
 package com.example.regroup.core
 
+import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -92,6 +93,78 @@ class MeetLinksTest {
     fun theEmptyListSaysHowMeetsArrive() {
         assertTrue("invite link" in MeetLinks.EMPTY_TEXT)
         assertTrue("New meet" in MeetLinks.EMPTY_TEXT)
+    }
+
+    private fun storedMeet(title: String): Meet {
+        MeetStore.load(0)
+        val draft = MeetDraft(title, 10_000, Place("Start", LatLng(1.30, 103.80)), Place("End", LatLng(1.40, 103.90)), emptyList(), 8, "")
+        return MeetStore.create(draft, MeetStore.myName(), "My car", nowEpochMs = 0)!!
+    }
+
+    @Test
+    fun aNewLinkReplacesTheOldOneForInviteAndTheQrCode() = runTest {
+        val meet = storedMeet("New link test")
+        val fresh = "fedcba9876543210".repeat(4)
+        var asked: String? = null
+        val words = MeetStore.replaceLinkToken(meet.id) { id -> asked = id; fresh }
+        assertEquals(meet.id, asked, "the backend is asked for this meet's new link")
+        assertEquals(MeetLinks.NEW_LINK_DONE, words)
+        val now = MeetStore.meet(meet.id)!!
+        assertEquals(fresh, now.linkToken)
+        assertEquals("karte://meet/${meet.id}?t=$fresh", now.inviteLink, "Invite and the QR code share the new link")
+
+        // A second new link replaces the first in turn.
+        MeetStore.replaceLinkToken(meet.id) { token }
+        assertEquals(MeetLinks.build(meet.id, token), MeetStore.meet(meet.id)!!.inviteLink)
+        MeetStore.cancel(meet.id)
+    }
+
+    @Test
+    fun aFailedNewLinkKeepsTheOldOne() = runTest {
+        val meet = storedMeet("Failed link test")
+        MeetStore.replaceLinkToken(meet.id) { token }
+        val refused = MeetStore.replaceLinkToken(meet.id) {
+            throw RuntimeException("""{"code":"P0001","message":"Only the organiser can make a new invite link"}""")
+        }
+        assertEquals("Couldn't make a new link: Only the organiser can make a new invite link", refused)
+        assertEquals(token, MeetStore.meet(meet.id)!!.linkToken, "the old link still works")
+        val odd = MeetStore.replaceLinkToken(meet.id) { "not-a-token" }
+        assertTrue(odd.startsWith("Couldn't make a new link: "))
+        assertEquals(token, MeetStore.meet(meet.id)!!.linkToken, "an odd answer isn't shared")
+        MeetStore.cancel(meet.id)
+    }
+
+    @Test
+    fun onlyTheOrganiserOfASharedMeetMakesANewLink() {
+        val shared = SampleMeets.sundayRun(0).copy(id = "m-abc", demo = false, linkToken = token)
+        assertTrue(MeetLinks.canMakeNew(shared, isMine = true, online = true))
+        assertFalse(MeetLinks.canMakeNew(shared, isMine = false, online = true), "only the organiser")
+        assertFalse(MeetLinks.canMakeNew(shared, isMine = true, online = false), "not offline")
+        assertFalse(MeetLinks.canMakeNew(shared.copy(linkToken = null), isMine = true, online = true), "not before the link has loaded")
+        assertFalse(MeetLinks.canMakeNew(SampleMeets.sundayRun(0), isMine = true, online = true), "practice meets have no real link")
+        val offline = storedMeet("Offline link test")
+        assertFalse(MeetStore.canMakeNewLink(offline), "a meet made offline is a practice meet")
+        MeetStore.cancel(offline.id)
+    }
+
+    @Test
+    fun theNewLinkWords() {
+        assertEquals("Make a new invite link", MeetLinks.NEW_LINK)
+        assertEquals("Make a new link?", MeetLinks.NEW_LINK_CONFIRM_TITLE)
+        assertEquals("The old link stops working for anyone who hasn't answered or been invited.", MeetLinks.NEW_LINK_CONFIRM_TEXT)
+        assertEquals("Make new link", MeetLinks.NEW_LINK_CONFIRM)
+        assertEquals("Cancel", MeetLinks.NEW_LINK_CANCEL)
+        assertTrue(MeetLinks.isToken(token))
+        assertFalse(MeetLinks.isToken(token.uppercase()))
+        assertFalse(MeetLinks.isToken(token.drop(1)))
+    }
+
+    @Test
+    fun meetUpdatesUseAPrivateChannelOfYourOwn() {
+        assertEquals("meet-changes:abc-123", Cloud.changesChannel(Cloud.MEET_CHANGES, "abc-123"))
+        assertEquals("invite-changes:abc-123", Cloud.changesChannel(Cloud.INVITE_CHANGES, "abc-123"))
+        assertTrue(runCatching { Cloud.changesChannel(Cloud.MEET_CHANGES, null) }.isFailure, "not before signing in")
+        assertTrue(runCatching { Cloud.changesChannel(Cloud.MEET_CHANGES, "") }.isFailure)
     }
 
     @Test

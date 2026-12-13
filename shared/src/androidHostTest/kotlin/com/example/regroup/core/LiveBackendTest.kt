@@ -1,11 +1,13 @@
 package com.example.regroup.core
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -15,6 +17,7 @@ import kotlinx.coroutines.test.setMain
 import java.util.concurrent.Executors
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,7 +88,8 @@ class LiveBackendTest {
             assertEquals(convoyId, follower.startConvoy(id), "the second driver joins the same convoy")
 
             val followerChannel = follower.joinConvoy(convoyId)
-            val a = LiveConvoy(convoyId, meet, leader.joinConvoy(convoyId), scope, clock, myCarId = leader.userId,
+            val leaderChannel = leader.joinConvoy(convoyId)
+            val a = LiveConvoy(convoyId, meet, leaderChannel, scope, clock, myCarId = leader.userId,
                 myName = "Leader", leaderCarId = meet.organiserId, startPhase = ConvoyPhase.GATHERING,
                 endInBackend = { leader.endConvoy(convoyId) }, isEndedInBackend = { leader.convoyEnded(convoyId) })
             val b = LiveConvoy(convoyId, meet, followerChannel, scope, clock, myCarId = follower.userId,
@@ -121,7 +125,9 @@ class LiveBackendTest {
             assertEquals(1, follower.visibleConvoyCount(id))
 
             // The outsider tries the convoy's private channel: whatever happens, nothing they send arrives.
-            val intruder = withTimeoutOrNull(10_000) { runCatching { outsider.joinConvoy(convoyId) }.getOrNull() }
+            // Longer than joinConvoy's own 30 s limit, so a refused join ends there (and is cleaned up) first.
+            val intruder = withTimeoutOrNull(45_000) { runCatching { outsider.joinConvoy(convoyId) }.getOrNull() }
+            assertNull(intruder, "an outsider isn't let into the convoy's channel")
             runCatching { intruder?.send(convoyId, ConvoyMessage("Outsider", "Intruder here", clock(), ConvoyMessage.CHAT)) }
             delay(3_000)
             assertTrue(a.state.value.messages.none { it.endsWith("Intruder here") }, "an outsider can't talk to the convoy")
@@ -175,11 +181,60 @@ class LiveBackendTest {
             assertTrue(outsider.meets(stamp).none { it.id == next }, "an invite shows the meet only to the invited driver")
             assertTrue(follower.rsvp(next, RsvpStatus.MAYBE, "GR86"), "an invited driver answers without a token")
             assertEquals(0, leader.invitePastDrivers(next))
+
+            // Make a new invite link: the old one stops working for anyone new; who already answered keeps the meet.
+            val oldLink = leader.meetLinkToken(answered)
+            assertTrue(runCatching { follower.newMeetLink(answered) }.isFailure, "only the organiser makes a new link")
+            assertTrue(runCatching { outsider.newMeetLink(answered) }.isFailure)
+            assertEquals(oldLink, leader.meetLinkToken(answered), "a refused attempt changes nothing")
+            val newLink = leader.newMeetLink(answered)
+            assertTrue(MeetLinks.isToken(newLink), "64 hex characters, like the first")
+            assertTrue(newLink != oldLink)
+            assertEquals(newLink, leader.meetLinkToken(answered), "Invite and the QR code get the new link")
+            assertNull(outsider.meetByLink(answered, oldLink), "the old link opens nothing")
+            assertTrue(runCatching { outsider.rsvp(answered, RsvpStatus.MAYBE, "Golf", oldLink) }.isFailure, "nor answers it")
+            assertTrue(follower.meets(stamp).any { it.id == answered }, "a driver who answered keeps the meet")
+            assertTrue(follower.rsvp(answered, RsvpStatus.NOT_GOING, "GR86"), "and can still change their answer")
+            assertEquals(2, follower.visibleAnswerers(answered).size, "and still sees the answers")
+            assertEquals("Live test, answered", outsider.meetByLink(answered, newLink)?.title, "the new link works")
+            assertTrue(outsider.rsvp(answered, RsvpStatus.MAYBE, "Golf", newLink), "and lets a new driver answer")
+            // An invited driver who hasn't answered keeps the meet through a new link too (the invite, not the token).
+            val invitedOnly = "zz-live-test-invited-$stamp"
+            leader.createMeet(draft.copy(id = invitedOnly, title = "Live test, invited"))
+            assertEquals(1, leader.invitePastDrivers(invitedOnly), "the follower came before, so is invited")
+            assertTrue(follower.visibleAnswerers(invitedOnly).none { it == follower.userId }, "and hasn't answered")
+            leader.newMeetLink(invitedOnly)
+            assertTrue(follower.meets(stamp).any { it.id == invitedOnly }, "an invited driver keeps the meet after a new link")
+            assertTrue(follower.rsvp(invitedOnly, RsvpStatus.MAYBE, "GR86"), "and can still answer without any token")
+
+            // Live updates arrive on the follower's own private channel (meet-changes:<uid>), and nobody else can join it.
+            val followerUpdates = Cloud.changesChannel(Cloud.MEET_CHANGES, follower.userId)
+            assertTrue(follower.canJoinChangesChannel(followerUpdates, 15.seconds), "you can join your own updates channel")
+            // Each refusal is checked between two joins the outsider is allowed, on the same socket, so a
+            // "can't join" can't come from a socket that was stuck or down at the time.
+            val outsiderOwn = Cloud.changesChannel(Cloud.MEET_CHANGES, outsider.userId)
+            assertTrue(outsider.canJoinChangesChannel(outsiderOwn, 40.seconds), "the outsider's socket works")
+            assertFalse(outsider.canJoinChangesChannel(followerUpdates, 10.seconds), "another account can't join it")
+            assertTrue(outsider.canJoinChangesChannel(outsiderOwn, 40.seconds), "the socket still works after a refusal")
+            assertFalse(
+                outsider.canJoinChangesChannel(Cloud.changesChannel(Cloud.INVITE_CHANGES, follower.userId), 10.seconds),
+                "nor someone else's invite updates",
+            )
+            assertTrue(outsider.canJoinChangesChannel(outsiderOwn, 40.seconds), "and after the second")
+            val heard = java.util.concurrent.atomic.AtomicInteger(0)
+            val joined = CompletableDeferred<Unit>()
+            val listening = scope.launch { follower.meetChanges(onJoined = { joined.complete(Unit) }).collect { heard.incrementAndGet() } }
+            withTimeout(15.seconds) { joined.await() }
+            leader.updateMeet(leader.meet(answered)!!.copy(notes = "Changed by the live test"))
+            waitFor { heard.get() > 0 }
+            listening.cancel()
+            leader.deleteMeet(invitedOnly)
             leader.deleteMeet(answered)
             leader.deleteMeet(next)
             outsider.deleteMeet(outsiders)
 
             a.stop(); b.stop()
+            leaderChannel.leave(); followerChannel.leave()
             leader.deleteMeet(id)
             assertTrue(leader.meets(stamp).none { it.id == id }, "the test meet is cleaned up")
         } finally {

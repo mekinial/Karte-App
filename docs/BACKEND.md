@@ -75,6 +75,7 @@ no API path (`select *`, embeds, Realtime payloads) can return it, and older app
 - `rsvp(meet, status, car, token?)`: refused unless you can see the meet (above) or pass its link token; the same words whether the meet doesn't exist or you may not see it. Locks the meet row, so two people can't both take the last spot. Returns false when full. Apps without tokens still call it with three arguments.
 - `get_meet_by_link(meet, token)`: the meet, shaped like the apps' usual query (organiser's name, answers with names), or null when the token is wrong or the meet is gone.
 - `meet_link_token(meet)`: the organiser's link token, to build the invite link and QR code. An error for anyone else.
+- `new_meet_link(meet)`: "Make a new invite link" on the meet page, for a link shared too widely. The organiser only (an error for anyone else). Replaces the token with a fresh one (made the same way) and returns it; the apps then share the new link and QR code. The old link stops working for anyone new; drivers who answered or were invited keep the meet, since `can_see_meet` never looks at the token.
 - `record_attendance(convoy, arrived)`: a driver going to the meet records that they drove in its convoy (and reached the finish). Only while the convoy is live or ended in the last 15 minutes. Feeds the organiser's Past drives.
 - `invite_past_drivers(meet)`: "Invite past drivers" on the meet page. Only the meet's organiser, only before it starts. Invites every driver with an attendance row on any convoy of another meet they organised, except the organiser and anyone who already answered this meet; returns how many new invites (-1 when nobody has ever come on their other drives). The invited driver sees "Invited by <name>" on the meet until they answer (no push notifications). Future paid organiser feature; not gated yet.
 - `start_convoy(meet)`: only for drivers who are going, from 2 hours before the meet until 12 hours after it starts. One live convoy per meet.
@@ -86,6 +87,25 @@ no API path (`select *`, embeds, Realtime payloads) can return it, and older app
 **Realtime.** `realtime.messages` policies let a signed-in user send and receive on `convoy:<id>` only
 while that convoy is live and they are going to its meet. A stranger's messages are dropped
 (tested: a fake "end" from an account that isn't going never arrives).
+
+Every channel the apps use is **private** (`isPrivate = true` in `Cloud.kt`), so each join is checked
+against the `realtime.messages` policies:
+- `convoy:<id>`: the convoy's positions and messages (policies above).
+- `meet-changes:<uid>`: Postgres Changes on `meets` and `rsvps`; `invite-changes:<uid>`: Postgres Changes
+  on `invites`. `<uid>` is the signed-in account's own id, and the policy "drivers hear their own meet
+  updates" (read, broadcast) lets only that account join. Nothing can be broadcast on them (no insert
+  policy). The rows that arrive are still filtered by each table's row-level security, as before.
+  App versions before this listened on the public channels `meet-changes` and `invite-changes`.
+- A refused join, or a channel the server drops, throws nothing in supabase-kt 3.6: the channel just
+  goes UNSUBSCRIBED. Its own retry of a refused join (`maxAttempts`, default 5) runs inside the
+  socket's single message loop and holds up every channel on it, convoys too, so the apps set
+  `maxAttempts = 1` (no library retry) and rejoin channels themselves (`keepJoined` in `Cloud.kt`):
+  after 30 s out of SUBSCRIBED in a row the same channel sends its join again, then again after 1, 2,
+  4 ... minutes (at most 10 minutes apart) while it stays refused; a join starts the waits again. A
+  normal reconnect is back within about 8 s and is left to the library. This covers the meet and
+  invite channels and a convoy's channel mid-drive (only the channel is joined again; the trip carries
+  on). Joining a convoy gives up after 30 s with "Couldn't join the live convoy: the convoy didn't
+  answer. Try again in a moment."
 
 **Messages on the channel**
 - `position`: carId, driver, lat, lng, speedKmh, at. Sent every GPS fix (about every 2 s).
@@ -114,6 +134,25 @@ Supabase CLI), then turn on anonymous sign-ins (below).
 
 - Authentication, Sign In / Providers: **Allow anonymous sign-ins** is on.
 
+### Turning off public Realtime access (to do, in this order)
+
+With public access on, anyone with the publishable key can join a public channel by name. Nothing
+private travels on one (Postgres Changes are filtered by row-level security, and convoys are already
+private), but turning it off makes every join go through the `realtime.messages` policies.
+
+1. **Apply the migration** `private_meet_channels` (the policy for `meet-changes:<uid>` and
+   `invite-changes:<uid>`). Old app versions keep working: they use the public channels.
+2. **Ship the app** that listens on the private channels (Android and iPhone), and wait until
+   drivers have updated. Older versions still listen on the public `meet-changes` and
+   `invite-changes`; once public access is off they can't join, so their lists stop updating the
+   moment something changes (they still reload when the app connects and when a meet page opens;
+   convoys are unaffected). The new app needs step 1 first: without the policy its private channels
+   are refused and its lists don't update live either.
+3. **Then, in the dashboard:** Realtime, **Settings** (`/dashboard/project/xwlijvsbjfjbcaphwgtd/realtime/settings`),
+   turn **off "Allow public access"** and save. From then on only private channels can be joined.
+
+To undo, turn "Allow public access" back on; nothing in the database needs to change.
+
 ## Still to do
 
 0. **Email codes for Keep my account** (needed before the feature works; nothing in the database changes):
@@ -137,7 +176,7 @@ Supabase CLI), then turn on anonymous sign-ins (below).
 3. **Invite links over https** (`https://<your-domain>/m/<id>`) with Universal Links and App Links, so
    invites work before the app is installed.
 4. **Location with the screen off**: a foreground service on Android, background location mode on iPhone.
-5. Done: meets, answers and invites update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security; `invites` on a channel of its own, so it can't stop the others. `invites` and `rsvps` have an opaque `id` primary key because DELETE events reach every listener with only the key in them; new meet ids are random for the same reason, since a meet's own DELETE event carries its id).
+5. Done: meets, answers and invites update live (Realtime Postgres Changes on `meets` and `rsvps`, which respect row-level security, on the private channel `meet-changes:<uid>`; `invites` on a channel of its own, `invite-changes:<uid>`, so it can't stop the others. `invites` and `rsvps` have an opaque `id` primary key because DELETE events reach every listener with only the key in them; new meet ids are random for the same reason, since a meet's own DELETE event carries its id).
 6. Done: the Android map is MapLibre drawing OpenFreeMap tiles (free, no key). Before launch, check
    OpenFreeMap's terms for the expected number of drivers, or host the tiles yourself. See docs/DESIGN.md.
 7. Done: answers on shared meets match by account, so two drivers with the same name don't clash.

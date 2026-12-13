@@ -30,6 +30,34 @@ object MeetLinks {
     const val EMPTY_TEXT = "Meets are private. One shows here when someone sends you its invite link, " +
         "or when you create one with New meet."
 
+    /** The organiser's secondary action beside Invite and the QR code, for a link shared too widely. */
+    const val NEW_LINK = "Make a new invite link"
+    const val NEW_LINK_BUSY = "Making a new link…"
+
+    /** Its confirm dialog. */
+    const val NEW_LINK_CONFIRM_TITLE = "Make a new link?"
+    const val NEW_LINK_CONFIRM_TEXT = "The old link stops working for anyone who hasn't answered or been invited."
+    const val NEW_LINK_CONFIRM = "Make new link"
+    const val NEW_LINK_CANCEL = "Cancel"
+
+    /** After it worked: Invite and the QR code now use the new link. */
+    const val NEW_LINK_DONE = "New invite link made. Invite and the QR code use it now."
+
+    /** Why it didn't work, in plain words. */
+    fun newLinkFailed(reason: String): String = "Couldn't make a new link: $reason"
+
+    /**
+     * Whether the meet page offers [NEW_LINK]: the organiser of a shared meet whose link has loaded,
+     * while online. Practice meets have no real link.
+     */
+    fun canMakeNew(meet: Meet, isMine: Boolean, online: Boolean): Boolean =
+        !meet.demo && isMine && online && meet.canShareInvite
+
+    private val tokenPattern = Regex("^[0-9a-f]{64}$")
+
+    /** Whether [token] looks like one the backend makes (64 hex characters). */
+    fun isToken(token: String): Boolean = tokenPattern.matches(token)
+
     private val idPattern = Regex("^[a-z0-9-]{1,80}$")
 
     /** What a meet's page says when the meet isn't on this phone, from its link's [status]. */
