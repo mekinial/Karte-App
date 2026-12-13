@@ -227,7 +227,11 @@ struct MeetDetailView: View {
             }
         }
         // Fresh answers each time the page opens (others may have replied since).
-        .onAppear { MeetStore.shared.refresh() }
+        .onAppear {
+            MeetStore.shared.refresh()
+            // The organiser's invite link too, in case a new one was made on another phone.
+            MeetStore.shared.refreshLinkToken(meetId: meetId)
+        }
     }
 
     private func content(_ meet: Meet) -> some View {
@@ -299,7 +303,10 @@ struct MeetDetailView: View {
             Section {
                 // The QR code is the invite link, so only the organiser gets it, as with Invite.
                 if (meet.demo || MeetStore.shared.isMine(meet: meet)) && meet.canShareInvite {
-                    Button("Show QR code") { showingQR = true }
+                    Button("Show QR code") {
+                        MeetStore.shared.refreshLinkToken(meetId: meet.id)
+                        showingQR = true
+                    }
                 }
                 // Beside the QR code: the organiser can swap a link that was shared too widely.
                 NewInviteLinkRow(meet: meet)

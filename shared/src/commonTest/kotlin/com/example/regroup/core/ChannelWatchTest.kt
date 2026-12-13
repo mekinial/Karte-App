@@ -1,63 +1,77 @@
 package com.example.regroup.core
 
 import io.github.jan.supabase.realtime.RealtimeChannel.Status
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-/** The watchdog that turns a silent, refused or lost live-updates channel into an error the retry loops see. */
+/**
+ * Keeping a channel joined: supabase-kt 3.6 (with maxAttempts = 1) leaves a refused or dropped
+ * channel UNSUBSCRIBED without a word, so [keepJoined] joins it again, backing off while refused.
+ */
 class ChannelWatchTest {
     @Test
-    fun aJoinThatNeverHappensFails() = runTest {
+    fun aRefusedJoinIsTriedAgainLessAndLessOften() = runTest {
         val status = MutableStateFlow(Status.SUBSCRIBING)
-        val watch = async { runCatching { watchJoined(status, 30.seconds) }.exceptionOrNull() }
-        advanceTimeBy(29.seconds)
+        val rejoins = mutableListOf<Long>()
+        val keeping = launch {
+            keepJoined(status, 30.seconds, 10.minutes) {
+                rejoins += currentTime / 1000
+                // The library sends the join again, and the server refuses it again.
+                status.value = Status.SUBSCRIBING
+                status.value = Status.UNSUBSCRIBED
+            }
+        }
         runCurrent()
-        assertFalse(watch.isCompleted, "still waiting before the limit")
-        // supabase-kt gives up on a refused join by going UNSUBSCRIBED, without throwing.
-        status.value = Status.UNSUBSCRIBED
-        advanceTimeBy(2.seconds)
-        runCurrent()
-        assertEquals("Live updates couldn't start", watch.await()?.message, "the whole gap counts, not just the last state: 29 s + 2 s")
+        status.value = Status.UNSUBSCRIBED // refused: no error is thrown, the status just changes
+        advanceTimeBy(30.minutes.inWholeMilliseconds + 1)
+        // 30 s, then 1, 2, 4, 8 minutes later, then every 10 minutes.
+        assertEquals(listOf<Long>(30, 90, 210, 450, 930, 1530), rejoins.take(6))
+        keeping.cancel()
     }
 
     @Test
-    fun aNormalReconnectIsLetThrough() = runTest {
+    fun aNormalReconnectIsLeftToTheLibrary() = runTest {
         val status = MutableStateFlow(Status.SUBSCRIBING)
+        var rejoins = 0
         var joins = 0
-        val watch = async { runCatching { watchJoined(status, 30.seconds) { joins++ } }.exceptionOrNull() }
+        val keeping = launch { keepJoined(status, 30.seconds, 10.minutes, onJoined = { joins++ }) { rejoins++ } }
         runCurrent()
         status.value = Status.SUBSCRIBED
         runCurrent()
         // The socket drops: every channel is marked UNSUBSCRIBED, then rejoined about 7 s later.
         status.value = Status.UNSUBSCRIBED
-        advanceTimeBy(7.seconds)
+        advanceTimeBy(7_000)
         status.value = Status.SUBSCRIBING
-        advanceTimeBy(1.seconds)
+        advanceTimeBy(1_000)
         status.value = Status.SUBSCRIBED
-        advanceTimeBy(120.seconds)
+        advanceTimeBy(10.minutes.inWholeMilliseconds)
         runCurrent()
-        assertFalse(watch.isCompleted, "a short gap doesn't stop live updates")
-        assertEquals(1, joins, "onJoined is called once")
-        watch.cancel()
+        assertEquals(0, rejoins, "a short gap needs nothing from us")
+        assertEquals(2, joins)
+        keeping.cancel()
     }
 
     @Test
-    fun aChannelThatDropsAndDoesntComeBackFails() = runTest {
+    fun aJoinStartsTheWaitsAgain() = runTest {
         val status = MutableStateFlow(Status.SUBSCRIBED)
-        val watch = async { runCatching { watchJoined(status, 30.seconds) }.exceptionOrNull() }
+        val rejoins = mutableListOf<Long>()
+        val keeping = launch { keepJoined(status, 30.seconds, 10.minutes) { rejoins += currentTime / 1000 } }
         runCurrent()
-        status.value = Status.UNSUBSCRIBED
-        advanceTimeBy(31.seconds)
+        status.value = Status.UNSUBSCRIBED // dropped mid-drive
+        advanceTimeBy(91_000) // joined again at 30 s, tried again at 90 s
+        status.value = Status.SUBSCRIBED // back
         runCurrent()
-        assertTrue(watch.isCompleted)
-        assertEquals("Live updates stopped", watch.await()?.message)
+        status.value = Status.UNSUBSCRIBED // dropped again: 30 s, not 2 minutes
+        advanceTimeBy(31_000)
+        assertEquals(listOf<Long>(30, 90, 121), rejoins)
+        keeping.cancel()
     }
 }

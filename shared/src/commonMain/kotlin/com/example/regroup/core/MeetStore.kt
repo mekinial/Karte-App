@@ -300,33 +300,58 @@ object MeetStore {
                 (fromBackend + linked + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
             }
         } catch (e: Throwable) {
-            _account.update { it.copy(notice = "Couldn't load meets: ${plain(e)}") }
+            if (e is CancellationException) throw e
+            // Only "no connection" (a retry after a dropped live channel, say) is left unsaid: the list catches up by itself.
+            val reason = plain(e)
+            if (reason != NO_CONNECTION) _account.update { it.copy(notice = "Couldn't load meets: $reason") }
         }
     }
 
-    /**
-     * Fetches the invite-link token of each meet you organise that has none yet, or whose token was
-     * last fetched over [TOKEN_REFETCH_MS] ago: a new link made on another phone signed in to the same
-     * account then reaches this one with a refresh (opening the meet's page refreshes). One failure
-     * doesn't stop the rest.
-     */
+    /** Fetches the invite-link token of each meet you organise that doesn't have one yet. One failure doesn't stop the rest. */
     private suspend fun loadLinkTokens(c: Cloud, meets: List<Meet>) {
         val me = c.userId ?: return
-        val now = Clock.System.now().toEpochMilliseconds()
-        val due = meets.filter { m ->
-            m.organiserId == me && (m.id !in linkTokens.value || now - (tokenFetchedAt.value[m.id] ?: 0L) > TOKEN_REFETCH_MS)
-        }
-        for (m in due) {
+        val missing = meets.filter { it.organiserId == me && it.id !in linkTokens.value }
+        for (m in missing) {
             try {
-                val before = linkTokens.value[m.id]
-                val token = c.meetLinkToken(m.id)
-                tokenFetchedAt.update { it + (m.id to now) }
-                // Unless a new link was made on this phone meanwhile: that one is newer than this answer.
-                linkTokens.update { if (it[m.id] == before) it + (m.id to token) else it }
+                fetchLinkToken(c, m.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 // Tried again with the next refresh; until then the Invite button waits.
+            }
+        }
+    }
+
+    /** Fetches one meet's token and keeps it, unless a new link was made on this phone meanwhile (that one is newer). */
+    private suspend fun fetchLinkToken(c: Cloud, meetId: String) {
+        val before = linkTokens.value[meetId]
+        val asked = Clock.System.now().toEpochMilliseconds()
+        val token = c.meetLinkToken(meetId)
+        tokenFetchedAt.update { it + (meetId to asked) }
+        if (linkTokens.value[meetId] != before) return
+        linkTokens.update { if (it[meetId] == before) it + (meetId to token) else it }
+        _meets.update { list -> list.map { if (it.id == meetId && linkTokens.value[meetId] == token) it.copy(linkToken = token) else it } }
+    }
+
+    /**
+     * Checks the invite link of a meet you organise again when its page, or its QR code, opens, if
+     * it was last fetched over a minute ago: a new link made on another phone signed in to the same
+     * account then reaches this one before it's shared. One meet, in the background; a failure
+     * keeps the link as it was.
+     */
+    fun refreshLinkToken(meetId: String) {
+        val c = cloud ?: return
+        val meet = meet(meetId) ?: return
+        if (meet.demo || !isMine(meet) || !_account.value.online) return
+        val fetched = tokenFetchedAt.value[meetId] ?: 0L
+        if (meetId in linkTokens.value && Clock.System.now().toEpochMilliseconds() - fetched <= TOKEN_REFETCH_MS) return
+        sharedScope.launch {
+            try {
+                fetchLinkToken(c, meetId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Kept as it was; tried again next time the page opens.
             }
         }
     }
@@ -808,14 +833,17 @@ object KnownPlaces {
     )
 }
 
+/** What [plain] says when the phone has no connection (or a sign-in ran out offline). */
+internal const val NO_CONNECTION = "no connection"
+
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
     // The sign-in ran out while offline and couldn't be renewed.
-    if (e is TokenExpiredException) return "no connection"
+    if (e is TokenExpiredException) return NO_CONNECTION
     val text = e.message.orEmpty()
     Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|This invite link |Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {
-        return "no connection"
+        return NO_CONNECTION
     }
     return text.lineSequence().firstOrNull()?.take(120) ?: "unknown error"
 }

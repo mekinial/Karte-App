@@ -20,6 +20,7 @@ import io.github.jan.supabase.realtime.broadcast
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -270,12 +272,12 @@ class Cloud(private val client: SupabaseClient) {
      * The channel is private and your own ([changesChannel]); the changes on it are still only the
      * rows your account may read.
      *
-     * Fails (so the caller's retry loop joins again) when the channel isn't joined, or drops out and
-     * doesn't come back, within [STALLED_AFTER]: see [watchChannel].
+     * A channel that isn't joined, or drops out and doesn't come back by itself, is joined again
+     * (backing off while it's refused): see [keepChannelJoined].
      */
     fun meetChanges(): Flow<Unit> = meetChanges(onJoined = {})
 
-    /** The same, calling [onJoined] once the channel is first joined (for the live test). */
+    /** The same, calling [onJoined] each time the channel is joined (for the live test). */
     internal fun meetChanges(onJoined: () -> Unit): Flow<Unit> = channelFlow {
         val channel = freshChannel(changesChannel(MEET_CHANGES, userId)) { isPrivate = true }
         try {
@@ -283,7 +285,7 @@ class Cloud(private val client: SupabaseClient) {
             val rsvps = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "rsvps" }
             launch { merge(meets, rsvps).collect { send(Unit) } }
             channel.subscribe()
-            watchChannel(channel, onJoined)
+            keepChannelJoined(channel, onJoined)
         } finally {
             withContext(NonCancellable) { removeIfCurrent(channel) }
         }
@@ -299,22 +301,30 @@ class Cloud(private val client: SupabaseClient) {
             val invites = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "invites" }
             launch { invites.collect { send(Unit) } }
             channel.subscribe()
-            watchChannel(channel)
+            keepChannelJoined(channel)
         } finally {
             withContext(NonCancellable) { removeIfCurrent(channel) }
         }
     }
 
     /**
-     * Watches a channel for as long as it's wanted, and throws once it has been out of SUBSCRIBED for
-     * [STALLED_AFTER] in a row. supabase-kt 3.6 throws nothing when a join is refused (it retries a few
-     * times, then leaves the channel UNSUBSCRIBED), so without this a refused or lost channel would
-     * sit silent for ever. A normal reconnect also passes through UNSUBSCRIBED (the library marks
-     * every channel UNSUBSCRIBED when the socket drops, then rejoins them about 7 s later), which is
-     * why only a long gap counts. [onJoined] is called the first time the channel is joined.
+     * Keeps [channel] joined while it's wanted ([keepJoined]): after [STALLED_AFTER] out of SUBSCRIBED
+     * it joins again, then backs off up to [MAX_REJOIN_WAIT] while it stays refused.
      */
-    private suspend fun watchChannel(channel: RealtimeChannel, onJoined: () -> Unit = {}): Nothing =
-        watchJoined(channel.status, STALLED_AFTER, onJoined)
+    internal suspend fun keepChannelJoined(channel: RealtimeChannel, onJoined: () -> Unit = {}): Nothing =
+        keepJoined(channel.status, STALLED_AFTER, MAX_REJOIN_WAIT, onJoined) { rejoin(channel) }
+
+    /**
+     * Sends [channel]'s join again, on the same channel object, so its listeners stay in place. No
+     * leave first: by now the server has no join for it (refused, dropped, or the socket went), and a
+     * leave would be answered with a close that the library applies to whichever channel then has the
+     * topic. If the server did still have one, Phoenix replaces a repeated join quietly. Nothing is
+     * sent while the socket is down: the library rejoins every channel itself when it's back.
+     */
+    private suspend fun rejoin(channel: RealtimeChannel) {
+        if (client.realtime.status.value != Realtime.Status.CONNECTED) return
+        withTimeoutOrNull(REJOIN_SEND_TIMEOUT) { channel.subscribe() }
+    }
 
     /**
      * Whether this account may join the private changes channel [channelId] (for the live test's
@@ -340,13 +350,20 @@ class Cloud(private val client: SupabaseClient) {
      */
     private suspend fun freshChannel(channelId: String, setup: RealtimeChannelBuilder.() -> Unit = {}): RealtimeChannel {
         // The library names a channel's topic "realtime:" + its id.
-        client.realtime.subscriptions["realtime:$channelId"]?.let { client.realtime.removeChannel(it) }
+        client.realtime.subscriptions["realtime:$channelId"]?.let { removeIfCurrent(it) }
         return client.channel(channelId, setup)
     }
 
-    /** Removes [channel], unless a newer channel with the same name has already replaced it. */
+    /**
+     * Leaves and removes [channel], unless a newer channel with the same name has already replaced it.
+     * The leave is sent whatever its status (the library sends one only when SUBSCRIBED), so a join
+     * still on its way, or one the server kept, doesn't linger there. A newer channel isn't touched:
+     * a leave for the topic would end its join too.
+     */
     internal suspend fun removeIfCurrent(channel: RealtimeChannel) {
-        if (client.realtime.subscriptions[channel.topic] === channel) client.realtime.removeChannel(channel)
+        if (client.realtime.subscriptions[channel.topic] !== channel) return
+        runCatching { channel.unsubscribe() }
+        client.realtime.removeChannel(channel)
     }
 
     /** Who is invited to [meetId], as far as this account may see (for the live test's privacy check). */
@@ -375,26 +392,40 @@ class Cloud(private val client: SupabaseClient) {
             isPrivate = true
             broadcast { receiveOwnBroadcasts = true }
         }
-        val backend = SupabaseConvoyBackend(convoyId, channel, this)
-        // Waits for the connection as before, then for the join itself, but not for ever: a refused
-        // join throws nothing in supabase-kt 3.6 and would leave "Joining the convoy…" up for good.
-        channel.subscribe()
-        val joined = withTimeoutOrNull(CONVOY_JOIN_TIMEOUT) { channel.status.first { it == RealtimeChannel.Status.SUBSCRIBED } }
-        if (joined == null) {
+        try {
+            val backend = SupabaseConvoyBackend(convoyId, channel, this)
+            // Waits for the connection as before, then for the join itself, but not for ever: a refused
+            // join throws nothing in supabase-kt 3.6 and would leave "Joining the convoy…" up for good.
+            channel.subscribe()
+            val joined = withTimeoutOrNull(CONVOY_JOIN_TIMEOUT) { channel.status.first { it == RealtimeChannel.Status.SUBSCRIBED } }
+            if (joined == null) error(CONVOY_DIDNT_ANSWER)
+            // From here the channel is kept joined through a mid-drive channel error, until the convoy is left.
+            backend.keepJoined()
+            return backend
+        } catch (e: Throwable) {
+            // Gave up, failed, or the driver left while joining: leave and remove the channel, then pass it on.
             withContext(NonCancellable) { removeIfCurrent(channel) }
-            error("the convoy didn't answer. Try again in a moment")
+            throw e
         }
-        return backend
     }
 
     companion object {
         private const val DAY_MS = 24L * 60 * 60 * 1000
 
-        /** How long a live-updates channel may be out of SUBSCRIBED before it's left and joined again ([watchChannel]). */
+        /** How long a channel may be out of SUBSCRIBED before it's joined again ([keepChannelJoined]). */
         internal val STALLED_AFTER = 30.seconds
 
+        /** The longest wait between joins of a channel that stays refused. */
+        internal val MAX_REJOIN_WAIT = 10.minutes
+
+        /** How long sending a join again may take. */
+        private val REJOIN_SEND_TIMEOUT = 10.seconds
+
         /** How long joining a convoy's channel may take once connected. */
-        internal val CONVOY_JOIN_TIMEOUT = 20.seconds
+        internal val CONVOY_JOIN_TIMEOUT = 30.seconds
+
+        /** Shown as "Couldn't join the live convoy: …" when that time runs out. */
+        internal const val CONVOY_DIDNT_ANSWER = "the convoy didn't answer. Try again in a moment."
 
         /** Channel name prefixes for live meet and invite updates (see [changesChannel]). */
         internal const val MEET_CHANGES = "meet-changes"
@@ -456,6 +487,11 @@ class Cloud(private val client: SupabaseClient) {
                     timeout = 10.seconds
                 }
                 install(Realtime) {
+                    // One try only, then the channel goes UNSUBSCRIBED and our own code joins it again
+                    // (keepJoined). The library's own retry of a refused join runs inside its single
+                    // message loop and blocks every channel on the socket, convoys too, for 15-30 s.
+                    // maxAttempts is read nowhere else in 3.6.0 (only by the channel error event).
+                    maxAttempts = 1
                     // The session's token as it is, as 3.0 did. The default also tries to refresh an expired
                     // one, and throws when that fails offline (after a long screen-off drive), inside the
                     // library's reconnect, where nothing can catch it.
@@ -497,9 +533,24 @@ class SupabaseConvoyBackend internal constructor(
     override fun messages(convoyId: String): Flow<ConvoyMessage> =
         messageFlow.map { ConvoyMessage(it.from, it.text, it.at, it.kind, it.carId) }
 
+    /** Keeps the channel joined through the drive (see [Cloud.keepChannelJoined]); stops when the convoy is left. */
+    private var keeping: Job? = null
+
+    /**
+     * Starts keeping the channel joined: a channel error mid-drive (which the library no longer
+     * retries) is joined again after 30 s, then less and less often while it's refused. Only the
+     * channel is joined again; the trip, the cars and the messages carry on as they are.
+     */
+    internal fun keepJoined() {
+        keeping = sharedScope.launch { cloud.keepChannelJoined(channel) }
+    }
+
     /** Leaves the channel, once. A newer join of the same convoy (End, then Start again) is left alone. */
     suspend fun leave() {
-        if (left.compareAndSet(expect = false, update = true)) cloud.removeIfCurrent(channel)
+        if (left.compareAndSet(expect = false, update = true)) {
+            keeping?.cancel()
+            cloud.removeIfCurrent(channel)
+        }
     }
 
     private companion object {
@@ -687,28 +738,36 @@ internal data class NewMeetRow(
 internal data class IdRow(val id: String)
 
 /**
- * The watchdog behind [Cloud]'s live-update channels: follows a channel's [status] and throws once
- * it has been out of SUBSCRIBED for [stalledAfter] in a row (never joined, or dropped and not back).
- * A shorter gap, such as a normal reconnect, is let through. [onJoined] is called on the first join.
+ * Keeps a channel joined for as long as it's wanted (never returns; cancel it to stop).
+ *
+ * supabase-kt 3.6 throws nothing when a join is refused or the server drops a channel: with
+ * `maxAttempts = 1` (see [Cloud.create]) the channel just goes UNSUBSCRIBED. So this follows its
+ * [status] and, once it has been out of SUBSCRIBED for [firstWait] in a row, calls [rejoin]; while
+ * it stays out, it calls [rejoin] again after 2x, 4x... [firstWait], at most [maxWait] apart. Any
+ * successful join starts the waits from [firstWait] again and calls [onJoined].
+ *
+ * A normal reconnect passes through UNSUBSCRIBED too (the library marks every channel UNSUBSCRIBED
+ * when the socket drops and rejoins them itself about 7 s later), which is why only a long gap
+ * counts. Only joined-or-not matters: SUBSCRIBING and UNSUBSCRIBED in turn are one gap.
  */
-internal suspend fun watchJoined(
+internal suspend fun keepJoined(
     status: Flow<RealtimeChannel.Status>,
-    stalledAfter: Duration,
+    firstWait: Duration,
+    maxWait: Duration,
     onJoined: () -> Unit = {},
+    rejoin: suspend () -> Unit,
 ): Nothing {
-    var joined = false
-    // Only joined or not counts: SUBSCRIBING, UNSUBSCRIBING and UNSUBSCRIBED in turn (the library retrying
-    // a refused join) are one gap, not a fresh start each time.
     status.map { it == RealtimeChannel.Status.SUBSCRIBED }.distinctUntilChanged().collectLatest { subscribed ->
         if (subscribed) {
-            if (!joined) {
-                joined = true
-                onJoined()
-            }
+            onJoined()
         } else {
-            delay(stalledAfter)
-            error(if (joined) "Live updates stopped" else "Live updates couldn't start")
+            var wait = firstWait
+            while (true) {
+                delay(wait)
+                rejoin()
+                wait = (wait * 2).coerceAtMost(maxWait)
+            }
         }
     }
-    error("Live updates stopped")
+    error("A channel's status ended")
 }
