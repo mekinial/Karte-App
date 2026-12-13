@@ -22,3 +22,6 @@
 -keep class io.github.jan.supabase.** { *; }
 -dontwarn org.slf4j.**
 -dontwarn io.ktor.**
+
+# MapViewHost.kt reads MapView's renderer to free a map's Vulkan surface when it leaves the screen.
+-keepclassmembers class org.maplibre.android.maps.MapView { org.maplibre.android.maps.renderer.MapRenderer mapRenderer; }

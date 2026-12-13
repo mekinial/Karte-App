@@ -10,14 +10,9 @@ import android.os.SystemClock
 import android.view.animation.LinearInterpolator
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.regroup.core.Car
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.LatLng
@@ -106,36 +101,16 @@ private fun RoadMapView(
 ) {
     val context = LocalContext.current
     val holder = remember { MapHolder(dark, context.resources.displayMetrics.density) }
-    val view = remember {
-        MapView(context).apply {
+    val frame = remember {
+        val view = MapView(context).apply {
             onCreate(null)
             getMapAsync { map -> holder.attach(map, if (dark) DARK_STYLE else LIGHT_STYLE) }
         }
+        MapFrame(context, view)
     }
 
-    // MapView needs the screen's lifecycle passed on to it.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> view.onStop()
-                else -> {}
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            holder.stop()
-            view.onPause()
-            view.onStop()
-            view.onDestroy()
-        }
-    }
-
-    AndroidView(factory = { view }, modifier = modifier, update = {
+    // The map follows the screen's lifecycle and is torn down cleanly when it leaves (MapViewHost.kt).
+    MapViewHost(frame, modifier, onDispose = { holder.stop() }, update = {
         holder.insets(topPx, bottomPx, leftPx)
         holder.show(state, guide)
     })
