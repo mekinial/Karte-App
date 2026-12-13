@@ -118,7 +118,8 @@ object MeetStore {
                     listenForChanges(c)
                 }
             } catch (e: Throwable) {
-                _account.update { it.copy(online = false, notice = "Offline: showing practice meets only") }
+                val notice = if (e is SessionUnreadableException) SessionUnreadableException.SESSION_UNREADABLE else "Offline: showing practice meets only"
+                _account.update { it.copy(online = false, notice = notice) }
                 connecting.value = false
                 // Try again by itself: the phone may just be between networks.
                 retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_MS)

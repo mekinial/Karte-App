@@ -68,6 +68,10 @@ class Cloud(private val client: SupabaseClient) {
     suspend fun signIn(): String {
         client.auth.awaitInitialization()
         client.auth.currentUserOrNull()?.let { return it.id }
+        // A new guest only when nothing at all is stored: a stored sign-in that can't be opened yet
+        // (a Keystore hiccup, an iPhone not unlocked since it started), or whose expired token is still
+        // being refreshed (no network), is waited for or fails as retryable (SessionStore.kt).
+        client.auth.storedSignIn()?.let { return it }
         client.auth.signInAnonymously()
         return client.auth.currentUserOrNull()?.id ?: error("Sign-in didn't return an account")
     }
@@ -369,6 +373,9 @@ class Cloud(private val client: SupabaseClient) {
                     if (!rememberSignIn) {
                         sessionManager = MemorySessionManager()
                         codeVerifierCache = MemoryCodeVerifierCache()
+                    } else {
+                        // Encrypted (Keystore / Keychain), moving a plain session from older versions (SessionStore.kt).
+                        sessionManager = rememberedSessionManager(url)
                     }
                     if (!followAppLifecycle) enableLifecycleCallbacks = false
                 }

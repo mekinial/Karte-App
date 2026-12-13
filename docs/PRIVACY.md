@@ -100,7 +100,9 @@ car, the meets you organised (with their answers, convoys, who came and invites)
 other meets, the record of drives you came on, and invites to or from you, at once and for good.
 A convoy you started on someone else's meet stays on their meet, without your name on it. Removing the app from your phone without doing this leaves the account in place:
 if you linked an email ("Keep my account"), you can get it back on a new phone with **Already have
-an account? Get it back**; if not, nobody can sign in to it again.
+an account? Get it back**; if not, nobody can sign in to it again. (On iPhone the sign-in is kept,
+encrypted, in the phone's Keychain, which outlives the app: putting Karte back on the same iPhone
+signs you in to the same account.)
 
 ## Children
 
