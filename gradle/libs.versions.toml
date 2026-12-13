@@ -18,6 +18,8 @@ desugar = "2.1.5"
 zxing = "3.5.3"
 # 3.6.0 is the newest built with Kotlin 2.3 (3.7 and later are built with Kotlin 2.4).
 supabase = "3.6.0"
+# The settings library supabase-kt 3.6.0 itself uses: the old plain session is read from the same store.
+multiplatformSettings = "1.3.0"
 ktor = "3.4.3"
 kotlinxDatetime = "0.8.0"
 kotlinxSerialization = "1.11.0"
@@ -46,6 +48,7 @@ supabase-bom = { group = "io.github.jan-tennert.supabase", name = "bom", version
 supabase-auth = { group = "io.github.jan-tennert.supabase", name = "auth-kt" }
 supabase-postgrest = { group = "io.github.jan-tennert.supabase", name = "postgrest-kt" }
 supabase-realtime = { group = "io.github.jan-tennert.supabase", name = "realtime-kt" }
+multiplatform-settings-noarg = { group = "com.russhwolf", name = "multiplatform-settings-no-arg", version.ref = "multiplatformSettings" }
 ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-darwin = { group = "io.ktor", name = "ktor-client-darwin", version.ref = "ktor" }

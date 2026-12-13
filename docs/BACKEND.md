@@ -9,7 +9,7 @@ convoys are simulated (`ConvoySimulator`). The apps retry the connection by them
 ## How a phone connects
 
 1. At launch `MeetStore.connect()` signs in as a **guest** (Supabase anonymous sign-in). The session
-   is kept on the phone, so the same account comes back next launch.
+   is kept on the phone, encrypted (see "Still to do" 9), so the same account comes back next launch.
 2. The first time, the app asks for a name and car (`profiles`). Until then nothing is shared.
 3. Your meets from a day ago onwards load from `meets` (at most 200), with organiser and RSVPs in one
    query. Row-level security picks them: only meets you organise, have answered or are invited to.
@@ -154,11 +154,26 @@ Supabase CLI), then turn on anonymous sign-ins (below).
    doesn't match the presence it came with, or have a server (an Edge Function or a database
    trigger on `realtime.messages`) stamp each broadcast with the sender's `auth.uid()` so the
    sender can't be faked.
-9. **Encrypt the stored sign-in on Android.** supabase-kt keeps the session (access and refresh
-   tokens) in the app's default SharedPreferences, in plain text in the app's private storage. It is
-   no longer copied into backups or to a new phone (`allowBackup="false"` and
-   `data_extraction_rules.xml`), but a rooted phone can read it. Moving it to the Android Keystore
-   (a custom `SessionManager`) needs a careful one-time move of existing sessions: a guest account
-   without a linked email that loses its session can never be signed in to again, and Keystore keys
-   are known to break on some phones, so it wasn't done in a hurry. (`androidx.security:security-crypto`
-   is deprecated, so it would be a small Keystore wrapper of our own.) The iPhone has the same gap: supabase-kt's default there is `NSUserDefaults`, which is not the Keychain and is included in iPhone backups (encrypted iCloud/computer backups); moving it to the Keychain is the matching to-do.
+9. Done: **the stored sign-in is encrypted** (`shared/.../SessionStore.kt`, a custom `SessionManager`
+   set in `Cloud.create`; it stores the same `UserSession` JSON supabase-kt did).
+   - Android: AES-256-GCM with a key in the Android Keystore (alias `karte_session_key`, no
+     screen-unlock needed), the ciphertext in the app's default SharedPreferences
+     (`<package>_preferences`, key `karte-session-encrypted`). Not `androidx.security:security-crypto`,
+     which is deprecated. Backups stay off (`allowBackup="false"`, `data_extraction_rules.xml`); if app
+     data reaches a phone without the key, the session can't be read and counts as signed out (a new
+     guest), never a crash.
+   - iPhone: the Keychain (generic password, service `karte.session`,
+     `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so it can be refreshed with the screen locked
+     during directions), written from Kotlin/Native (`platform.Security`); Swift is unchanged.
+     `ThisDeviceOnly` means a backup restored to a **new** iPhone no longer brings the guest account
+     with it (it used to, from `NSUserDefaults`): linking an email ("Keep my account") is the way to
+     move phones. Keychain items also outlive deleting the app, so reinstalling on the same iPhone
+     brings the account back (deleting the app used to sign out).
+   - The move from the old plain copy (supabase-kt's `sb-<project>-supabase-co-session`, or the
+     older `session`, in SharedPreferences / `NSUserDefaults`) happens on the first load: the session
+     is written encrypted and read back, and only then is the plain copy removed. If encrypting fails
+     on a phone (some Keystores break; Keychain errors), the session stays in the plain store and the
+     app keeps working; the next load or token refresh tries again. If both copies exist, the one
+     with the later `expiresAt` wins. Sign-out and "Get it back" remove or replace both. Failures are
+     logged (`KarteSession`) with the error type only, never the token.
+     `Cloud.create(rememberSignIn = false)` (the backend test) still keeps the session in memory.

@@ -369,6 +369,9 @@ class Cloud(private val client: SupabaseClient) {
                     if (!rememberSignIn) {
                         sessionManager = MemorySessionManager()
                         codeVerifierCache = MemoryCodeVerifierCache()
+                    } else {
+                        // Encrypted (Keystore / Keychain), moving a plain session from older versions (SessionStore.kt).
+                        sessionManager = rememberedSessionManager(url)
                     }
                     if (!followAppLifecycle) enableLifecycleCallbacks = false
                 }
