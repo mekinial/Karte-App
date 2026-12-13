@@ -151,7 +151,7 @@ class MeetLinksTest {
     fun theNewLinkWords() {
         assertEquals("Make a new invite link", MeetLinks.NEW_LINK)
         assertEquals("Make a new link?", MeetLinks.NEW_LINK_CONFIRM_TITLE)
-        assertEquals("The old link stops working for anyone who hasn't answered yet.", MeetLinks.NEW_LINK_CONFIRM_TEXT)
+        assertEquals("The old link stops working for anyone who hasn't answered or been invited.", MeetLinks.NEW_LINK_CONFIRM_TEXT)
         assertEquals("Make new link", MeetLinks.NEW_LINK_CONFIRM)
         assertEquals("Cancel", MeetLinks.NEW_LINK_CANCEL)
         assertTrue(MeetLinks.isToken(token))

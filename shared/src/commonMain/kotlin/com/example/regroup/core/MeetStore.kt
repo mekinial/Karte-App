@@ -67,6 +67,10 @@ object MeetStore {
     /** Invite-link tokens of meets you organise, by meet id, once loaded from the backend. */
     private val linkTokens = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    /** When each of those tokens was last fetched (epoch ms), so they're checked again now and then ([loadLinkTokens]). */
+    private val tokenFetchedAt = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private const val TOKEN_REFETCH_MS = 60_000L
+
     /** Tokens of invite links opened on this phone, by meet id: answering such a meet passes it on. */
     private val openedLinks = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -208,6 +212,7 @@ object MeetStore {
      */
     private fun forgetLinks() {
         linkTokens.value = emptyMap()
+        tokenFetchedAt.value = emptyMap()
         openedLinks.value = emptyMap()
         linkedMeets.value = emptyMap()
         failedLinks.value = emptyMap()
@@ -299,14 +304,25 @@ object MeetStore {
         }
     }
 
-    /** Fetches the invite-link token of each meet you organise that doesn't have one yet. One failure doesn't stop the rest. */
+    /**
+     * Fetches the invite-link token of each meet you organise that has none yet, or whose token was
+     * last fetched over [TOKEN_REFETCH_MS] ago: a new link made on another phone signed in to the same
+     * account then reaches this one with a refresh (opening the meet's page refreshes). One failure
+     * doesn't stop the rest.
+     */
     private suspend fun loadLinkTokens(c: Cloud, meets: List<Meet>) {
         val me = c.userId ?: return
-        val missing = meets.filter { it.organiserId == me && it.id !in linkTokens.value }
-        for (m in missing) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val due = meets.filter { m ->
+            m.organiserId == me && (m.id !in linkTokens.value || now - (tokenFetchedAt.value[m.id] ?: 0L) > TOKEN_REFETCH_MS)
+        }
+        for (m in due) {
             try {
+                val before = linkTokens.value[m.id]
                 val token = c.meetLinkToken(m.id)
-                linkTokens.update { it + (m.id to token) }
+                tokenFetchedAt.update { it + (m.id to now) }
+                // Unless a new link was made on this phone meanwhile: that one is newer than this answer.
+                linkTokens.update { if (it[m.id] == before) it + (m.id to token) else it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -557,6 +573,7 @@ object MeetStore {
         }
         if (!MeetLinks.isToken(token)) return MeetLinks.newLinkFailed("the backend sent back something unexpected")
         linkTokens.update { it + (meetId to token) }
+        tokenFetchedAt.update { it + (meetId to Clock.System.now().toEpochMilliseconds()) }
         _meets.update { list -> list.map { if (it.id == meetId) it.copy(linkToken = token) else it } }
         return MeetLinks.NEW_LINK_DONE
     }

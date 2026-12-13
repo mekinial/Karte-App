@@ -1,5 +1,6 @@
 package com.example.regroup.core
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.setMain
 import java.util.concurrent.Executors
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -193,16 +195,31 @@ class LiveBackendTest {
             assertEquals(2, follower.visibleAnswerers(answered).size, "and still sees the answers")
             assertEquals("Live test, answered", outsider.meetByLink(answered, newLink)?.title, "the new link works")
             assertTrue(outsider.rsvp(answered, RsvpStatus.MAYBE, "Golf", newLink), "and lets a new driver answer")
-            leader.newMeetLink(next)
-            assertTrue(follower.meets(stamp).any { it.id == next }, "an invited driver keeps the meet too")
+            // An invited driver who hasn't answered keeps the meet through a new link too (the invite, not the token).
+            val invitedOnly = "zz-live-test-invited-$stamp"
+            leader.createMeet(draft.copy(id = invitedOnly, title = "Live test, invited"))
+            assertEquals(1, leader.invitePastDrivers(invitedOnly), "the follower came before, so is invited")
+            assertTrue(follower.visibleAnswerers(invitedOnly).none { it == follower.userId }, "and hasn't answered")
+            leader.newMeetLink(invitedOnly)
+            assertTrue(follower.meets(stamp).any { it.id == invitedOnly }, "an invited driver keeps the meet after a new link")
+            assertTrue(follower.rsvp(invitedOnly, RsvpStatus.MAYBE, "GR86"), "and can still answer without any token")
 
-            // Live updates arrive on the follower's own private channel (meet-changes:<uid>).
+            // Live updates arrive on the follower's own private channel (meet-changes:<uid>), and nobody else can join it.
+            val followerUpdates = Cloud.changesChannel(Cloud.MEET_CHANGES, follower.userId)
+            assertTrue(follower.canJoinChangesChannel(followerUpdates, 15.seconds), "you can join your own updates channel")
+            assertFalse(outsider.canJoinChangesChannel(followerUpdates, 10.seconds), "another account can't join it")
+            assertFalse(
+                outsider.canJoinChangesChannel(Cloud.changesChannel(Cloud.INVITE_CHANGES, follower.userId), 10.seconds),
+                "nor someone else's invite updates",
+            )
             val heard = java.util.concurrent.atomic.AtomicInteger(0)
-            val listening = scope.launch { follower.meetChanges().collect { heard.incrementAndGet() } }
-            delay(3_000) // let the channel join
+            val joined = CompletableDeferred<Unit>()
+            val listening = scope.launch { follower.meetChanges(onJoined = { joined.complete(Unit) }).collect { heard.incrementAndGet() } }
+            withTimeout(15.seconds) { joined.await() }
             leader.updateMeet(leader.meet(answered)!!.copy(notes = "Changed by the live test"))
             waitFor { heard.get() > 0 }
             listening.cancel()
+            leader.deleteMeet(invitedOnly)
             leader.deleteMeet(answered)
             leader.deleteMeet(next)
             outsider.deleteMeet(outsiders)

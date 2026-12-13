@@ -24,6 +24,10 @@ struct NewInviteLinkRow: View {
             .disabled(making)
             .confirmationDialog(MeetLinks.shared.NEW_LINK_CONFIRM_TITLE, isPresented: $confirming, titleVisibility: .visible) {
                 Button(MeetLinks.shared.NEW_LINK_CONFIRM, role: .destructive) {
+                    // Set here, before the task starts, so a second tap can't make two new links.
+                    guard !making else { return }
+                    making = true
+                    result = nil
                     Task { await make() }
                 }
                 Button(MeetLinks.shared.NEW_LINK_CANCEL, role: .cancel) {}
@@ -37,10 +41,6 @@ struct NewInviteLinkRow: View {
     }
 
     private func make() async {
-        await MainActor.run {
-            making = true
-            result = nil
-        }
         let text: String = await withCheckedContinuation { done in
             MeetStore.shared.makeNewLink(meetId: meet.id) { text in done.resume(returning: text) }
         }

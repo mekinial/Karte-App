@@ -36,7 +36,7 @@ object MeetLinks {
 
     /** Its confirm dialog. */
     const val NEW_LINK_CONFIRM_TITLE = "Make a new link?"
-    const val NEW_LINK_CONFIRM_TEXT = "The old link stops working for anyone who hasn't answered yet."
+    const val NEW_LINK_CONFIRM_TEXT = "The old link stops working for anyone who hasn't answered or been invited."
     const val NEW_LINK_CONFIRM = "Make new link"
     const val NEW_LINK_CANCEL = "Cancel"
 

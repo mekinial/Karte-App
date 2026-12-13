@@ -96,6 +96,10 @@ against the `realtime.messages` policies:
   updates" (read, broadcast) lets only that account join. Nothing can be broadcast on them (no insert
   policy). The rows that arrive are still filtered by each table's row-level security, as before.
   App versions before this listened on the public channels `meet-changes` and `invite-changes`.
+- supabase-kt 3.6 throws nothing when a join is refused: it retries a few times, then leaves the
+  channel UNSUBSCRIBED. So the apps watch each live-updates channel and leave and join it again when
+  it has been out of SUBSCRIBED for 30 s in a row (`watchJoined` in `Cloud.kt`; a normal reconnect is
+  back within about 8 s). Joining a convoy's channel gives up after 20 s with "the convoy didn't answer".
 
 **Messages on the channel**
 - `position`: carId, driver, lat, lng, speedKmh, at. Sent every GPS fix (about every 2 s).

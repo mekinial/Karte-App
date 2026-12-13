@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.regroup.core.Meet
 import com.example.regroup.core.MeetLinks
 import com.example.regroup.core.MeetStore
@@ -22,11 +23,14 @@ import kotlinx.coroutines.launch
 /**
  * "Make a new invite link" beside Show QR code, for the organiser of a shared meet whose link was
  * shared too widely. A quiet text button behind a confirm dialog; afterwards Invite and the QR code
- * use the new link (the store swaps it on the meet). The same words as on iPhone ([MeetLinks]).
+ * use the new link (the store swaps it on the meet). The same words, and the same red confirm
+ * button (it breaks the old link), as on iPhone ([MeetLinks]).
  */
 @Composable
 fun NewInviteLinkButton(meet: Meet) {
-    if (!MeetStore.canMakeNewLink(meet)) return
+    // Collected, so going offline or online redraws it.
+    val account by MeetStore.account.collectAsStateWithLifecycle()
+    if (!MeetLinks.canMakeNew(meet, MeetStore.isMine(meet), account.online)) return
     var confirming by remember(meet.id) { mutableStateOf(false) }
     var making by remember(meet.id) { mutableStateOf(false) }
     var result by remember(meet.id) { mutableStateOf<String?>(null) }
@@ -55,7 +59,7 @@ fun NewInviteLinkButton(meet: Meet) {
                             making = false
                         }
                     }
-                }) { Text(MeetLinks.NEW_LINK_CONFIRM) }
+                }) { Text(MeetLinks.NEW_LINK_CONFIRM, color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text(MeetLinks.NEW_LINK_CANCEL) } },
         )
