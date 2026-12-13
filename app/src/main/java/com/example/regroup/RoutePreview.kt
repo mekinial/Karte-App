@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
 import android.view.MotionEvent
-import android.widget.FrameLayout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -27,10 +26,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.regroup.core.Meet
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLngBounds
@@ -138,7 +133,7 @@ private fun looksEmpty(bmp: Bitmap): Boolean {
 
 /** A frame that keeps every touch from the map inside it and doesn't use it, so taps reach the card. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-private class PassThroughFrame(context: Context) : FrameLayout(context) {
+private class PassThroughFrame(context: Context, mapView: MapView) : MapFrame(context, mapView) {
     override fun onInterceptTouchEvent(ev: MotionEvent) = true
     override fun onTouchEvent(event: MotionEvent) = false
 }
@@ -173,26 +168,7 @@ private fun LiveRouteMap(meet: Meet, dark: Boolean, modifier: Modifier) {
             }
         }
     }
-    val frame = remember { PassThroughFrame(context).apply { addView(mapView) } }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        // Adding the observer replays the screen's current state (start, then resume).
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                else -> {}
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
-        }
-    }
-    AndroidView(factory = { frame }, modifier = modifier.fillMaxSize())
+    val frame = remember { PassThroughFrame(context, mapView) }
+    // The map follows the screen's lifecycle and is torn down cleanly when it leaves (MapViewHost.kt).
+    MapViewHost(frame, modifier.fillMaxSize())
 }
