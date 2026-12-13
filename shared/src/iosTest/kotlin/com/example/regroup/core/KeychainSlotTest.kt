@@ -53,5 +53,5 @@ class KeychainSlotTest {
     }
 }
 
-/** One CI run only: fail instead of skipping, to learn whether the simulator test binary has Keychain access. */
-private const val STRICT_PROBE = true
+/** True fails instead of skipping on -34018 (to learn whether this test binary has Keychain access). */
+private const val STRICT_PROBE = false

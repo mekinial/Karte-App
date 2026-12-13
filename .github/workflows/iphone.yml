@@ -60,15 +60,27 @@ jobs:
           xcrun simctl privacy "$UDID" grant location com.mekinial.karte || true
           xcrun simctl location "$UDID" set 1.2834,103.8607 || true
 
-      - name: Build the app and walk through its screens
+      # Signed "to run locally" (ad hoc, no team or certificate), as Xcode signs a simulator app, so the
+      # Keychain works as on a phone. Built first on its own, so a build problem shows as its own step.
+      - name: Build the app
         run: |
           cd ios
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project Regroup.xcodeproj \
             -scheme Regroup \
             -destination "id=$UDID" \
-            -resultBundlePath ../Screenshots.xcresult \
-            CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath ../DerivedData \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+
+      - name: Walk through its screens
+        run: |
+          cd ios
+          xcodebuild test-without-building \
+            -project Regroup.xcodeproj \
+            -scheme Regroup \
+            -destination "id=$UDID" \
+            -derivedDataPath ../DerivedData \
+            -resultBundlePath ../Screenshots.xcresult
 
       - name: Save the screenshots
         if: always()

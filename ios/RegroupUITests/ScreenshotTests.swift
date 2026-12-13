@@ -19,6 +19,15 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The sign-in is kept in the Keychain: its steps must work in the app as signed here.
+    func testKeychainWorksInTheApp() {
+        app.launchEnvironment["KARTE_KEYCHAIN_CHECK"] = "1"
+        app.launch()
+        let ok = app.staticTexts["Keychain OK"].waitForExistence(timeout: 10)
+        snap("zz Keychain check")
+        XCTAssertTrue(ok, "The Keychain check in the app didn't say Keychain OK (see the zz Keychain check screenshot)")
+    }
+
     /// What a new driver sees the first time they open Karte.
     func testWelcomeScreen() {
         app.launchEnvironment["KARTE_SHOW_WELCOME"] = "1"
