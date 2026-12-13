@@ -1,8 +1,9 @@
 package com.example.regroup.core
 
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import kotlin.test.Test
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -122,5 +123,7 @@ class AccountLinkTest {
     @Test
     fun networkFailuresWithoutAResponseSayNoSignal() {
         assertEquals("No signal. Check your connection and try again.", problemFor(Exception("Unable to resolve host xyz"), EmailStep.RECOVER))
+        // Offline after the sign-in ran out: the library can't renew it.
+        assertEquals("No signal. Check your connection and try again.", problemFor(TokenExpiredException(), EmailStep.LINK))
     }
 }

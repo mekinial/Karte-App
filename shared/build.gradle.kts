@@ -3,16 +3,24 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.kotlin.serialization)
 }
 
 // Convoy logic shared by the Android app and the iPhone app.
 // iPhone builds need a Mac; on Windows only the Android side is built.
 kotlin {
-    androidTarget {
+    // AGP 9 builds the Android side of a multiplatform module with its own plugin (one variant).
+    android {
+        namespace = "com.example.regroup.shared"
+        compileSdk = 37
+        minSdk = 26
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+        }
+        // The JVM tests (src/androidHostTest and commonTest), as the old unit tests were.
+        withHostTest {
+            isReturnDefaultValues = true
         }
     }
 
@@ -33,6 +41,7 @@ kotlin {
             implementation(libs.supabase.auth)
             implementation(libs.supabase.postgrest)
             implementation(libs.supabase.realtime)
+            // Dates in local time (Past drives). Instant and Clock come from kotlin.time.
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.ktor.client.core)
@@ -50,17 +59,25 @@ kotlin {
     }
 }
 
-android {
-    namespace = "com.example.regroup.shared"
-    compileSdk = 35
-    defaultConfig {
-        minSdk = 26
-    }
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+// The Android plugin for multiplatform modules names the JVM test task testAndroidHostTest.
+// Keeps the old name working for CI, docs/BACKEND.md and habit, --tests included.
+abstract class HostTestAlias : DefaultTask() {
+    @get:Internal
+    @get:Option(option = "tests", description = "Runs only the matching tests, as testAndroidHostTest --tests does.")
+    abstract val tests: ListProperty<String>
+}
+
+val testAlias = tasks.register<HostTestAlias>("testDebugUnitTest") {
+    group = "verification"
+    description = "Runs the shared code's JVM tests (same as testAndroidHostTest)."
+    dependsOn("testAndroidHostTest")
+}
+
+// Command-line options are known only once the tasks to run are chosen.
+gradle.taskGraph.whenReady {
+    if (!hasTask(testAlias.get())) return@whenReady
+    val patterns = testAlias.get().tests.get()
+    if (patterns.isNotEmpty()) {
+        tasks.named<Test>("testAndroidHostTest").get().filter.setIncludePatterns(*patterns.toTypedArray())
     }
 }

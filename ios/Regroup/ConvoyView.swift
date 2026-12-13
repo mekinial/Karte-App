@@ -440,7 +440,7 @@ private struct DirectionsCard: View {
                             Text(guidance.distanceToTurn).font(.title2.bold())
                         }
                         Text(guidance.instruction).font(.headline).lineLimit(2)
-                        let footer = guidance.rerouting ? "Finding a new route…" : guidance.then.map { "Then \($0)" } ?? guidance.remaining
+                        let footer = guidance.rerouting ? TurnByTurnText.shared.FINDING_ROUTE : guidance.then.map { "Then \($0)" } ?? guidance.remaining
                         if !footer.isEmpty {
                             Text(footer).font(.subheadline).foregroundStyle(Color(white: 0.75)).lineLimit(1)
                         }

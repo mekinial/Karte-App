@@ -4,6 +4,12 @@ import kotlin.math.roundToInt
 
 /** Wording for in-app turn-by-turn directions, shared by both phones. */
 object TurnByTurnText {
+    /** Shown instead of the next turn once you've left the route: the old turn no longer applies. */
+    const val OFF_ROUTE = "Off route"
+
+    /** Under the instruction while you're off the route or a new route is loading. */
+    const val FINDING_ROUTE = "Finding a new route…"
+
     /**
      * Keeps only the first name of each road. OpenStreetMap often lists a road in several languages
      * ("Sheares Avenue; 薛尔思道; …"), which is too long to read at a glance or to hear spoken.

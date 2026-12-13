@@ -1,5 +1,6 @@
 package com.example.regroup.core
 
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -16,7 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlin.random.Random
 
 internal val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -759,6 +760,8 @@ object KnownPlaces {
 
 /** A short reason for a failed request: the database's own message when it gave one, not the whole HTTP dump. */
 internal fun plain(e: Throwable): String {
+    // The sign-in ran out while offline and couldn't be renewed.
+    if (e is TokenExpiredException) return "no connection"
     val text = e.message.orEmpty()
     Regex("(You can |The convoy opens |This meet is over|This meet no longer exists|This invite link |Only the organiser |Sign in first)[^\"\n]*").find(text)?.let { return it.value }
     if (text.contains("Unable to resolve host", ignoreCase = true) || text.contains("timeout", ignoreCase = true)) {

@@ -1,40 +1,52 @@
 package com.example.regroup
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
 import android.util.Log
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.LatLng
 import com.example.regroup.core.LocationNotice
 import com.example.regroup.core.NavPoint
 import com.example.regroup.core.TurnByTurnText
-import com.stadiamaps.ferrostar.core.AndroidSystemLocationProvider
 import com.stadiamaps.ferrostar.core.AndroidTtsObserver
+import com.stadiamaps.ferrostar.core.CorrectiveAction
 import com.stadiamaps.ferrostar.core.FerrostarCore
-import com.stadiamaps.ferrostar.core.LocationUpdateListener
 import com.stadiamaps.ferrostar.core.NavigationState
+import com.stadiamaps.ferrostar.core.RouteDeviationHandler
 import com.stadiamaps.ferrostar.core.SpokenInstructionObserver
 import com.stadiamaps.ferrostar.core.http.OkHttpClientProvider.Companion.toOkHttpClientProvider
+import com.stadiamaps.ferrostar.core.location.NavigationLocationProviding
+import com.stadiamaps.ferrostar.core.location.toAndroidLocation
+import com.stadiamaps.ferrostar.core.location.toUserLocation
 import com.stadiamaps.ferrostar.core.withJsonOptions
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import uniffi.ferrostar.CourseFiltering
+import uniffi.ferrostar.DeviationKind
 import uniffi.ferrostar.GeographicCoordinate
-import uniffi.ferrostar.Heading
 import uniffi.ferrostar.ManeuverModifier
 import uniffi.ferrostar.ManeuverType
 import uniffi.ferrostar.NavigationControllerConfig
+import uniffi.ferrostar.RouteDeviation
 import uniffi.ferrostar.RouteDeviationTracking
 import uniffi.ferrostar.SpokenInstruction
 import uniffi.ferrostar.TripState
@@ -45,7 +57,8 @@ import uniffi.ferrostar.WaypointKind
 import uniffi.ferrostar.WellKnownRouteProvider
 import uniffi.ferrostar.stepAdvanceDistanceEntryAndExit
 import uniffi.ferrostar.stepAdvanceDistanceToEndOfStep
-import java.util.concurrent.Executors
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -62,6 +75,13 @@ object TurnByTurn {
      */
     private const val VALHALLA_URL = "https://valhalla1.openstreetmap.de/route"
     private const val TAG = "TurnByTurn"
+
+    /** How old the last fix may be to start directions from it. */
+    private val FRESH_FIX: Duration = Duration.ofSeconds(30)
+
+    /** How long to wait for a fresh fix before using an older one, and for any fix at all. */
+    private const val FRESH_WAIT_MS = 8_000L
+    private const val FIRST_FIX_WAIT_MS = 20_000L
 
     /** What the screen shows while navigating. */
     data class Guidance(
@@ -109,13 +129,13 @@ object TurnByTurn {
     private var endJob: Job? = null
     private var arrivedJob: Job? = null
     private var core: FerrostarCore? = null
-    private var location: AndroidSystemLocationProvider? = null
+    private var location: SystemLocation? = null
     private var speech: AndroidTtsObserver? = null
 
     private fun core(context: Context): FerrostarCore {
         core?.let { return it }
         val app = context.applicationContext
-        val provider = AndroidSystemLocationProvider(app).also { location = it }
+        val provider = SystemLocation(app).also { location = it }
         val http = OkHttpClient.Builder()
             .callTimeout(20, TimeUnit.SECONDS)
             // The public server asks apps to say who they are.
@@ -131,7 +151,15 @@ object TurnByTurn {
             RouteDeviationTracking.StaticThreshold(15u, 50.0),
             CourseFiltering.SNAP_TO_ROUTE,
         )
-        return FerrostarCore(routes, http, provider, config).also { core = it }
+        return FerrostarCore(routes, http, provider, config).also {
+            // A new route only when you've left the route altogether, as before Ferrostar 0.61. Being on
+            // a later part of the same route (a shortcut, or GPS jumping ahead) keeps it: the shared
+            // public routing server is meant for light use.
+            it.deviationHandler = RouteDeviationHandler { _, deviation, waypoints ->
+                if (deviation is DeviationKind.CompletelyOffRoute) CorrectiveAction.GetNewRoutes(waypoints) else CorrectiveAction.DoNothing
+            }
+            core = it
+        }
     }
 
     /**
@@ -213,24 +241,70 @@ object TurnByTurn {
         _guidance.value = _guidance.value.copy(loading = false, problem = problem)
     }
 
-    /** Your current position, waiting up to 20 seconds for the first GPS fix. */
+    /**
+     * Your current position, waiting up to 20 seconds for the first GPS fix.
+     *
+     * A fix under 30 s old is used straight away: an old one would route from where you were. But a
+     * phone parked at the meeting point may not get one quickly, and the phone's remembered fix may be
+     * the only one it has. So after 8 seconds without a fresh fix, the newest fix the phone has is used,
+     * whatever its age (as before). Only with no fix at all after 20 seconds does the card say it's
+     * waiting for your location.
+     */
     private suspend fun firstFix(): UserLocation? {
         val provider = location ?: return null
-        provider.lastLocation?.let { return it }
-        val got = CompletableDeferred<UserLocation>()
-        val listener = object : LocationUpdateListener {
-            override fun onLocationUpdated(location: UserLocation) { got.complete(location) }
-            override fun onHeadingUpdated(heading: Heading) {}
-        }
-        val executor = Executors.newSingleThreadExecutor()
+        provider.last?.takeIf(::isFresh)?.let { return it }
         return try {
-            provider.addListener(listener, executor)
-            withTimeoutOrNull(20_000) { got.await() }
+            // No minimum distance here: a parked car doesn't move, and with Ferrostar's 5 m the phone
+            // could hold back every fix after the first (which may be the stale remembered one).
+            withTimeoutOrNull(FRESH_WAIT_MS) { provider.updates(minDistanceM = 0f).map { it.toUserLocation() }.first(::isFresh) }
+                ?: provider.last
+                ?: withTimeoutOrNull(FIRST_FIX_WAIT_MS - FRESH_WAIT_MS) { provider.updates(minDistanceM = 0f).first().toUserLocation() }
         } catch (e: SecurityException) {
             null // no location permission
-        } finally {
-            provider.removeListener(listener)
-            executor.shutdown()
+        }
+    }
+
+    private fun isFresh(fix: UserLocation) = Duration.between(fix.timestamp, Instant.now()) < FRESH_FIX
+
+    /**
+     * The phone's GPS for directions, set up as Ferrostar's own system provider was before 0.49 (it
+     * was replaced by one with other settings): the best provider on the phone, a fix at most every
+     * 100 ms and only after moving 5 m, and the latest fix kept for the next start.
+     * Directions only start once location is allowed (the convoy screen asks first).
+     */
+    private class SystemLocation(context: Context) : NavigationLocationProviding {
+        private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
+        /** The latest fix from any listener, as the old provider's lastLocation. */
+        @Volatile
+        var last: UserLocation? = null
+            private set
+
+        override suspend fun lastLocation(): Location? = last?.toAndroidLocation()
+
+        // Every 100 ms at most, and only after moving 5 m, for navigating.
+        override fun locationUpdates(intervalMillis: Long): Flow<Location> = updates(minDistanceM = 5.0f)
+
+        @SuppressLint("MissingPermission")
+        fun updates(minDistanceM: Float): Flow<Location> = callbackFlow {
+            val listener = LocationListener {
+                last = it.toUserLocation()
+                trySend(it)
+            }
+            manager.getLastKnownLocation(bestProvider())?.let { listener.onLocationChanged(it) }
+            manager.requestLocationUpdates(bestProvider(), 100L, minDistanceM, listener, Looper.getMainLooper())
+            awaitClose { manager.removeUpdates(listener) }
+        }
+
+        private fun bestProvider(): String {
+            val providers = manager.getProviders(true).toSet()
+            return when {
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                    LocationManager.FUSED_PROVIDER in providers -> LocationManager.FUSED_PROVIDER
+                LocationManager.GPS_PROVIDER in providers -> LocationManager.GPS_PROVIDER
+                LocationManager.NETWORK_PROVIDER in providers -> LocationManager.NETWORK_PROVIDER
+                else -> LocationManager.PASSIVE_PROVIDER
+            }
         }
     }
 
@@ -252,7 +326,22 @@ object TurnByTurn {
                 val instruction = if (road == null) "Follow the route" else
                     TurnByTurnText.instruction(primary?.maneuverType?.name, primary?.maneuverModifier?.name, road)
                 val snapped = trip.snappedUserLocation
-                Guidance(
+                // Off the route altogether: the old step's turn no longer applies (Ferrostar stops giving
+                // one), so say so until the new route comes.
+                val offRoute = (trip.deviation as? RouteDeviation.Deviation)?.kind is DeviationKind.CompletelyOffRoute
+                if (offRoute) Guidance(
+                    active = true,
+                    instruction = TurnByTurnText.OFF_ROUTE,
+                    arrow = "↺",
+                    remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}",
+                    line = line,
+                    me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng),
+                    heading = snapped.courseOverGround?.degrees?.toDouble(),
+                    rerouting = true,
+                    muted = muted,
+                    to = to,
+                )
+                else Guidance(
                     active = true,
                     instruction = instruction,
                     then = visual?.secondaryContent?.text?.let(TurnByTurnText::clean)?.takeIf { it.isNotBlank() },
