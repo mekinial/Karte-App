@@ -160,20 +160,33 @@ Supabase CLI), then turn on anonymous sign-ins (below).
      screen-unlock needed), the ciphertext in the app's default SharedPreferences
      (`<package>_preferences`, key `karte-session-encrypted`). Not `androidx.security:security-crypto`,
      which is deprecated. Backups stay off (`allowBackup="false"`, `data_extraction_rules.xml`); if app
-     data reaches a phone without the key, the session can't be read and counts as signed out (a new
-     guest), never a crash.
-   - iPhone: the Keychain (generic password, service `karte.session`,
-     `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so it can be refreshed with the screen locked
-     during directions), written from Kotlin/Native (`platform.Security`); Swift is unchanged.
-     `ThisDeviceOnly` means a backup restored to a **new** iPhone no longer brings the guest account
-     with it (it used to, from `NSUserDefaults`): linking an email ("Keep my account") is the way to
-     move phones. Keychain items also outlive deleting the app, so reinstalling on the same iPhone
-     brings the account back (deleting the app used to sign out).
+     data reaches a phone without the key, the session can never be read and counts as signed out (a
+     new guest), never a crash. The key is only deleted and made again when it can never work again
+     (`KeyPermanentlyInvalidatedException`, `UnrecoverableKeyException`), and never while a copy is set
+     aside (below); any other Keystore error is tried once more, then the session goes to plain storage.
+   - iPhone: the Keychain (generic password, service `karte.session`, `kSecAttrAccessibleAfterFirstUnlock`,
+     so it can be refreshed with the screen locked during directions), written from Kotlin/Native
+     (`platform.Security`); Swift is unchanged. Like the old `NSUserDefaults` copy it moves to a new
+     iPhone through an **encrypted** backup (iCloud, or an encrypted computer backup) or a
+     phone-to-phone transfer, but not through an unencrypted computer backup. Keychain items outlive
+     deleting the app, so reinstalling on the same iPhone brings the account back (deleting the app
+     used to sign out). Items written with the earlier `...ThisDeviceOnly` accessibility are still
+     found, and the next save changes them.
    - The move from the old plain copy (supabase-kt's `sb-<project>-supabase-co-session`, or the
      older `session`, in SharedPreferences / `NSUserDefaults`) happens on the first load: the session
      is written encrypted and read back, and only then is the plain copy removed. If encrypting fails
      on a phone (some Keystores break; Keychain errors), the session stays in the plain store and the
      app keeps working; the next load or token refresh tries again. If both copies exist, the one
-     with the later `expiresAt` wins. Sign-out and "Get it back" remove or replace both. Failures are
-     logged (`KarteSession`) with the error type only, never the token.
+     with the later `expiresAt` wins; if they are of **different accounts** that is logged and the
+     other one is kept aside, not removed.
+   - **A copy that can't be read now is never replaced by a new guest.** A Keystore hiccup (after a
+     reboot) or an iPhone not unlocked since it started (`errSecInteractionNotAllowed`) makes the copy
+     "unreadable", not "nothing stored": `Cloud.signIn()` loads again over about 10 s and then fails
+     with "Couldn't open your sign-in. Try again in a moment.", which `MeetStore.connect` shows with
+     Retry (and retries by itself). A copy that failed to read is never written over or removed: before
+     the next save it is set aside (`karte-session-encrypted-unreadable-<n>`; on iPhone the Keychain
+     account `<key>-aside-<n>`), up to 5, and nothing removes those by itself. A copy set aside wins
+     later only over an older copy of the same account (`user.id`); if there's no room to set it aside,
+     the new session goes to plain storage instead. Sign-out leaves alone a copy that couldn't be read.
+   - Failures are logged (`KarteSession`) with the error type only, never the token.
      `Cloud.create(rememberSignIn = false)` (the backend test) still keeps the session in memory.

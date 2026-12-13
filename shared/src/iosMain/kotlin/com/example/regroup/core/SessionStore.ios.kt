@@ -32,10 +32,12 @@ import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
 import platform.Security.SecItemUpdate
+import platform.Security.errSecDuplicateItem
+import platform.Security.errSecInteractionNotAllowed
 import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
-import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+import platform.Security.kSecAttrAccessibleAfterFirstUnlock
 import platform.Security.kSecAttrAccount
 import platform.Security.kSecAttrService
 import platform.Security.kSecClass
@@ -54,9 +56,16 @@ internal actual fun logSessionStore(message: String) {
 }
 
 /**
- * One generic-password Keychain item. Readable after the phone's first unlock since it started, so
- * the session can be refreshed with the screen locked during directions; never moved to another
- * phone by a backup (`ThisDeviceOnly`).
+ * One generic-password Keychain item, readable after the phone's first unlock since it started
+ * (`kSecAttrAccessibleAfterFirstUnlock`), so the session can be refreshed with the screen locked
+ * during directions. Like the old `NSUserDefaults` copy, it moves to a new iPhone through an
+ * encrypted backup or a phone-to-phone transfer (not through an unencrypted computer backup).
+ *
+ * Reading before the first unlock gives `errSecInteractionNotAllowed`: thrown as a passing error,
+ * so the sign-in waits rather than starting a new guest. Other Keychain errors and unreadable data
+ * are [SecretGoneException]: no session, but the item is still never written over (see
+ * [EncryptedSessionManager]). Items saved with the earlier `...ThisDeviceOnly` accessibility are
+ * found the same way (the query doesn't name the accessibility), and the next write changes it.
  */
 internal class KeychainSlot(private val service: String, private val account: String) : SecretSlot {
 
@@ -65,11 +74,12 @@ internal class KeychainSlot(private val service: String, private val account: St
             val result = alloc<CFTypeRefVar>()
             when (val status = SecItemCopyMatching(query, result.ptr)) {
                 errSecSuccess -> {
-                    val data = CFBridgingRelease(result.value) as? NSData ?: throw KeychainException("read", 0)
-                    NSString.create(data, NSUTF8StringEncoding)?.toString() ?: throw KeychainException("read", 0)
+                    val data = CFBridgingRelease(result.value) as? NSData ?: throw SecretGoneException("Not data")
+                    NSString.create(data, NSUTF8StringEncoding)?.toString() ?: throw SecretGoneException("Not text")
                 }
                 errSecItemNotFound -> null
-                else -> throw KeychainException("read", status)
+                errSecInteractionNotAllowed -> throw KeychainException("read", status) // Not unlocked yet since the phone started.
+                else -> throw SecretGoneException("Keychain read failed: $status")
             }
         }
     }
@@ -77,18 +87,19 @@ internal class KeychainSlot(private val service: String, private val account: St
     override fun write(value: String) {
         val data = CFBridgingRetain(value.encodeToByteArray().toNSData())
         try {
-            val updated = withQuery { query ->
-                withDictionary(listOf(kSecValueData to data, kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)) { changes ->
-                    SecItemUpdate(query, changes)
-                }
-            }
+            val updated = update(data)
             when (updated) {
                 errSecSuccess -> return
                 errSecItemNotFound -> {
-                    val added = withQuery(kSecValueData to data, kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly) { query ->
+                    val added = withQuery(kSecValueData to data, kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlock) { query ->
                         SecItemAdd(query, null)
                     }
-                    if (added != errSecSuccess) throw KeychainException("add", added)
+                    when (added) {
+                        errSecSuccess -> return
+                        // Added by someone else in between: update it instead, once.
+                        errSecDuplicateItem -> update(data).let { if (it != errSecSuccess) throw KeychainException("update", it) }
+                        else -> throw KeychainException("add", added)
+                    }
                 }
                 else -> throw KeychainException("update", updated)
             }
@@ -97,10 +108,47 @@ internal class KeychainSlot(private val service: String, private val account: St
         }
     }
 
+    private fun update(data: CFTypeRef?): Int = withQuery { query ->
+        withDictionary(listOf(kSecValueData to data, kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlock)) { changes ->
+            SecItemUpdate(query, changes)
+        }
+    }
+
     override fun delete() {
         val status = withQuery { query -> SecItemDelete(query) }
         if (status != errSecSuccess && status != errSecItemNotFound) throw KeychainException("delete", status)
     }
+
+    /** Renames the item to the first free `<account>-aside-<n>` account, without reading it. */
+    override fun setAside(): Boolean {
+        for (asideAccount in asideAccounts) {
+            val moved = withQuery { query ->
+                val newAccount = CFBridgingRetain(asideAccount)
+                try {
+                    withDictionary(listOf(kSecAttrAccount to newAccount)) { changes -> SecItemUpdate(query, changes) }
+                } finally {
+                    CFRelease(newAccount)
+                }
+            }
+            when (moved) {
+                errSecSuccess, errSecItemNotFound -> return true
+                errSecDuplicateItem -> continue // That one is taken: try the next.
+                else -> throw KeychainException("set aside", moved)
+            }
+        }
+        return false
+    }
+
+    override fun readAside(): List<Result<String>> =
+        asideAccounts.mapNotNull { aside ->
+            try {
+                KeychainSlot(service, aside).read()?.let { Result.success(it) }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    private val asideAccounts: List<String> get() = (1..5).map { "$account-aside-$it" }
 
     /** Runs [block] with this item's query (class, service, account) plus [extra]. */
     private fun <T> withQuery(vararg extra: Pair<CFStringRef?, CFTypeRef?>, block: (CFDictionaryRef?) -> T): T {

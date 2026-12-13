@@ -1,5 +1,6 @@
 package com.example.regroup.core
 
+import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -20,12 +21,16 @@ class SessionStoreTest {
         override fun remove(key: String) { values.remove(key) }
     }
 
-    /** XORs with a key byte; [broken] makes every call throw, as a broken Keystore does. */
-    private class FakeCipher(var key: Byte = 0x5A, var broken: Boolean = false) : SessionCipher {
+    /**
+     * XORs with a key byte (a wrong key fails like a bad GCM tag: [SecretGoneException]); [broken]
+     * makes every call throw, as a broken Keystore does; [readFails] only decrypting, for now.
+     */
+    private class FakeCipher(var key: Byte = 0x5A, var broken: Boolean = false, var readFails: Boolean = false) : SessionCipher {
         override fun encrypt(plain: ByteArray): ByteArray = seal(plain)
         override fun decrypt(sealed: ByteArray): ByteArray {
+            check(!readFails) { "Keystore busy" }
             val opened = seal(sealed)
-            check(opened.firstOrNull() == '{'.code.toByte()) { "Bad tag" }
+            if (opened.firstOrNull() != '{'.code.toByte()) throw SecretGoneException("Bad tag")
             return opened
         }
         private fun seal(bytes: ByteArray): ByteArray {
@@ -46,14 +51,15 @@ class SessionStoreTest {
     )
     private val json = Json { encodeDefaults = true }
 
-    private fun session(token: String, expiresAt: Long = 1_800_000_000) = UserSession(
+    private fun session(token: String, expiresAt: Long = 1_800_000_000, userId: String = "guest-a") = UserSession(
         accessToken = "access-$token",
         refreshToken = "refresh-$token",
         providerRefreshToken = null,
         providerToken = null,
         expiresIn = 3600,
         tokenType = "bearer",
-        user = null,
+        user = Json { ignoreUnknownKeys = true }
+            .decodeFromString(UserInfo.serializer(), """{"id":"$userId","aud":"authenticated"}"""),
         type = "",
         expiresAt = Instant.fromEpochSeconds(expiresAt),
     )
@@ -224,6 +230,232 @@ class SessionStoreTest {
     @Test
     fun nothingStoredIsNull() = runTest {
         assertNull(manager.loadSessionOrNull())
+    }
+
+    @Test
+    fun temporaryReadFailureIsUnreadableNotEmpty() = runTest {
+        val old = session("guest")
+        manager.saveSession(old)
+        cipher.readFails = true
+
+        assertNull(manager.loadSessionOrNull())
+        assertTrue(manager.unreadable, "stored but can't be opened now: not the same as nothing stored")
+
+        cipher.readFails = false
+        assertEquals(old, manager.loadSessionOrNull())
+        assertFalse(manager.unreadable)
+    }
+
+    @Test
+    fun goneCopyIsNotUnreadable() = runTest {
+        manager.saveSession(session("other phone"))
+        cipher.key = 0x11
+        assertNull(manager.loadSessionOrNull())
+        assertFalse(manager.unreadable, "a copy that can never be read doesn't hold up sign-in")
+    }
+
+    @Test
+    fun saveOfAnotherAccountAfterAFailedReadKeepsTheOldCopyAside() = runTest {
+        val guest = session("guest", userId = "guest-a")
+        manager.saveSession(guest)
+        cipher.readFails = true
+        assertNull(manager.loadSessionOrNull())
+
+        // "Get it back" signs in to another account while the old copy can't be read.
+        val other = session("other", expiresAt = 1_800_000_100, userId = "account-b")
+        manager.saveSession(other)
+        cipher.readFails = false
+
+        val aside = assertNotNull(plain.get(CipherSlot.asidePrefix(ENCRYPTED_KEY) + "1"), "old copy kept aside, not overwritten")
+        assertEquals(other, manager.loadSessionOrNull(), "the newer account stays signed in")
+        assertEquals(aside, plain.get(CipherSlot.asidePrefix(ENCRYPTED_KEY) + "1"), "never removed by itself")
+        assertTrue(logs.none { "guest" in it || "other" in it })
+    }
+
+    @Test
+    fun setAsideCopyOfTheSameAccountWinsWhenNewer() = runTest {
+        manager.saveSession(session("newer", expiresAt = 1_800_003_600))
+        cipher.readFails = true
+        assertNull(manager.loadSessionOrNull())
+        // Meanwhile an older session of the same account is saved (say an in-memory one).
+        manager.saveSession(session("older"))
+        cipher.readFails = false
+
+        assertEquals(session("newer", expiresAt = 1_800_003_600), manager.loadSessionOrNull())
+    }
+
+    @Test
+    fun deleteDoesNotRemoveACopyThatCouldNotBeRead() = runTest {
+        manager.saveSession(session("guest"))
+        cipher.readFails = true
+        assertNull(manager.loadSessionOrNull())
+        manager.deleteSession()
+        cipher.readFails = false
+
+        assertEquals(session("guest"), manager.loadSessionOrNull())
+    }
+
+    @Test
+    fun noRoomAsideMeansPlainAndTheCopyStays() = runTest {
+        val guest = session("guest")
+        manager.saveSession(guest)
+        val stored = plain.get(ENCRYPTED_KEY)
+        (1..5).forEach { plain.put(CipherSlot.asidePrefix(ENCRYPTED_KEY) + it, "v1:full") }
+        cipher.readFails = true
+        assertNull(manager.loadSessionOrNull())
+
+        val other = session("other", userId = "account-b")
+        manager.saveSession(other)
+
+        assertEquals(stored, plain.get(ENCRYPTED_KEY), "not written over")
+        assertEquals(plainJson(other), plain.get(key))
+    }
+
+    @Test
+    fun writeWorksButReadBackFailsKeepsPlain() = runTest {
+        val s = session("guest")
+        plain.put(key, plainJson(s))
+        cipher.readFails = true
+
+        assertEquals(s, manager.loadSessionOrNull())
+        assertEquals(plainJson(s), plain.get(key), "plain copy kept: the encrypted one didn't read back")
+
+        val refreshed = session("refreshed", expiresAt = 1_800_003_600)
+        manager.saveSession(refreshed)
+        assertEquals(plainJson(refreshed), plain.get(key))
+        assertNull(plain.get(ENCRYPTED_KEY), "the unverified encrypted copy isn't left to compete")
+
+        cipher.readFails = false
+        assertEquals(refreshed, manager.loadSessionOrNull())
+        assertNull(plain.get(key))
+    }
+
+    @Test
+    fun differentAccountsKeepTheLoserAside() = runTest {
+        val encrypted = session("enc", expiresAt = 1_800_000_000, userId = "account-a")
+        manager.saveSession(encrypted)
+        val plainOne = session("plain", expiresAt = 1_800_003_600, userId = "account-b")
+        plain.put(key, plainJson(plainOne))
+
+        assertEquals(plainOne, manager.loadSessionOrNull(), "newer wins")
+        assertTrue(logs.any { "different accounts" in it })
+        val aside = assertNotNull(plain.get(CipherSlot.asidePrefix(ENCRYPTED_KEY) + "1"), "the other account's copy is kept aside")
+        assertEquals(plainOne, manager.loadSessionOrNull())
+        assertEquals(aside, plain.get(CipherSlot.asidePrefix(ENCRYPTED_KEY) + "1"))
+    }
+
+    @Test
+    fun differentAccountsKeepAnOlderPlainCopyAside() = runTest {
+        val encrypted = session("enc", expiresAt = 1_800_003_600, userId = "account-a")
+        manager.saveSession(encrypted)
+        val plainOne = session("plain", expiresAt = 1_800_000_000, userId = "account-b")
+        plain.put(key, plainJson(plainOne))
+
+        assertEquals(encrypted, manager.loadSessionOrNull())
+        assertNull(plain.get(key))
+        assertEquals(plainJson(plainOne), plain.get(PLAIN_ASIDE_PREFIX + "1"))
+        // An account set aside never comes back by itself, even once nothing else is stored.
+        manager.deleteSession()
+        assertNull(manager.loadSessionOrNull())
+        assertEquals(plainJson(plainOne), plain.get(PLAIN_ASIDE_PREFIX + "1"))
+    }
+
+    // Cloud.signIn's decision (awaitStoredSession), with fakes.
+
+    private class FakeState(var unreadable_: Boolean) : SessionReadState {
+        override val unreadable get() = unreadable_
+    }
+
+    @Test
+    fun nothingStoredLetsANewGuestStart() = runTest {
+        var reloads = 0
+        assertFalse(awaitStoredSession(FakeState(false), reload = { reloads++; true }, sleep = {}))
+        assertEquals(0, reloads)
+        assertFalse(awaitStoredSession(null, reload = { true }, sleep = {}))
+    }
+
+    @Test
+    fun unreadableWaitsAndLoadsOnceItOpens() = runTest {
+        val state = FakeState(true)
+        var reloads = 0
+        val waited = mutableListOf<Long>()
+        val loaded = awaitStoredSession(state, reload = { reloads++; reloads == 3 }, sleep = { waited += it })
+        assertTrue(loaded)
+        assertEquals(3, reloads)
+        assertEquals(SIGN_IN_WAITS_MS.take(3), waited)
+    }
+
+    @Test
+    fun stillUnreadableFailsInsteadOfANewGuest() = runTest {
+        val state = FakeState(true)
+        var reloads = 0
+        val error = kotlin.runCatching { awaitStoredSession(state, reload = { reloads++; false }, sleep = {}) }.exceptionOrNull()
+        assertTrue(error is SessionUnreadableException)
+        assertEquals("Couldn't open your sign-in. Try again in a moment.", error.message)
+        assertEquals(SIGN_IN_WAITS_MS.size, reloads)
+        assertTrue(SIGN_IN_WAITS_MS.sum() in 8_000L..12_000L)
+    }
+
+    @Test
+    fun unreadableThatTurnsOutEmptyLetsAGuestStart() = runTest {
+        val state = FakeState(true)
+        assertFalse(awaitStoredSession(state, reload = { state.unreadable_ = false; false }, sleep = {}))
+    }
+
+    @Test
+    fun readFailureThenManagerFeedsTheDecision() = runTest {
+        manager.saveSession(session("guest"))
+        cipher.readFails = true
+        assertNull(manager.loadSessionOrNull())
+        var tries = 0
+        val loaded = awaitStoredSession(manager, reload = {
+            if (++tries == 2) cipher.readFails = false
+            manager.loadSessionOrNull() != null
+        }, sleep = {})
+        assertTrue(loaded, "no new guest: the stored account loads once it opens")
+    }
+
+    // Keystore key rules (withKeyRules), with fakes.
+
+    private class Permanent : Exception()
+
+    @Test
+    fun keyIsRemadeOnlyOnPermanentErrors() {
+        var resets = 0
+        var calls = 0
+        val result = withKeyRules(isPermanent = { it is Permanent }, mayReset = { true }, reset = { resets++ }, log = {}) {
+            if (calls++ == 0) throw Permanent() else "sealed"
+        }
+        assertEquals("sealed", result)
+        assertEquals(1, resets)
+    }
+
+    @Test
+    fun passingErrorsRetryWithTheSameKeyThenGiveUp() {
+        var resets = 0
+        var calls = 0
+        val once = withKeyRules(isPermanent = { false }, mayReset = { true }, reset = { resets++ }, log = {}) {
+            if (calls++ == 0) throw IllegalStateException() else "sealed"
+        }
+        assertEquals("sealed", once)
+
+        calls = 0
+        val failure = kotlin.runCatching {
+            withKeyRules(isPermanent = { false }, mayReset = { true }, reset = { resets++ }, log = {}) { calls++; throw IllegalStateException() }
+        }
+        assertTrue(failure.isFailure)
+        assertEquals(2, calls)
+        assertEquals(0, resets, "never deleted for a passing error")
+    }
+
+    @Test
+    fun keyIsKeptWhileACopyIsAside() {
+        var resets = 0
+        val failure = kotlin.runCatching {
+            withKeyRules<String>(isPermanent = { true }, mayReset = { false }, reset = { resets++ }, log = {}) { throw Permanent() }
+        }
+        assertTrue(failure.exceptionOrNull() is Permanent)
+        assertEquals(0, resets)
     }
 
     private companion object {

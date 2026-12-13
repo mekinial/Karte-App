@@ -4,10 +4,12 @@ import com.russhwolf.settings.Settings
 import io.github.jan.supabase.auth.SessionManager
 import io.github.jan.supabase.auth.user.UserSession
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 
 /**
@@ -42,6 +44,9 @@ internal fun plainSessionKey(supabaseUrl: String): String =
 /** The key supabase-kt used before 3.0's per-project key (its own default still moves it on). */
 internal const val LEGACY_PLAIN_SESSION_KEY = "session"
 
+/** Where a plain session of another account is kept aside (numbered from 1). */
+internal const val PLAIN_ASIDE_PREFIX = "karte-session-plain-aside-"
+
 /** The encrypted session's slot on this platform: the Keystore-encrypted settings entry or the Keychain. */
 internal expect fun platformSecretSlot(settings: KeyValueStore, account: String): SecretSlot
 
@@ -61,11 +66,46 @@ internal class SettingsKeyValue(private val settings: Settings) : KeyValueStore 
     override fun remove(key: String) = settings.remove(key)
 }
 
-/** One protected string. [read] gives null when nothing is kept; anything that goes wrong throws. */
+/**
+ * Numbered entries `<prefix>1` to `<prefix>[max]` in [store], for copies kept aside. Nothing here
+ * removes them: a copy set aside stays until someone removes it by hand.
+ */
+internal class AsideKeys(private val store: KeyValueStore, private val prefix: String, private val max: Int = 5) {
+    val keys: List<String> get() = (1..max).map { "$prefix$it" }
+
+    /** Puts [value] in the first free entry; false when all are taken. */
+    fun add(value: String): Boolean {
+        val free = keys.firstOrNull { store.get(it) == null } ?: return false
+        store.put(free, value)
+        return true
+    }
+
+    fun values(): List<String> = keys.mapNotNull { store.get(it) }
+
+    fun isEmpty(): Boolean = keys.all { store.get(it) == null }
+}
+
+/** What's stored can never be read (its key is gone, it's corrupt): treat it as no session. */
+internal class SecretGoneException(what: String, cause: Throwable? = null) : Exception(what, cause)
+
+/**
+ * One protected string. [read] gives null when nothing is kept, throws [SecretGoneException] when
+ * what's kept can never be read, and throws anything else when it can't be read right now (a
+ * Keystore hiccup after a reboot, an iPhone not yet unlocked since it started).
+ */
 internal interface SecretSlot {
     fun read(): String?
     fun write(value: String)
     fun delete()
+
+    /**
+     * Moves what's stored, without reading it, to a free side slot that nothing removes by
+     * itself. True when moved (or nothing was stored); false when there's no room or it failed.
+     */
+    fun setAside(): Boolean
+
+    /** Each copy set aside: its text, or the error reading it (as [read] throws). */
+    fun readAside(): List<Result<String>>
 }
 
 /** Seals and opens bytes (Android: AES-GCM with a Keystore key). Throws when it can't. */
@@ -80,94 +120,278 @@ internal class CipherSlot(
     private val key: String,
     private val cipher: SessionCipher,
 ) : SecretSlot {
-    override fun read(): String? {
-        val stored = store.get(key) ?: return null
-        require(stored.startsWith(VERSION)) { "Unknown format" }
-        return cipher.decrypt(Base64.decode(stored.removePrefix(VERSION))).decodeToString(throwOnInvalidSequence = true)
-    }
+    private val aside = AsideKeys(store, asidePrefix(key))
+
+    override fun read(): String? = store.get(key)?.let(::open)
 
     override fun write(value: String) = store.put(key, VERSION + Base64.encode(cipher.encrypt(value.encodeToByteArray())))
 
     override fun delete() = store.remove(key)
 
-    private companion object {
-        const val VERSION = "v1:"
+    override fun setAside(): Boolean {
+        val stored = store.get(key) ?: return true
+        if (!aside.add(stored)) return false
+        store.remove(key)
+        return true
     }
+
+    override fun readAside(): List<Result<String>> = aside.values().map { runCatching { open(it) } }
+
+    private fun open(stored: String): String {
+        if (!stored.startsWith(VERSION)) throw SecretGoneException("Unknown format")
+        val sealed = try {
+            Base64.decode(stored.removePrefix(VERSION))
+        } catch (e: IllegalArgumentException) {
+            throw SecretGoneException("Not Base64", e)
+        }
+        val opened = cipher.decrypt(sealed)
+        return try {
+            opened.decodeToString(throwOnInvalidSequence = true)
+        } catch (e: CharacterCodingException) {
+            throw SecretGoneException("Not text", e)
+        }
+    }
+
+    companion object {
+        private const val VERSION = "v1:"
+
+        /** Where [CipherSlot] keeps encrypted copies set aside: `<key>-unreadable-<n>`. */
+        fun asidePrefix(key: String) = "$key-unreadable-"
+    }
+}
+
+/**
+ * Runs [block] (an encryption with the Keystore key) with the key's error rules: on a permanent
+ * error ([isPermanent]: the key was invalidated or can't be recovered) the key is deleted ([reset])
+ * and [block] tried once with a new one, but only when [mayReset] (never while a copy that can't
+ * be read is kept aside, which the old key might still open). Any other error is tried once more
+ * with the same key; if that fails too it is thrown, and the caller keeps the session in plain
+ * storage. Nothing is deleted then.
+ */
+internal fun <T> withKeyRules(
+    isPermanent: (Exception) -> Boolean,
+    mayReset: () -> Boolean,
+    reset: () -> Unit,
+    log: (String) -> Unit,
+    block: () -> T,
+): T =
+    try {
+        block()
+    } catch (e: Exception) {
+        if (isPermanent(e)) {
+            if (!mayReset()) throw e
+            log("Keystore key unusable (${e::class.simpleName}); making a new one")
+            reset()
+        } else {
+            log("Keystore error (${e::class.simpleName}); trying again")
+        }
+        block()
+    }
+
+/** Whether the sign-in stored on this phone is there but can't be opened right now. */
+internal interface SessionReadState {
+    /** True after a load that found no usable session but a stored copy that may open later. */
+    val unreadable: Boolean
+}
+
+/** A sign-in is stored on this phone but couldn't be opened: try again shortly, never start a new guest. */
+class SessionUnreadableException : Exception(SESSION_UNREADABLE) {
+    companion object {
+        const val SESSION_UNREADABLE = "Couldn't open your sign-in. Try again in a moment."
+    }
+}
+
+/** How long [awaitStoredSession] waits before each new try: about 10 s in all. */
+internal val SIGN_IN_WAITS_MS = listOf(1_000L, 2_000L, 3_000L, 4_000L)
+
+/**
+ * Before starting a new guest account (supabase-kt found no session): if the stored sign-in is only
+ * unreadable for now ([SessionReadState.unreadable]), loads it again ([reload], true when a session
+ * loaded) a few times. True: it loaded. False: nothing is stored, so a new guest is fine.
+ * Throws [SessionUnreadableException] when it still can't be opened, so no new guest replaces it.
+ */
+internal suspend fun awaitStoredSession(
+    state: SessionReadState?,
+    reload: suspend () -> Boolean,
+    waits: List<Long> = SIGN_IN_WAITS_MS,
+    sleep: suspend (Long) -> Unit = { delay(it) },
+): Boolean {
+    if (state == null || !state.unreadable) return false
+    for (wait in waits) {
+        sleep(wait)
+        if (reload()) return true
+        if (!state.unreadable) return false
+    }
+    throw SessionUnreadableException()
 }
 
 /**
  * supabase-kt's [SessionManager], storing the same `UserSession` JSON in [secure], and moving a
  * session found in the [plain] store (under any of [plainKeys], newest key first) into it.
  *
- * - Load: reads both. If only the plain one is there, or it is newer (a later `expiresAt`), it is
- *   written to [secure], read back, and only removed from [plain] once that read gives the same.
- *   An encrypted copy that can't be read (key gone after app data was copied to another phone,
- *   corrupt data) counts as no session; it is never a crash.
+ * - Load: reads the encrypted copy, the plain one and any copies set aside. The newer (later
+ *   `expiresAt`) of the encrypted and plain copies wins; a copy set aside wins only over an older
+ *   copy of the same account (`user.id`). A plain winner is written to
+ *   [secure], read back, and only then removed from [plain]. When the two copies are of different
+ *   accounts, that's logged and the losing one kept aside, never removed.
+ * - A copy that can't be read is never overwritten or removed: before the first write after that
+ *   it is set aside ([SecretSlot.setAside]); if it can't be, the session goes to [plain] instead.
+ *   If it may open later (not [SecretGoneException]) and nothing else is stored, [unreadable] says
+ *   so, and [Cloud.signIn] waits instead of starting a new guest. One that can never be read
+ *   (key gone after app data was copied to another phone, corrupt data) counts as no session.
  * - Save: to [secure], read back; then the plain copies are removed. If that fails, the session is
  *   written to [plain] instead (and the encrypted copy removed, so an older one can't win later).
- * - Delete: removes both.
+ * - Delete: removes the encrypted copy (unless it couldn't be read here) and the plain ones.
  */
 internal class EncryptedSessionManager(
     private val secure: SecretSlot,
     private val plain: KeyValueStore,
     private val plainKeys: List<String>,
     private val log: (String) -> Unit,
-) : SessionManager {
+) : SessionManager, SessionReadState {
     private val mutex = Mutex()
+    private val plainAside = AsideKeys(plain, PLAIN_ASIDE_PREFIX)
     private val json = Json {
         encodeDefaults = true // As supabase-kt's own session manager writes it.
         ignoreUnknownKeys = true
     }
 
+    /** The encrypted copy failed to read in this process and is still where it was: don't write over it. */
+    private var mainUnreadHere = false
+
+    @Volatile
+    override var unreadable: Boolean = false
+        private set
+
     override suspend fun saveSession(session: UserSession): Unit = locked {
         val text = json.encodeToString(UserSession.serializer(), session)
-        if (writeSecure(text)) {
+        if (writeMain(text)) {
             removePlain(plainKeys)
         } else {
+            // writeMain already removed what it wrote, or left alone a copy that couldn't be read.
             plain.put(plainKeys.first(), text)
-            attempt("remove the older encrypted sign-in") { secure.delete() }
         }
+        unreadable = false
     }
 
-    /** As supabase-kt's own: throws when there's no session. (Auth itself calls [loadSessionOrNull].) */
+    /** Throws when there's no session, as supabase-kt's own does (Auth catches it as "no session"). */
     override suspend fun loadSession(): UserSession = loadSessionOrNull() ?: error("No session stored")
 
-    override suspend fun loadSessionOrNull(): UserSession? = locked {
-        val fromSecure = attempt("read the encrypted sign-in") { secure.read() }
-            ?.let { decode(it, "encrypted") }
-        val (plainKey, plainText) = plainKeys.firstNotNullOfOrNull { key -> plain.get(key)?.let { key to it } }
-            ?: (null to null)
-        val fromPlain = plainText?.let { decode(it, "plain") }
-        when {
-            fromPlain == null || plainKey == null -> fromSecure
-            fromSecure != null && fromSecure.expiresAt >= fromPlain.expiresAt -> {
-                // The plain copy is the same or older (a move that stopped before removing it).
-                removePlain(listOf(plainKey))
-                fromSecure
-            }
-            else -> {
-                if (writeSecure(plainText)) removePlain(listOf(plainKey))
-                else log("Sign-in kept in plain storage: encryption isn't working on this phone")
-                fromPlain
-            }
-        }
-    }
+    override suspend fun loadSessionOrNull(): UserSession? = locked { load() }
 
     override suspend fun deleteSession(): Unit = locked {
-        attempt("remove the encrypted sign-in") { secure.delete() }
+        if (!mainUnreadHere) attempt("remove the encrypted sign-in") { secure.delete() }
         plainKeys.forEach { plain.remove(it) }
+        unreadable = false
     }
 
-    /** Writes [text] to [secure] and reads it back: true only when the read gives the same. */
-    private fun writeSecure(text: String): Boolean =
-        attempt("encrypt the sign-in") {
+    private class Copy(val text: String, val session: UserSession, val from: From)
+
+    private enum class From { MAIN, PLAIN, ASIDE }
+
+    private fun load(): UserSession? {
+        var mayOpenLater = false
+
+        val main: Copy? = try {
+            val text = secure.read()
+            val session = text?.let { decode(it, "encrypted") }
+            // Stored but not a session (shouldn't happen): kept like one that can't be read.
+            mainUnreadHere = text != null && session == null
+            session?.let { Copy(text, it, From.MAIN) }
+        } catch (e: Exception) {
+            log("Couldn't read the encrypted sign-in: ${e::class.simpleName}")
+            mainUnreadHere = true
+            if (e !is SecretGoneException) mayOpenLater = true
+            null
+        }
+
+        val plainKey = plainKeys.firstOrNull { plain.get(it) != null }
+        val plainCopy = plainKey?.let { key ->
+            plain.get(key)?.let { t -> decode(t, "plain")?.let { Copy(t, it, From.PLAIN) } }
+        }
+
+        val asides = buildList {
+            (attempt("read the sign-ins set aside") { secure.readAside() } ?: emptyList()).forEach { result ->
+                result.onSuccess { t -> decode(t, "set-aside")?.let { add(Copy(t, it, From.ASIDE)) } }
+            }
+            plainAside.values().forEach { t -> decode(t, "set-aside")?.let { add(Copy(t, it, From.ASIDE)) } }
+        }
+
+        // The encrypted copy against the plain one.
+        var best: Copy? = listOfNotNull(main, plainCopy).maxByOrNull { it.session.expiresAt }
+        val loser = listOfNotNull(main, plainCopy).firstOrNull { it !== best }
+        val accountsDiffer = loser != null && best != null && !sameAccount(loser.session, best.session)
+        if (accountsDiffer) log("The encrypted and plain sign-ins are of different accounts: keeping the older one aside")
+
+        // A copy set aside wins only over an older copy of its own account (never brings back an
+        // account by itself, say after signing out).
+        asides.forEach { copy ->
+            val current = best
+            if (current != null && sameAccount(copy.session, current.session) && copy.session.expiresAt > current.session.expiresAt) {
+                best = copy
+            }
+        }
+        val chosen = best
+        unreadable = chosen == null && mayOpenLater
+        if (chosen == null) return null
+
+        // Keep the losing account's copy aside before anything is written over it.
+        if (accountsDiffer && loser.from == From.PLAIN && plainKey != null) {
+            if (plainAside.add(loser.text)) attempt("move the plain sign-in aside") { plain.remove(plainKey) }
+        }
+        if (main != null && !sameAccount(main.session, chosen.session) && chosen.from != From.MAIN) {
+            if (attempt("set the encrypted sign-in aside") { secure.setAside() } != true) {
+                // Can't keep it aside: leave it, and keep the winner in plain storage.
+                mainUnreadHere = true
+            }
+        }
+
+        when (chosen.from) {
+            From.MAIN -> if (plainKey != null && plainCopy != null && sameAccount(plainCopy.session, chosen.session)) {
+                // The plain copy is the same or older (a move that stopped before removing it).
+                removePlain(listOf(plainKey))
+            }
+            From.PLAIN, From.ASIDE -> {
+                if (writeMain(chosen.text)) {
+                    if (plainKey != null && plainCopy != null && sameAccount(plainCopy.session, chosen.session)) {
+                        removePlain(listOf(plainKey))
+                    }
+                } else {
+                    log("Sign-in kept in plain storage: encryption isn't working on this phone")
+                    // A copy set aside only counts next to its own account's copy: keep one in plain.
+                    if (chosen.from == From.ASIDE) plain.put(plainKeys.first(), chosen.text)
+                }
+            }
+        }
+        return chosen.session
+    }
+
+    /**
+     * Writes [text] to [secure] and reads it back: true only when the read gives the same. A copy
+     * that couldn't be read here is set aside first; if it can't be, nothing is written.
+     */
+    private fun writeMain(text: String): Boolean {
+        if (mainUnreadHere) {
+            if (attempt("set the unreadable sign-in aside") { secure.setAside() } != true) {
+                log("Not writing over an encrypted sign-in that couldn't be read")
+                return false
+            }
+            mainUnreadHere = false
+        }
+        val verified = attempt("encrypt the sign-in") {
             secure.write(text)
             secure.read() == text
         } == true
+        // Written but not read back: the caller keeps the session elsewhere, so don't leave this to compete.
+        if (!verified) attempt("remove the unverified encrypted sign-in") { secure.delete() }
+        return verified
+    }
 
     private fun removePlain(keys: List<String>) {
         keys.forEach { key -> attempt("remove the plain sign-in") { plain.remove(key) } }
     }
+
+    private fun sameAccount(a: UserSession, b: UserSession): Boolean = a.user?.id == b.user?.id
 
     private fun decode(text: String, where: String): UserSession? =
         attempt("read the $where sign-in") { json.decodeFromString(UserSession.serializer(), text) }
