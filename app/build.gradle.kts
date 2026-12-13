@@ -11,9 +11,10 @@ android {
     defaultConfig {
         applicationId = "com.mekinial.karte"
         minSdk = 26
-        // Still 35: a higher target changes how the app behaves on newer Android (test that on its own).
-        // Google Play asks for 36 for new uploads, so raise it before the first store release.
-        targetSdk = 35
+        // 36, as Google Play asks for new uploads. On Android 16 that means: always edge to edge (every
+        // screen pads for the bars itself), predictive back on (back goes through BackHandler only), and
+        // no orientation or size limits on tablets and foldables (the app sets none; screens adapt).
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         // English only for now; drops other languages bundled by the libraries.
