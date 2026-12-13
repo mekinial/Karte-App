@@ -41,6 +41,15 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :shared:iosSimulatorArm64Test
 
+      # Failure messages as run annotations, which can be read without signing in to GitHub.
+      - name: Show why the shared tests failed
+        if: failure()
+        run: |
+          for f in shared/build/test-results/iosSimulatorArm64Test/*.xml; do
+            grep -o '<failure message="[^"]*"' "$f" | head -5 | sed 's/<failure message="//; s/"$//' |
+              while read -r m; do echo "::warning title=$(basename "$f" .xml)::$m"; done
+          done
+
       - name: Build the shared code for the iPhone app
         run: ./gradlew --no-daemon :shared:assembleSharedDebugXCFramework
 
