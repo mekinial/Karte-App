@@ -1,4 +1,3 @@
-import MapKit
 import Shared
 import SwiftUI
 
@@ -10,9 +9,6 @@ struct ConvoyView: View {
     @ObservedObject private var nav = TurnByTurn.shared
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var router: Router
-    @State private var camera: MapCameraPosition = .automatic
-    /// Which way the map faces (degrees from north), so arrows and car pointers can turn to match it.
-    @State private var mapHeading: Double = 0
     @State private var panelHeight: CGFloat = 220
     /// The End / Leave question is showing.
     @State private var askEnd = false
@@ -26,81 +22,16 @@ struct ConvoyView: View {
         // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top and the
         // controls sit in a panel at the bottom. Both are safe-area insets, so the map keeps the
         // convoy centred in the part you can see.
-        Map(position: $camera) {
-            // Road every car has driven: faded, so the eye goes to what's ahead.
-            if state.drivenLine.count >= 2 {
-                MapPolyline(coordinates: state.drivenLine.map(coordinate))
-                    .stroke(MapInk.driven.opacity(0.8), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-            }
-            // The road ahead: a bright line on a dark casing, so it reads over 3D buildings.
-            RouteLine(points: state.aheadLine.map(coordinate), color: MapInk.route, casing: MapInk.routeCasing, width: 5)
-            // Arrows along the road ahead, turned to match the map.
-            ForEach(Array(state.aheadArrows.enumerated()), id: \.offset) { _, arrow in
-                Annotation("", coordinate: coordinate(arrow.location), anchor: .center) {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .rotationEffect(.degrees(arrow.heading - mapHeading))
-                }
-                .annotationTitles(.hidden)
-            }
-            // The stretch the convoy covers, last car to front car: green together, amber spread out.
-            RouteLine(
-                points: state.convoyLine.map(coordinate),
-                color: state.isTogether ? MapInk.route : MapInk.spread,
-                casing: state.isTogether ? MapInk.routeCasing : MapInk.spreadCasing,
-                width: 8
+        GeometryReader { geo in
+            // The map runs under the panels; it keeps the convoy in the part you can see.
+            let inset = geo.safeAreaInsets
+            ConvoyMap(
+                state: state,
+                guidance: nav.guidance,
+                padding: UIEdgeInsets(top: inset.top, left: inset.leading, bottom: inset.bottom, right: inset.trailing)
             )
-            // The meeting point, each stop and the finish, and any police or hazards reported.
-            ForEach(Array(state.mapMarkers.enumerated()), id: \.offset) { _, marker in
-                Annotation(marker.name, coordinate: coordinate(marker.location), anchor: .bottom) {
-                    PlaceMarker(kind: marker.kind)
-                }
-                .annotationTitles(.hidden)
-            }
-            // Your turn-by-turn directions, in blue (your colour).
-            if nav.guidance.line.count >= 2 {
-                MapPolyline(coordinates: nav.guidance.line)
-                    .stroke(Brand.gathering, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-            }
-            // With directions on, show where you are even when you're only watching the convoy.
-            if nav.guidance.active, state.myCarId == nil, let me = nav.guidance.me {
-                Annotation("You", coordinate: me) {
-                    Circle().fill(Brand.gathering).stroke(.white, lineWidth: 2.5).frame(width: 22, height: 22).shadow(radius: 2)
-                }
-            }
-            // Each car: a badge with the driver's initial and a pointer turned the way it drives.
-            // The cars glide to each new position (ConvoyStore animates the change).
-            let labels = state.mapLabels
-            let hidden = state.mapHiddenIds // cars stacked under the one ahead, as at the meeting point
-            ForEach(state.cars.filter { !hidden.contains($0.id) }, id: \.id) { car in
-                // The name sits beside the badge, not under it: cars follow each other along the road,
-                // so a name drawn underneath lands on the next car's badge.
-                let label = labels[car.id] ?? ""
-                let big = car.id == state.myCarId
-                Annotation("", coordinate: position(of: car, in: state)) {
-                    CarBadge(
-                        initial: String(car.driver.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased(),
-                        color: color(of: car, in: state),
-                        big: big,
-                        pointing: state.isGathering ? nil : state.headingOf(car: car) - mapHeading
-                    )
-                    .overlay(alignment: .leading) {
-                        if !label.isEmpty {
-                            CarName(text: label).offset(x: CarBadge.labelOffset(big: big))
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(label.isEmpty ? car.driver : label)
-                }
-                .annotationTitles(.hidden)
-            }
         }
-        // Apple's own 3D map: real buildings and terrain where Apple has them, free with MapKit.
-        // Muted colours, so the route and the cars stand out; MapKit switches to its night map in dark mode.
-        .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: true))
-        .onMapCameraChange(frequency: .continuous) { context in mapHeading = context.camera.heading }
-        .mapControls { MapPitchToggle() }
+        .ignoresSafeArea()
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
                 if nav.guidance.active {
@@ -182,7 +113,6 @@ struct ConvoyView: View {
             Button(ending.cancel, role: .cancel) {}
         }
         .onAppear {
-            camera = followCamera(state)
             // Starts while a live convoy is still joining too, so sharing begins even if you leave this screen first.
             if ConvoySession.shared.wantsLocation() { location.start() }
         }
@@ -194,18 +124,6 @@ struct ConvoyView: View {
         // A live convoy knows which car is yours only once it has joined, a moment after this screen opens.
         .onChange(of: state.myCarId) { _, carId in
             if carId != nil && !state.isEnded { location.start() }
-        }
-        // Follow the convoy as it moves or spreads out, without fighting the driver's own pinch and pan too often.
-        .onChange(of: [Int(state.viewCenterMeters / 150), Int(state.viewSpanMeters / 300)]) {
-            guard !nav.guidance.active else { return }
-            withAnimation(.easeInOut(duration: 0.9)) { camera = followCamera(store.state) }
-        }
-        // While you have directions, follow your own car, facing the way you drive.
-        .onReceive(nav.$guidance) { guidance in
-            guard guidance.active, let me = guidance.me else { return }
-            withAnimation(.easeInOut(duration: 0.9)) {
-                camera = .camera(MapCamera(centerCoordinate: me, distance: 700, heading: guidance.heading ?? 0, pitch: 60))
-            }
         }
         // Directions end when you leave this screen.
         .onDisappear { nav.stop() }
@@ -325,13 +243,6 @@ struct ConvoyView: View {
         return "\(ConvoyKt.formatDistance(meters: remaining)) to \(state.destinationName) · \(source)"
     }
 
-    private func color(of car: Car, in state: ConvoyState) -> Color {
-        if car.id == state.myCarId { return Brand.gathering }
-        if state.signalLostIds.contains(car.id) { return .gray }
-        if state.isGathering && !state.checkedInIds.contains(car.id) { return .gray }
-        return state.cutOffIds.contains(car.id) ? Brand.cutOff : Brand.together
-    }
-
     /// The Google Maps app takes the same directions link (with every stop still ahead)
     /// through its comgooglemapsurl scheme; without the app it opens on the web.
     private func openGoogleMaps(_ webLink: String) {
@@ -343,37 +254,7 @@ struct ConvoyView: View {
         }
     }
 
-    /// Tilted 3D view of the whole convoy, facing the way it drives: halfway between the front and
-    /// back car, pulled back to fit both, so a car cut off stays in view.
-    private func followCamera(_ state: ConvoyState) -> MapCameraPosition {
-        let m = state.viewCenterMeters
-        let span = state.viewSpanMeters
-        let at = state.route.pointAt(distance: m)
-        let ahead = state.route.pointAt(distance: m + 120)
-        let gathering = state.isGathering
-        return .camera(MapCamera(
-            centerCoordinate: coordinate(at),
-            distance: gathering ? 900 : max(1400, span * 2.4),
-            heading: gathering ? 0 : bearing(from: at, to: ahead),
-            pitch: gathering ? 45 : (span > 900 ? 40 : 60)
-        ))
-    }
 
-    private func bearing(from a: LatLng, to b: LatLng) -> Double {
-        let lat1 = a.lat * .pi / 180, lat2 = b.lat * .pi / 180
-        let dLng = (b.lng - a.lng) * .pi / 180
-        let y = sin(dLng) * cos(lat2)
-        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
-        return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
-    }
-
-    private func position(of car: Car, in state: ConvoyState) -> CLLocationCoordinate2D {
-        coordinate(state.route.pointAt(distance: store.carMeters[car.id] ?? car.metersAlongRoute))
-    }
-
-    private func coordinate(_ point: LatLng) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: point.lat, longitude: point.lng)
-    }
 }
 
 private struct StatusBanner: View {

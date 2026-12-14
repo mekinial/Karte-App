@@ -33,7 +33,7 @@ Things to sort out before Karte is in the app stores. Checked 12 December 2026.
   offline-download limits; its terms forbid other automated fetching.
 - Before the paid plans, email the OpenFreeMap maintainer about expected traffic, and consider
   sponsoring it.
-- iPhone uses Apple Maps, which is free for apps.
+- The iPhone app uses the same OpenFreeMap tiles and styles, so all of the above applies to both phones.
 
 ## Should do
 
