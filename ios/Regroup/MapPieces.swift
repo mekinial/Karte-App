@@ -17,6 +17,7 @@ enum MapInk {
     static let together = "#1E9E4F"
     static let cutOff = "#D93A3A"
     static let quiet = "#9AA0A6"
+    static let kerb = "#E0342B"
 
     static func styleURL(dark: Bool) -> URL? {
         Bundle.main.url(forResource: dark ? "karte-night" : "karte-day", withExtension: "json")
@@ -54,6 +55,40 @@ enum MapInk {
         guard points.count >= 2 else { return MLNShapeCollectionFeature(shapes: []) }
         var coordinates = points
         return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+    }
+
+    /// Several separate lines (the corners), as one shape.
+    static func lines(_ lines: [[LatLng]]) -> MLNShape {
+        let features: [MLNShape] = lines.filter { $0.count >= 2 }.map { points in
+            var coordinates = points.map(coordinate)
+            return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+        }
+        return MLNShapeCollectionFeature(shapes: features)
+    }
+
+    /// Red-and-white kerbs on the corners, as on a race track: a white line with red dashes over it, a
+    /// little wider than the route [routeWidth] drawn on top, so the stripes show along both its edges.
+    static func addKerbLayers(_ style: MLNStyle, id: String, source: MLNSource, routeWidth: Double) {
+        let white = MLNLineStyleLayer(identifier: "\(id)-white", source: source)
+        white.lineColor = NSExpression(forConstantValue: UIColor.white)
+        white.lineWidth = zoomWidth(routeWidth + 9)
+        white.lineJoin = NSExpression(forConstantValue: "round")
+        let red = MLNLineStyleLayer(identifier: "\(id)-red", source: source)
+        red.lineColor = NSExpression(forConstantValue: ui(kerb))
+        red.lineWidth = zoomWidth(routeWidth + 9)
+        red.lineDashPattern = NSExpression(forConstantValue: [0.7, 0.7])
+        red.lineJoin = NSExpression(forConstantValue: "round")
+        style.addLayer(white)
+        style.addLayer(red)
+    }
+
+    /// How big the cars are drawn: smaller zoomed out, where they'd cover the road, and a little under
+    /// full size close up, so the road and the cars around them stay visible (as on Android).
+    static func carScale() -> NSExpression {
+        NSExpression(
+            format: "mgl_interpolate:withCurveType:parameters:stops:($zoomLevel, 'linear', nil, %@)",
+            [11: 0.55, 15: 0.72, 18: 0.85] as NSDictionary
+        )
     }
 
     /// A line [width] at street level (zoom 15), thinner zoomed out and bolder close up, as navigation apps draw the route.
@@ -276,6 +311,7 @@ struct RoutePreview: View {
     var body: some View {
         PreviewMap(
             points: meet.route.points.map(MapInk.coordinate),
+            bends: meet.route.bendLines,
             markers: meet.routeMarkers,
             dark: scheme == .dark
         )
@@ -288,11 +324,12 @@ struct RoutePreview: View {
 
 private struct PreviewMap: UIViewRepresentable {
     let points: [CLLocationCoordinate2D]
+    let bends: [[LatLng]]
     let markers: [RouteMarker]
     let dark: Bool
 
     func makeUIView(context: Context) -> PreviewMapView {
-        PreviewMapView(points: points, markers: markers, dark: dark)
+        PreviewMapView(points: points, bends: bends, markers: markers, dark: dark)
     }
 
     func updateUIView(_ view: PreviewMapView, context: Context) {
@@ -305,12 +342,14 @@ private struct PreviewMap: UIViewRepresentable {
 final class PreviewMapView: UIView, MLNMapViewDelegate {
     private let map: MLNMapView
     private let points: [CLLocationCoordinate2D]
+    private let bends: [[LatLng]]
     private let markers: [RouteMarker]
     private var dark: Bool
     private var fittedSize = CGSize.zero
 
-    init(points: [CLLocationCoordinate2D], markers: [RouteMarker], dark: Bool) {
+    init(points: [CLLocationCoordinate2D], bends: [[LatLng]] = [], markers: [RouteMarker], dark: Bool) {
         self.points = points
+        self.bends = bends
         self.markers = markers
         self.dark = dark
         map = MLNMapView(frame: .zero, styleURL: MapInk.styleURL(dark: dark))
@@ -361,6 +400,9 @@ final class PreviewMapView: UIView, MLNMapViewDelegate {
         let pins = MLNShapeSource(identifier: "preview-markers", shape: MapInk.markers(markers, style: style), options: nil)
         style.addSource(route)
         style.addSource(pins)
+        let kerbs = MLNShapeSource(identifier: "preview-bends", shape: MapInk.lines(bends), options: nil)
+        style.addSource(kerbs)
+        MapInk.addKerbLayers(style, id: "preview-bends", source: kerbs, routeWidth: 4)
         MapInk.addRouteLayers(style, id: "preview-route", source: route, color: MapInk.route, casing: MapInk.routeCasing, width: 4)
         style.addLayer(MapInk.markerLayer(id: "preview-markers", source: pins, scale: 0.75))
         fit()

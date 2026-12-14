@@ -107,6 +107,8 @@ private fun previewStyle(meet: Meet, dark: Boolean, pixelRatio: Float): Style.Bu
     val style = Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)
         .withSource(GeoJsonSource("preview-route", line))
         .withSource(GeoJsonSource("preview-markers", markersGeoJson(meet.routeMarkers)))
+        .withSource(GeoJsonSource("preview-bends", linesGeoJson(meet.route.bendLines)))
+        .withLayers(*kerbLayers("preview-bends", "preview-bends", 4f).toTypedArray())
         .withLayers(*routeLayers("preview-route", "preview-route", MapColors.ROUTE, MapColors.ROUTE_CASING, 4f).toTypedArray())
         .withLayer(markerLayer("preview-markers", "preview-markers", size = 0.75f))
     markerImages(pixelRatio).forEach { (name, bmp) -> style.withImage(name, bmp) }

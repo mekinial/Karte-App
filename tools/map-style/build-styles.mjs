@@ -57,6 +57,7 @@ const DAY = {
   transitLabel: "#2F5F8A",
   halo: "#FFFFFF",
   iconOpacity: 0.9,
+  shade: { shadow: "#5E6B5A", highlight: "#FFFFFF", accent: "#7A8574", exaggeration: 0.35 },
 };
 
 // Night: deep blue-grey land, roads a little lighter, main roads and motorways in muted amber, so
@@ -100,6 +101,7 @@ const NIGHT = {
   transitLabel: "#8FB3D9",
   halo: "#1B2028",
   iconOpacity: 0.75,
+  shade: { shadow: "#05080C", highlight: "#3A4656", accent: "#0B1016", exaggeration: 0.45 },
 };
 
 // Which road class a Liberty road layer draws, from the middle of its id
@@ -112,6 +114,33 @@ function roadClass(kind) {
   if (kind.startsWith("path_pedestrian")) return "path";
   if (kind.includes("rail")) return "rail";
   return null;
+}
+
+// Hills and valleys, shaded softly under the roads, so mountain and hill roads (what enthusiasts
+// drive for) read as such. Elevation from the free public terrain tiles on AWS Open Data (Mapzen's
+// Terrarium format, no key); only up to zoom 12 is downloaded, closer in it's stretched.
+function addTerrain(style, shade, layers) {
+  style.sources.terrain = {
+    type: "raster-dem",
+    tiles: ["https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png"],
+    encoding: "terrarium",
+    tileSize: 256,
+    maxzoom: 12,
+    attribution: "Terrain: Mapzen, AWS Open Data",
+  };
+  const at = layers.findIndex((l) => l.id.startsWith("waterway_"));
+  layers.splice(at, 0, {
+    id: "hillshade",
+    type: "hillshade",
+    source: "terrain",
+    paint: {
+      "hillshade-shadow-color": shade.shadow,
+      "hillshade-highlight-color": shade.highlight,
+      "hillshade-accent-color": shade.accent,
+      "hillshade-exaggeration": shade.exaggeration,
+      "hillshade-illumination-direction": 315,
+    },
+  });
 }
 
 function restyle(base, p) {
@@ -177,6 +206,7 @@ function restyle(base, p) {
     }
     layers.push(layer);
   }
+  addTerrain(style, p.shade, layers);
   style.layers = layers;
   return style;
 }

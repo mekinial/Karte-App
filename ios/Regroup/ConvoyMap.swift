@@ -42,7 +42,7 @@ struct ConvoyMap: UIViewRepresentable {
 }
 
 final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
-    private static let sources = ["regroup-driven", "regroup-ahead", "regroup-convoy", "regroup-markers", "regroup-cars", "regroup-directions"]
+    private static let sources = ["regroup-driven", "regroup-bends", "regroup-ahead", "regroup-convoy", "regroup-markers", "regroup-cars", "regroup-directions"]
 
     private weak var map: MLNMapView?
     private var style: MLNStyle?
@@ -134,6 +134,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         MapInk.round(driven)
         style.addLayer(driven)
 
+        // Kerbs on the corners still ahead, under the route, so a twisty stretch shows from afar.
+        MapInk.addKerbLayers(style, id: "regroup-bends", source: source["regroup-bends"]!, routeWidth: 6)
         MapInk.addRouteLayers(style, id: "regroup-ahead", source: source["regroup-ahead"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 6)
         let arrows = MLNSymbolStyleLayer(identifier: "regroup-ahead-arrows", source: source["regroup-ahead"]!)
         arrows.symbolPlacement = NSExpression(forConstantValue: "line")
@@ -172,6 +174,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         pointers.iconAllowsOverlap = NSExpression(forConstantValue: true)
         pointers.iconIgnoresPlacement = NSExpression(forConstantValue: true)
         pointers.iconOpacity = NSExpression(forConstantValue: 0.9)
+        pointers.iconScale = MapInk.carScale()
         style.addLayer(pointers)
 
         // Cars in their own shape and colour, turned the way they drive. They face the screen rather
@@ -179,6 +182,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let shapes = MLNSymbolStyleLayer(identifier: "regroup-car-shapes", source: cars)
         shapes.predicate = NSPredicate(format: "kind == 'shape'")
         shapes.iconImageName = NSExpression(forKeyPath: "shape")
+        shapes.iconScale = MapInk.carScale()
         shapes.iconRotation = NSExpression(forKeyPath: "heading")
         shapes.iconRotationAlignment = NSExpression(forConstantValue: "map")
         shapes.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
@@ -203,6 +207,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let badges = MLNSymbolStyleLayer(identifier: "regroup-car-badges", source: cars)
         badges.predicate = NSPredicate(format: "kind == 'badge'")
         badges.iconImageName = NSExpression(forKeyPath: "badge")
+        badges.iconScale = MapInk.carScale()
         badges.iconAllowsOverlap = NSExpression(forConstantValue: true)
         badges.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
         badges.symbolSortKey = NSExpression(forKeyPath: "rank")
@@ -216,7 +221,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         names.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"]) // a font OpenFreeMap serves
         names.textFontSize = NSExpression(forConstantValue: 12)
         names.textVariableAnchor = NSExpression(forConstantValue: ["top", "bottom", "left", "right"])
-        names.textRadialOffset = NSExpression(forConstantValue: 1.9)
+        names.textRadialOffset = NSExpression(forConstantValue: 1.5)
         names.textColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#F2F4F2" : "#111417"))
         names.textHaloColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#111417" : "#FFFFFF"))
         names.textHaloWidth = NSExpression(forConstantValue: 1.6)
@@ -238,6 +243,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         source("regroup-driven")?.shape = MapInk.line(state.drivenLine.map(MapInk.coordinate))
         source("regroup-ahead")?.shape = MapInk.line(state.aheadLine.map(MapInk.coordinate))
         source("regroup-convoy")?.shape = MapInk.line(state.convoyLine.map(MapInk.coordinate))
+        source("regroup-bends")?.shape = MapInk.lines(state.bendLines)
         let together = state.isTogether
         (style.layer(withIdentifier: "regroup-convoy") as? MLNLineStyleLayer)?.lineColor =
             NSExpression(forConstantValue: MapInk.ui(together ? MapInk.route : MapInk.spread))

@@ -251,6 +251,15 @@ data class ConvoyState(
     /** Road still ahead of the front car (the whole route before setting off): drawn bright. */
     val aheadLine: List<LatLng> get() = frontMeters?.let { route.slice(it, route.lengthMeters) } ?: route.points
 
+    /** The corners still ahead of the front car (all of them before setting off), each as a line: the maps draw kerbs on them. */
+    val bendLines: List<List<LatLng>>
+        get() {
+            val from = frontMeters ?: 0.0
+            return route.bends.filter { it.endMeters > from }
+                .map { route.slice(maxOf(it.startMeters, from), it.endMeters) }
+                .filter { it.size >= 2 }
+        }
+
     /** The car at the back, marked "last" on the map. Null with fewer than two cars. */
     val tailCarId: String? get() = carsInOrder.takeIf { it.size >= 2 && !isGathering }?.last()?.id
 

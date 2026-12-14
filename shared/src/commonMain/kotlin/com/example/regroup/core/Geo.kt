@@ -36,6 +36,9 @@ fun bearingDegrees(a: LatLng, b: LatLng): Double {
 /** Where a position sits on a route: how far along it, and how far off to the side. */
 data class RoutePosition(val metersAlong: Double, val metersOffRoute: Double)
 
+/** A corner on a route, from [startMeters] to [endMeters] along it; [hairpin] when it nearly turns back on itself. */
+data class Bend(val startMeters: Double, val endMeters: Double, val hairpin: Boolean)
+
 /** A convoy route as a line of points. Cars are placed on it by distance travelled. */
 class Route(val points: List<LatLng>) {
     init {
@@ -71,6 +74,51 @@ class Route(val points: List<LatLng>) {
         if (b - a < 1.0) return emptyList()
         val inside = points.indices.filter { cumulative[it] > a && cumulative[it] < b }.map { points[it] }
         return listOf(pointAt(a)) + inside + pointAt(b)
+    }
+
+    /**
+     * The corners on the route, found once: places where the road turns at least 45 degrees within
+     * about 60 metres (a proper bend, not a gentle sweep). The maps draw kerbs on them, so a driver
+     * sees at a glance where the road gets twisty.
+     */
+    val bends: List<Bend> by lazy { findBends() }
+
+    /** Each corner as a line, for drawing kerbs on a map of the whole route. */
+    val bendLines: List<List<LatLng>> get() = bends.map { slice(it.startMeters, it.endMeters) }.filter { it.size >= 2 }
+
+    private fun findBends(): List<Bend> {
+        val step = 10.0
+        val reach = 3 // samples either side: 30 metres
+        // The route every [step] metres, in one walk along it.
+        val samples = ArrayList<LatLng>()
+        var leg = 0
+        var d = 0.0
+        while (d <= lengthMeters) {
+            while (leg < points.size - 2 && cumulative[leg + 1] < d) leg++
+            val span = cumulative[leg + 1] - cumulative[leg]
+            val t = if (span == 0.0) 0.0 else ((d - cumulative[leg]) / span).coerceIn(0.0, 1.0)
+            val a = points[leg]
+            val b = points[leg + 1]
+            samples += LatLng(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)
+            d += step
+        }
+        val found = ArrayList<Bend>()
+        for (i in reach until samples.size - reach) {
+            val before = bearingDegrees(samples[i - reach], samples[i])
+            val after = bearingDegrees(samples[i], samples[i + reach])
+            val turn = kotlin.math.abs(((after - before + 540.0) % 360.0) - 180.0)
+            if (turn < 45.0) continue
+            val from = (i - reach / 2.0) * step
+            val to = (i + reach / 2.0) * step
+            val hairpin = turn >= 100.0
+            val last = found.lastOrNull()
+            if (last != null && from - last.endMeters <= 20.0) {
+                found[found.size - 1] = Bend(last.startMeters, to, last.hairpin || hairpin)
+            } else {
+                found += Bend(from, to, hairpin)
+            }
+        }
+        return found
     }
 
     /** The compass direction the route runs at [distance] metres along it, in degrees (0 = north). */

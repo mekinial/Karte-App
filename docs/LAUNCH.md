@@ -34,6 +34,9 @@ Things to sort out before Karte is in the app stores. Checked 12 December 2026.
 - Before the paid plans, email the OpenFreeMap maintainer about expected traffic, and consider
   sponsoring it.
 - The iPhone app uses the same OpenFreeMap tiles and styles, so all of the above applies to both phones.
+- The hill shading uses the public terrain tiles on AWS Open Data (no key, no charge to us). They
+  have no uptime promise either; if they stop, the map just loses its shading. To be safe, the
+  `hillshade` layer and `terrain` source can be dropped from both styles, or the tiles self-hosted.
 
 ## Should do
 
