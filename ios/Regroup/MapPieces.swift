@@ -345,12 +345,13 @@ final class PreviewMapView: UIView, MLNMapViewDelegate {
         map.frame = bounds
         if bounds.width > 0, bounds.height > 0, bounds.size != fittedSize {
             fittedSize = bounds.size
-            fit()
+            // After the map has laid itself out at the new size, or it fits to its old (empty) size.
+            DispatchQueue.main.async { [weak self] in self?.fit() }
         }
     }
 
     private func fit() {
-        guard let box = MapInk.bounds(points) else { return }
+        guard let box = MapInk.bounds(points), map.bounds.width > 0, map.bounds.height > 0 else { return }
         map.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 48, left: 28, bottom: 14, right: 28), animated: false, completionHandler: nil)
     }
 
@@ -362,5 +363,6 @@ final class PreviewMapView: UIView, MLNMapViewDelegate {
         style.addSource(pins)
         MapInk.addRouteLayers(style, id: "preview-route", source: route, color: MapInk.route, casing: MapInk.routeCasing, width: 4)
         style.addLayer(MapInk.markerLayer(id: "preview-markers", source: pins, scale: 0.75))
+        fit()
     }
 }

@@ -206,6 +206,7 @@ final class ShaperMapCoordinator: NSObject, MLNMapViewDelegate {
         map.allowsRotating = false
         map.allowsTilting = false
         map.compassView.compassVisibility = .hidden
+        map.logoView.isHidden = true // it sat on the meeting point's pin; the map credit (i) stays
         map.tintColor = MapInk.ui("#8A9096") // the map credit, in a quiet grey
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         // A double tap still zooms in; a single tap waits to be sure it isn't one.
@@ -250,7 +251,7 @@ final class ShaperMapCoordinator: NSObject, MLNMapViewDelegate {
         dots.circleStrokeWidth = NSExpression(forConstantValue: 3)
         style.addLayer(dots)
         refresh()
-        if let pendingFit { fit(key: pendingFit.key, points: pendingFit.points) }
+        if let pendingFit { DispatchQueue.main.async { [weak self] in self?.fit(key: pendingFit.key, points: pendingFit.points) } }
     }
 
     func show(line: [CLLocationCoordinate2D], markers: [RouteMarker], via: [CLLocationCoordinate2D]) {
