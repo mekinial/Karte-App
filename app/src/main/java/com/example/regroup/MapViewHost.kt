@@ -36,6 +36,12 @@ import org.maplibre.android.maps.renderer.surfaceview.SurfaceViewMapRenderer
  * they are leaving the window in order, so that view hears it first, while the map's render
  * thread is still running, and frees the map's surface on that thread, the way MapLibre itself
  * does when it gets the chance. Nothing is left for the garbage collector to tear down.
+ *
+ * When the whole activity finishes (Back out of the app), it goes the other way round: Compose
+ * disposes the screen first, while the map is still on the window, and the window goes later. So
+ * [MapViewHost] also frees the surface on dispose, before onDestroy. The render thread still runs
+ * queued work while paused, so this works after the screen has stopped. Whichever comes first
+ * frees the surface; the other does nothing.
  */
 
 private const val TAG = "MapViewHost"
@@ -43,10 +49,19 @@ private const val TAG = "MapViewHost"
 /** A frame holding [mapView] that frees the map's drawing surface just before it leaves the window. */
 @SuppressLint("ViewConstructor")
 internal open class MapFrame(context: Context, val mapView: MapView) : FrameLayout(context) {
+    private var surfaceReleased = false
+
     init {
         // First child: told it is leaving the window before the map is.
-        addView(DetachSignal(context) { releaseRenderSurface(mapView) }, LayoutParams(0, 0))
+        addView(DetachSignal(context) { releaseSurface() }, LayoutParams(0, 0))
         addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    /** Frees the map's surface the first time it is called (on the main thread); later calls do nothing. */
+    fun releaseSurface() {
+        if (surfaceReleased) return
+        surfaceReleased = true
+        releaseRenderSurface(mapView)
     }
 }
 
@@ -89,9 +104,11 @@ internal fun <F : MapFrame> MapViewHost(
     }
     // Kept apart from the lifecycle effect, so a new lifecycle owner never destroys a map in use.
     val cleanUp by rememberUpdatedState(onDispose)
-    DisposableEffect(mapView) {
+    DisposableEffect(frame) {
         onDispose {
             cleanUp()
+            // An activity that finishes disposes this before the map leaves the window.
+            frame.releaseSurface()
             mapView.onPause()
             mapView.onStop()
             mapView.onDestroy()
@@ -109,9 +126,9 @@ private val mapRendererField: Field? by lazy {
 
 /**
  * Stops [mapView] drawing and frees its Vulkan surface on its own render thread, now, rather than
- * leaving it for the garbage collector. Called while the map is still on the window.
+ * leaving it for the garbage collector. Called while the map is still on the window, before onDestroy.
  */
-internal fun releaseRenderSurface(mapView: MapView) {
+private fun releaseRenderSurface(mapView: MapView) {
     if (mapView.isDestroyed) return
     val surfaceView = mapView.renderView as? MapLibreSurfaceView ?: return
     val renderer = runCatching { mapRendererField?.get(mapView) as? SurfaceViewMapRenderer }.getOrNull() ?: return
@@ -125,6 +142,6 @@ internal fun releaseRenderSurface(mapView: MapView) {
             done.countDown()
         }
     }
-    if (done.await(1, TimeUnit.SECONDS)) Log.d(TAG, "Freed a map's surface before it left the window")
+    if (done.await(1, TimeUnit.SECONDS)) Log.d(TAG, "Freed a map's surface")
     else Log.w(TAG, "Map render thread didn't free its surface in time")
 }
