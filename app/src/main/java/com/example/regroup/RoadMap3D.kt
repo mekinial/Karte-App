@@ -31,6 +31,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -172,13 +173,13 @@ internal fun linesGeoJson(lines: List<List<LatLng>>): FeatureCollection = Featur
 
 /**
  * How big the cars are drawn: smaller zoomed out, where they'd cover the road, and a little under
- * full size close up, so the road and the cars around them stay visible.
+ * full size close up, so the road and the cars around them stay visible. [size] scales it all (the car screen draws them bigger).
  */
-internal fun carScale(): Expression = Expression.interpolate(
+internal fun carScale(size: Float = 1f): Expression = Expression.interpolate(
     Expression.linear(), Expression.zoom(),
-    Expression.stop(11, 0.55f),
-    Expression.stop(15, 0.72f),
-    Expression.stop(18, 0.85f),
+    Expression.stop(11, 0.55f * size),
+    Expression.stop(15, 0.72f * size),
+    Expression.stop(18, 0.85f * size),
 )
 
 /** A line [width] at street level (zoom 15), thinner zoomed out and bolder close up, as navigation apps draw the route. */
@@ -326,8 +327,11 @@ private fun line(points: List<LatLng>): FeatureCollection = FeatureCollection.fr
     if (points.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lng, it.lat) }))) else emptyList(),
 )
 
-/** The convoy map's contents and camera, shared by the phone map and the car screen (car/CarMapSurface.kt). */
-internal class MapHolder(private val dark: Boolean, private val density: Float) {
+/**
+ * The convoy map's contents and camera, shared by the phone map and the car screen (car/CarMap.kt).
+ * [carSize] scales the cars, their names and the markers: the car screen is read from further away.
+ */
+internal class MapHolder(private val dark: Boolean, private val density: Float, private val carSize: Float = 1f) {
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
@@ -349,6 +353,10 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
     private var drawnMeters: Map<String, Double>? = null
     private var drawnCamera: MapMotion.Camera? = null
     private var running = false
+    // Zoom buttons (the car screen): levels closer (or, below 0, further) than the camera would choose, eased in.
+    private var zoomOffset = 0.0
+    private var shownZoomOffset = 0.0
+    private var lastTick = 0L
     private val frames = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
@@ -370,6 +378,33 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         }
     }
 
+    /** Moves the map by [dx], [dy] pixels (the car screen's pan); the camera leaves it there for a while, as after a touch. */
+    fun pan(dx: Float, dy: Float) {
+        val map = map ?: return
+        userMovedAt = SystemClock.elapsedRealtime()
+        map.scrollBy(dx, dy)
+    }
+
+    /**
+     * Zooms in (or out, for a negative [steps]) while still following the convoy: the camera keeps
+     * choosing where to look, this many levels closer. If the map was just panned, it zooms where it
+     * is, around [focusX], [focusY] if given.
+     */
+    fun zoom(steps: Double, focusX: Float? = null, focusY: Float? = null) {
+        val map = map ?: return
+        zoomOffset = (zoomOffset + steps).coerceIn(-3.0, 3.0)
+        if (SystemClock.elapsedRealtime() - userMovedAt < 15_000) {
+            val update = if (focusX != null && focusY != null) CameraUpdateFactory.zoomBy(steps, android.graphics.Point(focusX.toInt(), focusY.toInt())) else CameraUpdateFactory.zoomBy(steps)
+            map.moveCamera(update)
+        }
+    }
+
+    /** Back to following the convoy now, at the camera's own zoom, rather than after the usual wait. */
+    fun recenter() {
+        userMovedAt = 0L
+        zoomOffset = 0.0
+    }
+
     fun stop() {
         running = false
         Choreographer.getInstance().removeFrameCallback(frames)
@@ -387,6 +422,9 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         }
         map.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
             style = loaded
+            // No fade-in when labels are placed: the cars and their names are redrawn every frame, and a
+            // name fading in from nothing each time could stay invisible (seen on the car screen).
+            loaded.transition = TransitionOptions(300, 0, false)
             addLayers(loaded)
             pending?.let { show(it, guide) }
         }
@@ -441,7 +479,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
         )
-        style.addLayer(markerLayer("regroup-markers", MARKERS_SOURCE))
+        style.addLayer(markerLayer("regroup-markers", MARKERS_SOURCE, size = carSize))
         // Each car: a pointer turned the way it drives (lying flat on the road), with a badge on top.
         // Each car is drawn one of three ways ("kind"): its own car shape (most cars), a badge with an
         // initial and a pointer (a car whose look isn't known), or the navigation arrow (you, watching
@@ -457,7 +495,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconOpacity(0.9f),
-                PropertyFactory.iconSize(carScale()),
+                PropertyFactory.iconSize(carScale(carSize)),
             ),
         )
         // Cars in their own shape and colour, turned the way they drive. They face the screen rather
@@ -465,7 +503,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         style.addLayer(
             SymbolLayer("regroup-car-shapes", CARS_SOURCE).withFilter(kind("shape")).withProperties(
                 PropertyFactory.iconImage(Expression.get("shape")),
-                PropertyFactory.iconSize(carScale()),
+                PropertyFactory.iconSize(carScale(carSize)),
                 PropertyFactory.iconRotate(Expression.get("heading")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
@@ -478,6 +516,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         style.addLayer(
             SymbolLayer("regroup-me-puck", CARS_SOURCE).withFilter(kind("puck")).withProperties(
                 PropertyFactory.iconImage("me-puck"),
+                PropertyFactory.iconSize(carSize),
                 PropertyFactory.iconRotate(Expression.get("heading")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
@@ -491,14 +530,14 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         style.addLayer(
             SymbolLayer("regroup-car-badges", CARS_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.get("badge")),
-                PropertyFactory.iconSize(carScale()),
+                PropertyFactory.iconSize(carScale(carSize)),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(false),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 PropertyFactory.symbolSortKey(Expression.get("rank")),
                 PropertyFactory.textField(Expression.get("name")),
                 PropertyFactory.textFont(arrayOf("Noto Sans Bold")), // a font OpenFreeMap serves
-                PropertyFactory.textSize(12f),
+                PropertyFactory.textSize(12f * carSize),
                 PropertyFactory.textVariableAnchor(arrayOf(Property.TEXT_ANCHOR_TOP, Property.TEXT_ANCHOR_BOTTOM, Property.TEXT_ANCHOR_LEFT, Property.TEXT_ANCHOR_RIGHT)),
                 PropertyFactory.textRadialOffset(1.5f),
                 PropertyFactory.textAllowOverlap(false),
@@ -547,6 +586,11 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         val map = map ?: return
         val style = style ?: return
         val now = SystemClock.uptimeMillis()
+        // Ease the zoom buttons' change in over about a quarter of a second.
+        val step = if (lastTick == 0L) 1.0 else ((now - lastTick) / 250.0).coerceIn(0.0, 1.0)
+        lastTick = now
+        shownZoomOffset += (zoomOffset - shownZoomOffset) * step
+        if (kotlin.math.abs(zoomOffset - shownZoomOffset) < 0.001) shownZoomOffset = zoomOffset
         val me = guide.me
         val following = guide.active && me != null
         val frame = motion.frame(state, now, withCamera = !following)
@@ -561,18 +605,20 @@ internal class MapHolder(private val dark: Boolean, private val density: Float) 
         // Follow the middle of the convoy, facing the way it drives, unless you just moved the map;
         // then glide back from wherever you left it.
         if (SystemClock.elapsedRealtime() - userMovedAt < 15_000) {
+            shownZoomOffset = zoomOffset // a zoom while panned is applied to the map straight away
             val here = map.cameraPosition
             val at = here.target
-            if (at != null) motion.resetCamera(MapMotion.Camera(LatLng(at.latitude, at.longitude), here.zoom, here.tilt, here.bearing), now)
+            if (at != null) motion.resetCamera(MapMotion.Camera(LatLng(at.latitude, at.longitude), here.zoom - shownZoomOffset, here.tilt, here.bearing), now)
             drawnCamera = null
             return
         }
-        val camera = if (following && me != null) {
+        val chosen = if (following && me != null) {
             // While you have directions, follow your own car, facing the way you drive.
             motion.follow(MapMotion.Camera(me, 17.0, 60.0, guide.heading ?: map.cameraPosition.bearing), now)
         } else {
             frame.camera
         }
+        val camera = chosen?.let { it.copy(zoom = it.zoom + shownZoomOffset) }
         if (camera == null || camera == drawnCamera) return
         drawnCamera = camera
         val position = CameraPosition.Builder()

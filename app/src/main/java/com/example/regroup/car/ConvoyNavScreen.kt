@@ -3,19 +3,23 @@ package com.example.regroup.car
 import android.content.Intent
 import android.net.Uri
 import androidx.car.app.AppManager
+import androidx.car.app.versioning.CarAppApiLevels
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.regroup.R
 import com.example.regroup.TurnByTurn
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
@@ -27,7 +31,7 @@ import kotlinx.coroutines.launch
  * at the top, and a few big buttons. Nothing here needs reading or typing while driving.
  */
 class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
-    private val surface = CarMapSurface(carContext)
+    private val surface = CarMapSurface(carContext, dark = carContext.isDarkMode)
     private var state: ConvoyState = ConvoySession.state.value
     private var shownStatus: String = statusText(state)
     // The slow car last told about, so each one pops up once.
@@ -130,9 +134,30 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
             else -> actions.addAction(regroup).addAction(fuel).addAction(pulledOver).addAction(openMaps)
         }
 
-        return NavigationTemplate.Builder()
+        val template = NavigationTemplate.Builder()
             .setNavigationInfo(info)
             .setActionStrip(actions.build())
+        // The map's own buttons, on cars that have them (car API level 2): pan, zoom, and back to the convoy.
+        if (carContext.carAppApiLevel >= CarAppApiLevels.LEVEL_2) {
+            template.setMapActionStrip(mapActions())
+            template.setPanModeListener { panning -> if (!panning) surface.recenter() }
+        }
+        return template.build()
+    }
+
+    /** The car's setting for night or day changed (many cars switch with their headlights). */
+    fun onCarDarkModeChanged() = surface.setDark(carContext.isDarkMode)
+
+    private fun mapActions(): ActionStrip {
+        fun button(icon: Int, onClick: () -> Unit) = Action.Builder()
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).build())
+            .setOnClickListener(onClick)
+            .build()
+        return ActionStrip.Builder()
+            .addAction(Action.PAN)
+            .addAction(button(R.drawable.ic_car_zoom_in, surface::zoomIn))
+            .addAction(button(R.drawable.ic_car_zoom_out, surface::zoomOut))
+            .addAction(button(R.drawable.ic_car_recenter, surface::recenter))
             .build()
     }
 

@@ -15,18 +15,22 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.ImageView
+import androidx.car.app.SurfaceContainer
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
 import java.io.File
 
 /**
- * Debug builds only: the car screen's map without Android Auto. Draws [CarMap] into an off-screen
- * 800×480 surface (a common car screen size), with the practice convoy, and after a few seconds
- * (for the map tiles) saves it as car-map-800x480.png in the app's external files folder. The
- * template's card and buttons are sketched on top where the car would draw them.
+ * Debug builds only: the car screen without Android Auto. Hands an off-screen 800×480 surface (a
+ * common car screen size) to [CarMapSurface], exactly as the car would, with the practice convoy,
+ * and after a few seconds (for the map tiles) saves it as a PNG in the app's external files folder.
+ * The template's card and buttons are sketched on top where the car would draw them.
  *
- *   adb shell am start -n com.mekinial.karte/com.example.regroup.car.CarMapPreviewActivity
- *   adb pull /sdcard/Android/data/com.mekinial.karte/files/car-map-800x480.png
+ *   adb shell am start -n com.mekinial.karte/com.example.regroup.car.CarMapPreviewActivity [--ez day true] [--ez radar true] [--ei zoom 1]
+ *   adb pull /sdcard/Android/data/com.mekinial.karte/files/car-map-800x480.png   (-day / -radar / -zoom1 added to the name)
+ *
+ * day: the day map, as when the car asks for light mode. radar: the fallback the car shows if the map can't start.
+ * zoom: presses the zoom-in (or, negative, zoom-out) button that many times after 6 seconds.
  */
 class CarMapPreviewActivity : Activity() {
     private val width = 800
@@ -34,7 +38,7 @@ class CarMapPreviewActivity : Activity() {
     private val visible = Rect(300, 0, 704, height) // left of the buttons, right of the info card
     private val main = Handler(Looper.getMainLooper())
     private lateinit var reader: ImageReader
-    private lateinit var map: CarMap
+    private lateinit var car: CarMapSurface
     @Volatile private var latest: Bitmap? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,17 +62,23 @@ class CarMapPreviewActivity : Activity() {
         }, main)
 
         ConvoySession.start() // the practice convoy
-        map = CarMap(this, onFailed = { Log.w(TAG, "Car map failed; the car would show the radar") })
-        if (!map.start(reader.surface, width, height, 160)) Log.w(TAG, "Car map didn't start")
-        map.visibleArea(visible)
-        map.show(ConvoySession.current())
+        val day = intent.getBooleanExtra("day", false)
+        val radar = intent.getBooleanExtra("radar", false)
+        val zoom = intent.getIntExtra("zoom", 0)
+        val name = "car-map-800x480" + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + ".png"
+        car = CarMapSurface(this, mapAllowed = !radar, dark = !day)
+        car.show(ConvoySession.current())
+        car.onSurfaceAvailable(SurfaceContainer(reader.surface, width, height, 160))
+        car.onVisibleAreaChanged(visible)
+        Log.i(TAG, if (car.showsMap) "Drawing the map" else "Drawing the radar")
         val ticks = object : Runnable {
             override fun run() {
-                map.show(ConvoySession.current())
+                car.show(ConvoySession.current())
                 main.postDelayed(this, 1000)
             }
         }
         main.post(ticks)
+        if (zoom != 0) main.postDelayed({ repeat(kotlin.math.abs(zoom)) { if (zoom > 0) car.zoomIn() else car.zoomOut() } }, 6_000)
         main.postDelayed({
             main.removeCallbacks(ticks)
             val shot = latest
@@ -77,7 +87,7 @@ class CarMapPreviewActivity : Activity() {
                 return@postDelayed
             }
             val picture = withTemplate(shot, ConvoySession.current())
-            val file = File(getExternalFilesDir(null), "car-map-800x480.png")
+            val file = File(getExternalFilesDir(null), name)
             file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             view.setImageBitmap(picture)
             Log.i(TAG, "Saved ${file.absolutePath}")
@@ -86,7 +96,7 @@ class CarMapPreviewActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
-        map.stop()
+        car.release()
         reader.close()
         super.onDestroy()
     }

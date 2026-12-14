@@ -8,6 +8,7 @@ import android.hardware.display.VirtualDisplay
 import android.util.Log
 import android.view.Surface
 import com.example.regroup.DARK_STYLE
+import com.example.regroup.LIGHT_STYLE
 import com.example.regroup.MapFrame
 import com.example.regroup.MapHolder
 import com.example.regroup.TurnByTurn
@@ -17,19 +18,27 @@ import org.maplibre.android.maps.MapView
 
 private const val TAG = "CarMap"
 
+/** Cars, names and markers on the car screen, relative to the phone: it is read from further away. */
+private const val CAR_SIZE = 1.4f
+
 /**
  * The convoy map, drawn into a car screen's [Surface]: the same MapLibre map as the phone
- * ([MapHolder], moved smoothly on every frame by MapMotion), in the night style.
+ * ([MapHolder], moved smoothly on every frame by MapMotion), in the night style unless the car
+ * asks for day ([dark], which follows the car's own setting, as on CarPlay).
  *
  * MapLibre draws into views, not into a Surface it is handed. So the Surface becomes a private
  * virtual display, and the map is shown on it in a [Presentation] (a window on that display):
  * whatever the window draws lands on the car screen. This is the usual way to put a view-based
- * map on Android Auto. Nothing here takes touch input; the car screen has its own buttons.
+ * map on Android Auto. No touch reaches the window: the car sends pans and zooms, passed on here.
  *
  * Main thread only. [onFailed] runs if the map can't start or can't load its style, after the
  * Surface has been let go again, so the caller can draw something else on it.
  */
 internal class CarMap(private val context: Context, private val onFailed: () -> Unit = {}) {
+    var dark = true
+        private set
+    private var surface: Surface? = null
+    private var dpi = 160
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var frame: MapFrame? = null
@@ -45,8 +54,10 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
     /** Starts drawing onto [surface], [width] by [height] pixels at [dpi]. False if the map couldn't start. */
     fun start(surface: Surface, width: Int, height: Int, dpi: Int): Boolean {
         stop()
+        this.surface = surface
         this.width = width
         this.height = height
+        this.dpi = dpi
         return try {
             MapLibre.getInstance(context.applicationContext) // the car can start before the phone screen ever has
             val dm = context.getSystemService(DisplayManager::class.java)
@@ -54,14 +65,14 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
             display = virtual
             val shown = Presentation(context, virtual.display)
             presentation = shown
-            val mapHolder = MapHolder(dark = true, density = shown.context.resources.displayMetrics.density)
+            val mapHolder = MapHolder(dark, shown.context.resources.displayMetrics.density, CAR_SIZE)
             holder = mapHolder
             val mapView = MapView(shown.context)
             mapView.onCreate(null)
             mapView.addOnDidFailLoadingMapListener { message -> fail("map style didn't load: $message") }
             mapView.getMapAsync { map ->
                 map.uiSettings.setAllGesturesEnabled(false) // no touch reaches this window
-                mapHolder.attach(map, DARK_STYLE)
+                mapHolder.attach(map, if (dark) DARK_STYLE else LIGHT_STYLE)
             }
             val mapFrame = MapFrame(shown.context, mapView)
             frame = mapFrame
@@ -94,6 +105,20 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
         this.guide = guide
         state?.let { holder?.show(it, guide) }
     }
+
+    /** Night or day map. The style is set once per map, so a change builds the map again on the same Surface. */
+    fun setDark(value: Boolean) {
+        if (value == dark) return
+        dark = value
+        val s = surface ?: return
+        if (isRunning && s.isValid) start(s, width, height, dpi)
+    }
+
+    fun pan(dx: Float, dy: Float) = holder?.pan(dx, dy)
+
+    fun zoom(steps: Double, focusX: Float? = null, focusY: Float? = null) = holder?.zoom(steps, focusX, focusY)
+
+    fun recenter() = holder?.recenter()
 
     /** Stops drawing and lets the Surface go. Safe to call more than once. */
     fun stop() {
