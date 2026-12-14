@@ -2,14 +2,14 @@ import CarPlay
 import Shared
 import UIKit
 
-/// The CarPlay screen. As a navigation app it draws its own view (the convoy radar)
+/// The CarPlay screen. As a navigation app it draws its own view (the convoy map, CarPlayMapView.swift)
 /// under a map template that holds the buttons. Nothing here needs reading or typing while driving.
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private var scene: CPTemplateApplicationScene?
     private var interfaceController: CPInterfaceController?
     private var carWindow: CPWindow?
     private var mapTemplate: CPMapTemplate?
-    private let radar = ConvoyRadarViewController()
+    private var map: CarPlayMapViewController?
     private var watcher: Watcher?
     private var wasTogether = true
     private var shownButtons = ""
@@ -22,7 +22,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         scene = templateApplicationScene
         self.interfaceController = interfaceController
         carWindow = window
-        window.rootViewController = radar
+        let map = CarPlayMapViewController()
+        self.map = map
+        window.rootViewController = map
 
         let template = CPMapTemplate()
         mapTemplate = template
@@ -45,13 +47,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         watcher = nil
         self.interfaceController = nil
         carWindow = nil
+        map = nil
         mapTemplate = nil
         scene = nil
         shownButtons = ""
     }
 
     private func apply(_ state: ConvoyState) {
-        radar.update(state)
+        map?.update(state)
         updateButtons(state)
         // Alert once when the convoy splits, not on every update.
         if wasTogether && !state.isTogether {
