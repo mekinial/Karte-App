@@ -103,6 +103,8 @@ data class ConvoyState(
     val via: List<LatLng> = emptyList(),
     /** How each car is drawn on the map (see [CarLook]), by car id. A car missing here is drawn as a badge. */
     val looks: Map<String, CarLook> = emptyMap(),
+    /** Cars that have been crawling or stopped for a while (see [SlowTraffic]). */
+    val slowCarIds: Set<String> = emptySet(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -359,6 +361,25 @@ data class ConvoyState(
                 .map { ReportAhead(it, it.metersAlongRoute - at) }
                 .filter { it.metersAhead > 30 && it.metersAhead <= RoadReports.WARN_METERS }
                 .minByOrNull { it.metersAhead }
+        }
+
+    /**
+     * The nearest convoy car ahead of you that is crawling or stopped (see [SlowTraffic]), from
+     * [SlowTraffic.MIN_METERS] up to [SlowTraffic.warnMeters] for your speed. Only while you are still
+     * moving: if you're slow too, you're already in it. Null when you're only watching.
+     */
+    val slowAhead: SlowAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || slowCarIds.isEmpty()) return null
+            val me = myCar ?: return null
+            if (me.speedKmh < SlowTraffic.MY_MIN_KMH) return null
+            val slow = cars
+                .filter { it.id != me.id && it.id in slowCarIds && it.id !in signalLostIds && it.metersAlongRoute < route.lengthMeters }
+                .map { it to it.metersAlongRoute - me.metersAlongRoute }
+                .filter { (_, ahead) -> ahead >= SlowTraffic.MIN_METERS && ahead <= SlowTraffic.warnMeters(me.speedKmh) }
+                .sortedBy { it.second }
+            val (car, ahead) = slow.firstOrNull() ?: return null
+            return SlowAhead(car, ahead, slow.size - 1)
         }
 
     // --- Handing the drive to Waze or Google Maps ---

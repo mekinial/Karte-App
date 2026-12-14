@@ -45,7 +45,11 @@ struct ConvoyView: View {
                         .background(Brand.ended, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 if let ahead = state.reportAhead {
-                    ReportNote(ahead: ahead)
+                    RoadNote(text: ahead.text, key: "\(ahead.report.kind.name)@\(ahead.report.metersAlongRoute)")
+                }
+                if let slow = state.slowAhead {
+                    // Buzz once per slow car, not each time its distance changes.
+                    RoadNote(text: slow.text, key: "slow-\(slow.car.id)")
                 }
                 if let prompt = state.myPrompt {
                     LeaderPrompt(text: prompt)
@@ -487,18 +491,20 @@ private struct ReportRow: View {
 }
 
 /** The next report ahead of you, with a tap you can feel when a new one appears. */
-private struct ReportNote: View {
-    let ahead: ReportAhead
+/// A note about the road ahead: a report, or slow traffic. It buzzes when [key] changes.
+private struct RoadNote: View {
+    let text: String
+    let key: String
 
     var body: some View {
-        Text(ahead.text)
+        Text(text)
             .font(.body.weight(.semibold))
             .foregroundStyle(Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .onAppear { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
-            .onChange(of: ahead.report) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            .onChange(of: key) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
             .accessibilityAddTraits(.updatesFrequently)
     }
 }

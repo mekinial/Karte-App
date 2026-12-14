@@ -53,6 +53,14 @@ Made for people who drive for fun:
 - **Hills and valleys.** The styles shade the terrain (hillshade), so mountain and hill roads read as
   such. Elevation comes from the free public terrain tiles on AWS Open Data (Mapzen's Terrarium
   format, no key), loaded only up to zoom 12.
+- **A car stopped up the road.** Every car already shares its speed, so when a convoy car ahead is
+  stopped or crawling, the cars behind get a yellow note ("🐢 Aisha has stopped, 1.2 km ahead"), a
+  buzz, and a pop-up on the car screen, before they come round a blind corner onto it. No traffic
+  service is used (`SlowTraffic` in the shared code). Rules: under 20 km/h counts as slow; a car
+  that braked from 80 km/h or more within 30 s counts after 8 s (longer than a hairpin), any other
+  after 45 s (longer than most lights). You're told about anything 150 m to 2 minutes ahead at
+  your speed (at least 3 km; about 6.7 km at 200 km/h), only while you're doing 30 km/h or more.
+  The note says what is known, not "traffic": it may be a queue, a crash or a photo stop.
 
 Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
 `node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white

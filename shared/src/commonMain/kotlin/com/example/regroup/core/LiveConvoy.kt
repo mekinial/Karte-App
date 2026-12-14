@@ -182,6 +182,8 @@ class LiveConvoy(
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
+    // When each car started going slow (see SlowTraffic), by this phone's clock.
+    private val slowWatch = MutableStateFlow(SlowTraffic.Watch())
     private val pacer = SendPacer()
     // Quick calls that failed to send, oldest first; retried when the signal is back.
     private val pending = MutableStateFlow<List<ConvoyMessage>>(emptyList())
@@ -535,6 +537,8 @@ class LiveConvoy(
         val previous = _state.value.cars.firstOrNull { it.id == update.carId }?.metersAlongRoute
         val onRoute = meet.route.projectNear(update.position, previous ?: 0.0)
         lastHeard.update { it + (update.carId to update.atEpochMs) }
+        val now = clock()
+        slowWatch.update { SlowTraffic.track(it, update.carId, update.speedKmh, now) }
         _state.update { s ->
             if (s.isEnded) return@update s
             val car = Car(update.carId, update.driver, onRoute.metersAlong, update.speedKmh)
@@ -568,7 +572,7 @@ class LiveConvoy(
         val stale = heard.filterValues { now - it > staleAfterMs }.keys
         // Once on the road, a car whose phone has never reported can't be placed, so it isn't judged.
         val neverHeard = if (s.isGathering) emptySet() else s.cars.map { it.id }.filterNot { it in heard }.toSet()
-        return s.copy(signalLostIds = stale + neverHeard)
+        return s.copy(signalLostIds = stale + neverHeard, slowCarIds = SlowTraffic.slowIds(slowWatch.value, now))
     }
 
     private fun carIdOf(rsvp: Rsvp) = rsvp.userId.ifEmpty { rsvp.driver }

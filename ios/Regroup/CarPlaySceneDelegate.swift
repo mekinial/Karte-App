@@ -13,6 +13,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var watcher: Watcher?
     private var wasTogether = true
     private var shownButtons = ""
+    // The slow car last told about, so each one pops up once.
+    private var toldSlowCar: String?
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -61,6 +63,28 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             presentSplitAlert(state)
         }
         wasTogether = state.isTogether
+        let slow = state.slowAhead
+        if let slow, slow.car.id != toldSlowCar {
+            presentSlowAlert(slow)
+        }
+        toldSlowCar = slow?.car.id
+    }
+
+    /// A convoy car stopped or crawling ahead, for a few seconds. Not over the split alert, which asks for an answer.
+    private func presentSlowAlert(_ slow: SlowAhead) {
+        guard let mapTemplate, mapTemplate.currentNavigationAlert == nil else { return }
+        let ok = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in
+            self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
+        }
+        let alert = CPNavigationAlert(
+            titleVariants: ["Slow car ahead"],
+            subtitleVariants: [slow.text],
+            image: nil,
+            primaryAction: ok,
+            secondaryAction: nil,
+            duration: 8
+        )
+        mapTemplate.present(navigationAlert: alert, animated: true)
     }
 
     /// The buttons follow the convoy: waiting at the meeting point, driving, or ended.

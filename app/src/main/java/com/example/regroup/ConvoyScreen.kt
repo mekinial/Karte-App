@@ -135,7 +135,9 @@ fun ConvoyScreen(onBack: () -> Unit) {
             if (guide.active) DirectionsCard(guide)
             StatusBanner(state, compact = guide.active)
             state.connectionNote?.let { SignalNote(it) }
-            state.reportAhead?.let { ReportNote(it) }
+            state.reportAhead?.let { RoadNote(it.text, it.report) }
+            // A slow car ahead: buzz once per car, not each time its distance changes.
+            state.slowAhead?.let { RoadNote(it.text, it.car.id) }
             state.myPrompt?.let { LeaderPrompt(it) }
         }
 
@@ -561,9 +563,9 @@ private fun ReportRow(columns: Int) {
 
 /** The next report ahead of you, with a buzz when a new one appears, so you know without looking long. */
 @Composable
-private fun ReportNote(ahead: com.example.regroup.core.ReportAhead) {
+private fun RoadNote(text: String, key: Any) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LaunchedEffect(ahead.report) {
+    LaunchedEffect(key) {
         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
     }
     Card(
@@ -571,6 +573,6 @@ private fun ReportNote(ahead: com.example.regroup.core.ReportAhead) {
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE08A), contentColor = Color(0xFF3A2A00)),
     ) {
-        Text(ahead.text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     }
 }
