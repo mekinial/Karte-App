@@ -59,7 +59,9 @@ class Route(val points: List<LatLng>) {
     /** The point [distance] metres along the route, clamped to the route's ends. */
     fun pointAt(distance: Double): LatLng {
         val d = distance.coerceIn(0.0, lengthMeters)
-        val i = cumulative.indexOfLast { it <= d }.coerceIn(0, points.size - 2)
+        // A binary search: the maps call this for every car on every frame.
+        val found = cumulative.binarySearch(d)
+        val i = (if (found >= 0) found else -found - 2).coerceIn(0, points.size - 2)
         val segment = cumulative[i + 1] - cumulative[i]
         val t = if (segment == 0.0) 0.0 else (d - cumulative[i]) / segment
         val a = points[i]

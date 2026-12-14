@@ -8,10 +8,11 @@ import UIKit
 /// night styles, the road every car has driven (faded), the stretch the convoy covers (green when
 /// together, amber when spread out), the road ahead (bright, with arrows), a pin for the meeting
 /// point, each stop and the finish, and each car in its own shape and colour (or a badge with the
-/// driver's initial), turned the way it drives and gliding between updates.
+/// driver's initial), turned the way it drives and moving smoothly between updates (MapMotion,
+/// in the shared code, redrawn on every screen refresh).
 ///
-/// The camera follows the middle of the convoy, turned to face the way it is driving; after you
-/// pan or pinch it leaves you alone for 15 seconds. [padding] is how much of the map the panels
+/// The camera follows the middle of the convoy, turned to face the way it is driving, gliding with
+/// the cars; after you pan or pinch it leaves you alone for 15 seconds. [padding] is how much of the map the panels
 /// cover, so the convoy and the map credits stay in the part you can see.
 struct ConvoyMap: UIViewRepresentable {
     let state: ConvoyState
@@ -55,16 +56,12 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     private var markersShown: [RouteMarker]?
     private var directionsShown: [CLLocationCoordinate2D] = []
     private var userMovedAt = Date.distantPast
-    private var firstCamera = true
-    private var cameraFor: ConvoyState?
-    private var cameraGuide = ""
 
-    // Gliding: where each car is drawn now, and the animation moving it to its latest place.
-    private var drawnAt: [String: Double] = [:]
-    private var glideFrom: [String: Double] = [:]
-    private var glidingTo: ConvoyState?
-    private var glideStart: CFTimeInterval = 0
+    // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
+    private let motion = MapMotion()
     private var link: CADisplayLink?
+    private var drawnFrame: [String: KotlinDouble] = [:]
+    private var drawnCamera: MapMotion.Camera?
 
     func attach(_ map: MLNMapView, dark: Bool) {
         self.map = map
@@ -76,6 +73,10 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         map.allowsRotating = true
         map.allowsTilting = true
         map.accessibilityLabel = "Convoy map"
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
     func stop() {
@@ -90,7 +91,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         images.removeAll()
         markersShown = nil
         directionsShown = []
-        glidingTo = nil
+        drawnFrame = [:]
         map.styleURL = MapInk.styleURL(dark: value)
     }
 
@@ -240,9 +241,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         self.guidance = guidance
         guard let style, map != nil else { return }
 
-        source("regroup-driven")?.shape = MapInk.line(state.drivenLine.map(MapInk.coordinate))
-        source("regroup-ahead")?.shape = MapInk.line(state.aheadLine.map(MapInk.coordinate))
-        source("regroup-convoy")?.shape = MapInk.line(state.convoyLine.map(MapInk.coordinate))
+        // The driven, convoy and ahead lines end at the cars, so they are drawn with them (tick).
+        motion.update(state: state, nowMs: Self.now())
         source("regroup-bends")?.shape = MapInk.lines(state.bendLines)
         let together = state.isTogether
         (style.layer(withIdentifier: "regroup-convoy") as? MLNLineStyleLayer)?.lineColor =
@@ -259,8 +259,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             directionsShown = guidance.line
             source("regroup-directions")?.shape = MapInk.line(guidance.line)
         }
-        glideCars(state)
-        moveCamera(state)
+        drawnFrame = [:] // redraw the cars on the next frame, with the new state's colours and labels
     }
 
     private func same(_ a: [CLLocationCoordinate2D], _ b: [CLLocationCoordinate2D]) -> Bool {
@@ -268,53 +267,34 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             && a.first?.longitude == b.first?.longitude && a.last?.longitude == b.last?.longitude
     }
 
-    /// Slides each car from where it is drawn to its new place over about a second, along the road,
-    /// instead of jumping. A car that moved a long way (a fresh GPS fix after a tunnel) jumps.
-    private func glideCars(_ state: ConvoyState) {
-        // The screen redraws often with the same state; only a new state starts a new glide.
-        guard glidingTo !== state else { return }
-        glidingTo = state
-        link?.invalidate()
-        link = nil
-        var from: [String: Double] = [:]
-        for car in state.cars {
-            let was = drawnAt[car.id]
-            from[car.id] = (was == nil || abs(was! - car.metersAlongRoute) > 1_500) ? car.metersAlongRoute : was!
-        }
-        glideFrom = from
-        let ids = Set(state.cars.map(\.id))
-        drawnAt = drawnAt.filter { ids.contains($0.key) }
-        if state.cars.allSatisfy({ abs(from[$0.id]! - $0.metersAlongRoute) < 0.5 }) {
-            drawCars(1)
-            return
-        }
-        drawCars(0)
-        glideStart = CACurrentMediaTime()
-        let link = CADisplayLink(target: self, selector: #selector(tick))
-        link.add(to: .main, forMode: .common)
-        self.link = link
-    }
+    private static func now() -> Int64 { Int64(CACurrentMediaTime() * 1000) }
 
+    /// Every screen refresh: the cars where MapMotion says they are now, the lines that end at
+    /// them, and the camera following them. Skipped when nothing on the map would change.
     @objc private func tick() {
-        let t = min(1, (CACurrentMediaTime() - glideStart) / 0.95)
-        drawCars(t)
-        if t >= 1 {
-            link?.invalidate()
-            link = nil
+        guard let state, style != nil, let map, map.bounds.width > 0 else { return }
+        let now = Self.now()
+        let following = guidance.active && guidance.me != nil
+        let frame = motion.frame(state: state, nowMs: now, withCamera: !following)
+        let meters = frame.meters
+        if meters != drawnFrame {
+            drawnFrame = meters
+            source("regroup-driven")?.shape = MapInk.line(frame.drivenLine.map(MapInk.coordinate))
+            source("regroup-ahead")?.shape = MapInk.line(frame.aheadLine.map(MapInk.coordinate))
+            source("regroup-convoy")?.shape = MapInk.line(frame.convoyLine.map(MapInk.coordinate))
+            drawCars(state, meters)
         }
+        moveCamera(frame, following: following, now: now)
     }
 
-    private func drawCars(_ t: Double) {
-        guard let state = glidingTo, let style else { return }
+    private func drawCars(_ state: ConvoyState, _ meters: [String: KotlinDouble]) {
+        guard let style else { return }
         let hidden = state.mapHiddenIds // cars stacked under the one ahead, as at the meeting point
         let labels = state.mapLabels
         var features: [MLNShape & MLNFeature] = []
-        for car in state.cars {
-            let start = glideFrom[car.id] ?? car.metersAlongRoute
-            let meters = start + (car.metersAlongRoute - start) * t
-            drawnAt[car.id] = meters
-            if hidden.contains(car.id) { continue }
-            features.append(carFeature(state, car, meters: meters, label: labels[car.id] ?? "", style: style))
+        for car in state.cars where !hidden.contains(car.id) {
+            let at = meters[car.id]?.doubleValue ?? car.metersAlongRoute
+            features.append(carFeature(state, car, meters: at, label: labels[car.id] ?? "", style: style))
         }
         // With directions on, show where you are even when you're only watching the convoy.
         if guidance.active, state.myCarId == nil, let me = guidance.me {
@@ -367,52 +347,35 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
     // MARK: Camera
 
-    private func moveCamera(_ state: ConvoyState) {
-        guard let map, map.bounds.width > 0, map.bounds.height > 0 else { return }
-        // Move only for a new convoy state or a new fix of yours, not every time the screen redraws.
-        let guideKey = guidance.active ? "\(guidance.me?.latitude ?? 0),\(guidance.me?.longitude ?? 0),\(guidance.heading ?? -1)" : ""
-        guard cameraFor !== state || cameraGuide != guideKey else { return }
-        cameraFor = state
-        cameraGuide = guideKey
-        // Leave the map alone for a while after you pan, pinch or turn it.
-        if Date().timeIntervalSince(userMovedAt) < 15 { return }
-
-        let center: CLLocationCoordinate2D
-        let zoom: Double, pitch: Double, heading: Double
-        if guidance.active, let me = guidance.me {
+    private func moveCamera(_ frame: MapMotion.Frame, following: Bool, now: Int64) {
+        guard let map else { return }
+        // Leave the map alone for a while after you pan, pinch or turn it; then glide back from there.
+        if Date().timeIntervalSince(userMovedAt) < 15 {
+            let here = MapMotion.Camera(
+                center: LatLng(lat: map.centerCoordinate.latitude, lng: map.centerCoordinate.longitude),
+                zoom: map.zoomLevel, pitch: Double(map.camera.pitch), heading: KotlinDouble(value: map.direction)
+            )
+            motion.resetCamera(camera: here, nowMs: now)
+            drawnCamera = nil
+            return
+        }
+        let camera: MapMotion.Camera?
+        if following, let me = guidance.me {
             // While you have directions, follow your own car, facing the way you drive.
-            center = me
-            zoom = 17
-            pitch = 60
-            heading = guidance.heading ?? map.direction
+            let target = MapMotion.Camera(
+                center: LatLng(lat: me.latitude, lng: me.longitude), zoom: 17, pitch: 60,
+                heading: KotlinDouble(value: guidance.heading ?? map.direction)
+            )
+            camera = motion.follow(target: target, nowMs: now)
         } else {
-            guard !state.cars.isEmpty else { return }
-            // Halfway between the front and back car, zoomed out to fit both, so a car cut off stays in view.
-            let middle = state.viewCenterMeters
-            let span = state.viewSpanMeters
-            let at = state.route.pointAt(distance: middle)
-            let ahead = state.route.pointAt(distance: middle + 120)
-            let gathering = state.isGathering
-            center = MapInk.coordinate(at)
-            zoom = gathering ? 16.5 : max(11, 15.5 - log2(max(1, span / 450)))
-            pitch = gathering ? 45 : (span > 900 ? 40 : 60)
-            heading = gathering ? map.direction : Self.bearing(from: at, to: ahead)
+            camera = frame.camera
         }
-        let altitude = MLNAltitudeForZoomLevel(zoom, CGFloat(pitch), center.latitude, map.bounds.size)
-        let camera = MLNMapCamera(lookingAtCenter: center, altitude: altitude, pitch: CGFloat(pitch), heading: heading)
-        if firstCamera {
-            firstCamera = false
-            map.setCamera(camera, animated: false)
-        } else {
-            map.setCamera(camera, withDuration: 0.9, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
-        }
-    }
-
-    private static func bearing(from a: LatLng, to b: LatLng) -> Double {
-        let lat1 = a.lat * .pi / 180, lat2 = b.lat * .pi / 180
-        let dLng = (b.lng - a.lng) * .pi / 180
-        let y = sin(dLng) * cos(lat2)
-        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
-        return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+        guard let camera, camera != drawnCamera else { return }
+        drawnCamera = camera
+        let center = CLLocationCoordinate2D(latitude: camera.center.lat, longitude: camera.center.lng)
+        let pitch = CGFloat(camera.pitch)
+        let altitude = MLNAltitudeForZoomLevel(camera.zoom, pitch, center.latitude, map.bounds.size)
+        let heading = camera.heading?.doubleValue ?? map.direction
+        map.setCamera(MLNMapCamera(lookingAtCenter: center, altitude: altitude, pitch: pitch, heading: heading), animated: false)
     }
 }

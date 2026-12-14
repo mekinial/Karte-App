@@ -1,13 +1,12 @@
 package com.example.regroup
 
-import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
 import android.os.SystemClock
-import android.view.animation.LinearInterpolator
+import android.view.Choreographer
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,9 +16,9 @@ import com.example.regroup.core.Car
 import com.example.regroup.core.CarLook
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.LatLng
+import com.example.regroup.core.MapMotion
 import com.example.regroup.core.MarkerKind
 import com.example.regroup.core.RouteMarker
-import com.example.regroup.core.bearingDegrees
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.maps.MapLibreMap
@@ -37,7 +36,6 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
-import kotlin.math.abs
 
 /**
  * The convoy on a tilted 3D road map: MapLibre (open source) drawing OpenFreeMap's vector tiles,
@@ -49,7 +47,7 @@ import kotlin.math.abs
  * What's drawn: the road every car has driven (faded), the stretch the convoy covers (green when
  * together, amber when spread out), the road ahead (bright, with arrows), a marker for the meeting
  * point, each stop and the finish, and a badge for each car that points the way it is driving and
- * glides between updates.
+ * moves smoothly between updates (MapMotion, redrawn on every screen refresh).
  *
  * Before a public release: OpenFreeMap is free and asks for no key, but check its usage terms
  * for an app with many drivers (or host the tiles yourself), and keep the attribution visible.
@@ -336,7 +334,6 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
     private var navShown: List<LatLng>? = null
     private var markersShown: List<RouteMarker>? = null
     private var userMovedAt = 0L
-    private var firstCamera = true
     private var top = 0
     private var bottom = 0
     private var left = 0
@@ -344,9 +341,19 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
     private var baseLogoLeft = 0
     private val badges = HashSet<String>()
 
-    // Gliding: where each car is drawn now, and the animation moving it to its latest place.
-    private val drawnAt = HashMap<String, Double>()
-    private var glide: ValueAnimator? = null
+    // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
+    private val motion = MapMotion()
+    private var state: ConvoyState? = null
+    private var drawnMeters: Map<String, Double>? = null
+    private var drawnCamera: MapMotion.Camera? = null
+    private var running = false
+    private val frames = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            tick()
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
 
     fun insets(topPx: Int, bottomPx: Int, leftPx: Int = 0) {
         top = topPx
@@ -361,7 +368,8 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
     }
 
     fun stop() {
-        glide?.cancel()
+        running = false
+        Choreographer.getInstance().removeFrameCallback(frames)
     }
 
     fun attach(map: MapLibreMap, styleUrl: String) {
@@ -378,6 +386,10 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             style = loaded
             addLayers(loaded)
             pending?.let { show(it, guide) }
+        }
+        if (!running) {
+            running = true
+            Choreographer.getInstance().postFrameCallback(frames)
         }
     }
 
@@ -504,9 +516,9 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             pending = state
             return
         }
-        style.getSourceAs<GeoJsonSource>(DRIVEN_SOURCE)?.setGeoJson(line(state.drivenLine))
-        style.getSourceAs<GeoJsonSource>(AHEAD_SOURCE)?.setGeoJson(line(state.aheadLine))
-        style.getSourceAs<GeoJsonSource>(CONVOY_SOURCE)?.setGeoJson(line(state.convoyLine))
+        this.state = state
+        // The driven, convoy and ahead lines end at the cars, so they are drawn with them (tick).
+        motion.update(state, SystemClock.uptimeMillis())
         style.getSourceAs<GeoJsonSource>(BENDS_SOURCE)?.setGeoJson(linesGeoJson(state.bendLines))
         val together = state.isTogether
         style.getLayer("regroup-convoy")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
@@ -516,99 +528,78 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             markersShown = markers
             style.getSourceAs<GeoJsonSource>(MARKERS_SOURCE)?.setGeoJson(markersGeoJson(markers))
         }
-        glideCars(state, style)
-
         if (navShown !== guide.line) {
             navShown = guide.line
             style.getSourceAs<GeoJsonSource>(NAV_SOURCE)?.setGeoJson(line(guide.line))
         }
-
-        // Follow the middle of the convoy, facing the way it drives, unless you just moved the map.
-        if (SystemClock.elapsedRealtime() - userMovedAt < 15_000) return
-        // While you have directions, follow your own car, facing the way you drive.
-        val me = guide.me
-        if (guide.active && me != null) {
-            val camera = CameraPosition.Builder()
-                .target(org.maplibre.android.geometry.LatLng(me.lat, me.lng))
-                .zoom(17.0)
-                .tilt(60.0)
-                .bearing(guide.heading ?: map.cameraPosition.bearing)
-                .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
-                .build()
-            map.easeCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
-            firstCamera = false
-            return
-        }
-        if (state.cars.isEmpty()) return
-        // Halfway between the front and back car, zoomed out to fit both, so a car cut off stays in view.
-        val centre = state.viewCenterMeters
-        val span = state.viewSpanMeters
-        val at = state.route.pointAt(centre)
-        val ahead = state.route.pointAt(centre + 120)
-        val zoomOut = kotlin.math.ln(maxOf(1.0, span / 450.0)) / kotlin.math.ln(2.0)
-        val camera = CameraPosition.Builder()
-            .target(org.maplibre.android.geometry.LatLng(at.lat, at.lng))
-            .zoom(if (state.isGathering) 16.5 else (15.5 - zoomOut).coerceAtLeast(11.0))
-            .tilt(if (state.isGathering) 45.0 else if (span > 900) 40.0 else 60.0)
-            .bearing(if (state.isGathering) map.cameraPosition.bearing else bearingDegrees(at, ahead))
-            .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
-            .build()
-        if (firstCamera) {
-            firstCamera = false
-            map.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
-        } else {
-            map.easeCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
-        }
+        drawnMeters = null // redraw the cars on the next frame, with the new state's colours and labels
     }
 
     /**
-     * Slides each car from where it is drawn to its new place over about a second, along the road,
-     * instead of jumping. A car that moved a long way (a fresh GPS fix after a tunnel) jumps.
+     * Every screen refresh: the cars where [MapMotion] says they are now, the lines that end at
+     * them, and the camera following them. Skipped when nothing on the map would change.
      */
-    private var glidingTo: ConvoyState? = null
+    private fun tick() {
+        val state = state ?: return
+        val map = map ?: return
+        val style = style ?: return
+        val now = SystemClock.uptimeMillis()
+        val me = guide.me
+        val following = guide.active && me != null
+        val frame = motion.frame(state, now, withCamera = !following)
+        if (frame.meters != drawnMeters) {
+            drawnMeters = frame.meters
+            style.getSourceAs<GeoJsonSource>(DRIVEN_SOURCE)?.setGeoJson(line(frame.drivenLine))
+            style.getSourceAs<GeoJsonSource>(AHEAD_SOURCE)?.setGeoJson(line(frame.aheadLine))
+            style.getSourceAs<GeoJsonSource>(CONVOY_SOURCE)?.setGeoJson(line(frame.convoyLine))
+            drawCars(state, frame.meters, style)
+        }
 
-    private fun glideCars(state: ConvoyState, style: Style) {
-        // The screen redraws often with the same state; only a new state starts a new glide.
-        if (glidingTo === state) return
-        glidingTo = state
-        glide?.cancel()
-        val from = state.cars.associate { car ->
-            val was = drawnAt[car.id]
-            car.id to if (was == null || abs(was - car.metersAlongRoute) > 1_500) car.metersAlongRoute else was
-        }
-        drawnAt.keys.retainAll(state.cars.map { it.id }.toSet())
-        val hidden = state.mapHiddenIds
-        val labels = state.mapLabels
-        fun draw(t: Float) {
-            val features = state.cars.map { car ->
-                val m = from.getValue(car.id) + (car.metersAlongRoute - from.getValue(car.id)) * t
-                drawnAt[car.id] = m
-                if (car.id in hidden) null else carFeature(state, car, m, style, labels[car.id].orEmpty())
-            }.filterNotNull()
-            // With directions on, show where you are even when you're only watching the convoy.
-            val meDot = guide.me?.takeIf { guide.active && state.myCarId == null }?.let { me ->
-                Feature.fromGeometry(Point.fromLngLat(me.lng, me.lat)).apply {
-                    addStringProperty("color", MapColors.ME)
-                    addNumberProperty("heading", guide.heading ?: 0.0)
-                    addStringProperty("badge", "") // the arrow (regroup-me-puck) stands for you
-                    addStringProperty("kind", "puck")
-                    addStringProperty("name", "You")
-                    addNumberProperty("rank", 0)
-                }
-            }
-            style.getSourceAs<GeoJsonSource>(CARS_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(features + listOfNotNull(meDot)))
-        }
-        if (state.cars.all { abs(from.getValue(it.id) - it.metersAlongRoute) < 0.5 }) {
-            draw(1f)
+        // Follow the middle of the convoy, facing the way it drives, unless you just moved the map;
+        // then glide back from wherever you left it.
+        if (SystemClock.elapsedRealtime() - userMovedAt < 15_000) {
+            val here = map.cameraPosition
+            val at = here.target
+            if (at != null) motion.resetCamera(MapMotion.Camera(LatLng(at.latitude, at.longitude), here.zoom, here.tilt, here.bearing), now)
+            drawnCamera = null
             return
         }
-        draw(0f)
-        glide = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 950
-            interpolator = LinearInterpolator()
-            addUpdateListener { draw(it.animatedValue as Float) }
-            start()
+        val camera = if (following && me != null) {
+            // While you have directions, follow your own car, facing the way you drive.
+            motion.follow(MapMotion.Camera(me, 17.0, 60.0, guide.heading ?: map.cameraPosition.bearing), now)
+        } else {
+            frame.camera
         }
+        if (camera == null || camera == drawnCamera) return
+        drawnCamera = camera
+        val position = CameraPosition.Builder()
+            .target(org.maplibre.android.geometry.LatLng(camera.center.lat, camera.center.lng))
+            .zoom(camera.zoom)
+            .tilt(camera.pitch)
+            .bearing(camera.heading ?: map.cameraPosition.bearing)
+            .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
+            .build()
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(position))
+    }
+
+    private fun drawCars(state: ConvoyState, meters: Map<String, Double>, style: Style) {
+        val hidden = state.mapHiddenIds
+        val labels = state.mapLabels
+        val features = state.cars.filter { it.id !in hidden }.map { car ->
+            carFeature(state, car, meters[car.id] ?: car.metersAlongRoute, style, labels[car.id].orEmpty())
+        }
+        // With directions on, show where you are even when you're only watching the convoy.
+        val meDot = guide.me?.takeIf { guide.active && state.myCarId == null }?.let { me ->
+            Feature.fromGeometry(Point.fromLngLat(me.lng, me.lat)).apply {
+                addStringProperty("color", MapColors.ME)
+                addNumberProperty("heading", guide.heading ?: 0.0)
+                addStringProperty("badge", "") // the arrow (regroup-me-puck) stands for you
+                addStringProperty("kind", "puck")
+                addStringProperty("name", "You")
+                addNumberProperty("rank", 0)
+            }
+        }
+        style.getSourceAs<GeoJsonSource>(CARS_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(features + listOfNotNull(meDot)))
     }
 
     private fun carFeature(state: ConvoyState, car: Car, meters: Double, style: Style, label: String): Feature {
