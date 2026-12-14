@@ -41,6 +41,7 @@ enum MapInk {
         if kind == MarkerKind.hazard { return "⚠️" }
         if kind == MarkerKind.accident { return "💥" }
         if kind == MarkerKind.roadworks { return "🚧" }
+        if kind == MarkerKind.speedCamera { return "📷" }
         return "☕"
     }
 

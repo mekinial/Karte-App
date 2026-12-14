@@ -51,6 +51,9 @@ struct ConvoyView: View {
                 if let ahead = state.reportAhead {
                     RoadNote(text: ahead.text, key: "\(ahead.report.kind.name)@\(ahead.report.metersAlongRoute)")
                 }
+                if let camera = state.cameraAhead {
+                    RoadNote(text: camera.text, key: "camera-\(camera.camera.metersAlongRoute)")
+                }
                 if let slow = state.slowAhead {
                     // Buzz once per slow car, not each time its distance changes.
                     RoadNote(text: slow.text, key: "slow-\(slow.car.id)")

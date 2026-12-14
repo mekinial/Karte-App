@@ -208,6 +208,7 @@ internal fun markerEmoji(kind: MarkerKind) = when (kind) {
     MarkerKind.HAZARD -> "⚠️"
     MarkerKind.ACCIDENT -> "💥"
     MarkerKind.ROADWORKS -> "🚧"
+    MarkerKind.SPEED_CAMERA -> "📷"
 }
 
 internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = FeatureCollection.fromFeatures(

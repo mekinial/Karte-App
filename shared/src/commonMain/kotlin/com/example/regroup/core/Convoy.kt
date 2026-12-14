@@ -107,6 +107,8 @@ data class ConvoyState(
     val slowCarIds: Set<String> = emptySet(),
     /** Cars that braked hard to a stop and haven't moved off since (see [SuddenStops]). */
     val suddenStops: List<SuddenStop> = emptyList(),
+    /** Fixed speed cameras on the route, from OpenStreetMap (see [SpeedCameras]); empty until fetched. */
+    val cameras: List<SpeedCamera> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -352,6 +354,8 @@ data class ConvoyState(
     val mapMarkers: List<RouteMarker>
         get() = routeMarkers + reports.map {
             RouteMarker("${it.kind.label}, reported by ${it.from}", route.pointAt(it.metersAlongRoute), it.kind.marker)
+        } + cameras.map {
+            RouteMarker("Speed camera" + it.maxspeedKmh?.let { k -> ", $k km/h" }.orEmpty(), it.location, MarkerKind.SPEED_CAMERA)
         }
 
     /** The nearest report ahead of you (or of the leader, when you're only watching), within [RoadReports.WARN_METERS]. */
@@ -401,6 +405,20 @@ data class ConvoyState(
                     SuddenStopAhead(stop, at - me.metersAlongRoute)
                 }
                 .filter { it.metersAhead > 0 && it.metersAhead <= SlowTraffic.warnMeters(me.speedKmh) }
+                .minByOrNull { it.metersAhead }
+        }
+
+    /**
+     * The next speed camera ahead of you (or of the leader, when you're only watching), as far ahead
+     * as [SpeedCameras.warnMeters] for that car's speed.
+     */
+    val cameraAhead: CameraAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || cameras.isEmpty()) return null
+            val car = myCar ?: carsInOrder.firstOrNull() ?: return null
+            return cameras
+                .map { CameraAhead(it, it.metersAlongRoute - car.metersAlongRoute) }
+                .filter { it.metersAhead > 20 && it.metersAhead <= SpeedCameras.warnMeters(car.speedKmh) }
                 .minByOrNull { it.metersAhead }
         }
 
@@ -507,7 +525,7 @@ fun formatGap(gap: Gap): String {
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"
 
-enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS }
+enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS, SPEED_CAMERA }
 
 /** A place on the route the maps mark with an icon: a pin, a fuel pump, a flag. */
 data class RouteMarker(val name: String, val location: LatLng, val kind: MarkerKind)

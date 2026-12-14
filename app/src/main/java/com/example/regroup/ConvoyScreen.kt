@@ -138,6 +138,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
             // A car stopped suddenly ahead comes first, in red, with a stronger buzz.
             state.suddenStopAhead?.let { RoadNote(it.text, it.stop, urgent = true) }
             state.reportAhead?.let { RoadNote(it.text, it.report) }
+            state.cameraAhead?.let { RoadNote(it.text, it.camera) }
             // A slow car ahead: buzz once per car, not each time its distance changes.
             state.slowAhead?.let { RoadNote(it.text, it.car.id) }
             state.myPrompt?.let { LeaderPrompt(it) }

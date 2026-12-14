@@ -71,6 +71,11 @@ Made for people who drive for fun:
   that braking. It shows whatever your own speed, up to 2 minutes ahead at your speed (at least
   3 km), and goes once that car is doing 30 km/h again, or after 5 minutes. The phone's motion
   sensor isn't used: potholes, kerbs and a loose mount would set it off. Older apps ignore it.
+- **Speed cameras.** Fixed cameras on the route, from OpenStreetMap (`SpeedCameras`), show as 📷
+  pins, and a yellow note warns of the next one ("📷 Speed camera 400 m ahead · 90 km/h") from
+  800 m away, or 25 s at your speed if that's further (about 1.4 km at 200 km/h). Only cameras within
+  25 m of the route count, and cameras within 150 m of each other (a pair, one per carriageway) show
+  as one. Mobile cameras aren't in OpenStreetMap, and a camera facing the other way may still show.
 
 Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
 `node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white
