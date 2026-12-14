@@ -121,21 +121,25 @@ jobs:
           path: screenshots
 
       # Puts the latest pictures on the "screenshots" branch, to look at on GitHub (phone or computer).
+      # A build of any other branch goes to "screenshots-preview" instead, so work in progress can be
+      # seen before it is merged without replacing master's pictures.
       - name: Publish the screenshots to the screenshots branch
         # Not when cancelled (a newer push took over), so half-finished runs don't replace good pictures.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+        if: ${{ !cancelled() }}
+        env:
+          TARGET: ${{ github.ref == 'refs/heads/master' && 'screenshots' || 'screenshots-preview' }}
         run: |
           cd screenshots
           rm -f manifest.json
           {
             echo "# iPhone screenshots"
             echo
-            echo "From commit ${GITHUB_SHA::7}, run $GITHUB_RUN_NUMBER. Made by the iPhone build on GitHub's Mac."
+            echo "From commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME}), run $GITHUB_RUN_NUMBER. Made by the iPhone build on GitHub's Mac."
             echo
             for f in *.png; do echo "### ${f%.png}"; echo; echo "<img src=\"$(echo "$f" | sed 's/ /%20/g')\" width=\"320\">"; echo; done
           } > README.md
           git init -q
-          git checkout -q -b screenshots
+          git checkout -q -b "$TARGET"
           git add .
           git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "iPhone screenshots from ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screenshots
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET"

@@ -24,15 +24,14 @@ icon, iPhone 1024 px icon), so they never drift apart. Change the shapes there a
 
 ## 3D maps
 
-| | Android | iPhone |
-|---|---|---|
-| Library | MapLibre Native (open source, BSD) | Apple MapKit |
-| Tiles | OpenFreeMap's tiles in Karte's own "Karte Day" and "Karte Night" styles | Apple's, `emphasis: .muted` |
-| 3D | buildings from the style (`building-3d`) | `.realistic` elevation, Apple's 3D buildings |
-| Cost / account | free, no key, no account | free with the app |
+Both phones draw the same map: MapLibre Native (open source, BSD) with OpenFreeMap's tiles in
+Karte's own "Karte Day" and "Karte Night" styles, 3D buildings from the style (`building-3d`).
+Free, no key, no account. The style files live once, in `app/src/main/assets/map`; the iPhone app
+copies them in when it is built (`ios/project.yml`). Android: `RoadMap3D.kt`, `RoutePreview.kt`,
+`RouteShaper.kt`. iPhone: `ConvoyMap.swift`, `MapPieces.swift`, `RouteShaperView.swift`.
 
 The camera follows the middle of the convoy, tilted 60° and turned to face the way it drives.
-After you pan or pinch, Android leaves the camera alone for 15 seconds.
+After you pan or pinch, it leaves the camera alone for 15 seconds.
 
 Cars are drawn from above in their own shape and paint colour (`CarIcons.kt`; iPhone
 `CarLookView.swift` for the picker), turned the way they drive, on a ring in their status colour:

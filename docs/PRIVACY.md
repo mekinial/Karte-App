@@ -67,8 +67,7 @@ The app runs on these services, which handle data on our behalf:
   keeps short-term logs of requests to it (for example the time, your internet address and which
   part of the service was used) to run and protect it; these are deleted automatically after a
   limited time.
-- **Maps:** on Android, map pictures come from **OpenFreeMap**; on iPhone, from **Apple Maps**. They
-  see which map area is being loaded and your internet address, as any website would.
+- **Maps:** map pictures come from **OpenFreeMap**, on both Android and iPhone. It sees which map area is being loaded and your internet address, as any website would.
 - **Road routes for meets:** while a meet is being planned or edited, and when it is saved, its meeting point, stops,
   pass-through points and finish are sent to OSRM's public route server (`router.project-osrm.org`)
   to work out the road between them. Nothing about you or where you are is sent, only those places.

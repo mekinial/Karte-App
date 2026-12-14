@@ -1,15 +1,36 @@
-import MapKit
+import CoreLocation
+import MapLibre
 import Shared
 import SwiftUI
 import UIKit
 
-/// The map's colours, the same as on Android (RoadMap3D.kt's MapColors).
+/// The map's look, the same as on Android (RoadMap3D.kt): MapLibre (open source) drawing
+/// OpenFreeMap's vector tiles, which are free and need no account or key, in Karte's own day and
+/// night styles. The style files are the Android app's (app/src/main/assets/map, built by
+/// tools/map-style/build-styles.mjs), copied into the iPhone app when it is built.
 enum MapInk {
-    static let route = Color(red: 0x2B / 255, green: 0xD4 / 255, blue: 0x6E / 255)
-    static let routeCasing = Color(red: 0x0B / 255, green: 0x3D / 255, blue: 0x1E / 255)
-    static let spread = Color(red: 0xF2 / 255, green: 0xA9 / 255, blue: 0x3B / 255)
-    static let spreadCasing = Color(red: 0x5A / 255, green: 0x3A / 255, blue: 0x00 / 255)
-    static let driven = Color(red: 0x9A / 255, green: 0xA0 / 255, blue: 0xA6 / 255)
+    static let route = "#2BD46E"
+    static let routeCasing = "#0B3D1E"
+    static let spread = "#F2A93B"
+    static let spreadCasing = "#5A3A00"
+    static let me = "#2F6FD6"
+    static let together = "#1E9E4F"
+    static let cutOff = "#D93A3A"
+    static let quiet = "#9AA0A6"
+
+    static func styleURL(dark: Bool) -> URL? {
+        Bundle.main.url(forResource: dark ? "karte-night" : "karte-day", withExtension: "json")
+    }
+
+    static func ui(_ hex: String) -> UIColor {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0
+        return UIColor(
+            red: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
+    }
 
     static func emoji(_ kind: MarkerKind) -> String {
         if kind == MarkerKind.meetingPoint { return "📍" }
@@ -25,144 +46,321 @@ enum MapInk {
     static func coordinate(_ point: LatLng) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: point.lat, longitude: point.lng)
     }
-}
 
-/// A route line: a darker casing under a bright line, so it reads over 3D buildings.
-struct RouteLine: MapContent {
-    let points: [CLLocationCoordinate2D]
-    let color: Color
-    let casing: Color
-    let width: CGFloat
+    // MARK: Map layers, shared by every map in the app
 
-    var body: some MapContent {
-        if points.count >= 2 {
-            MapPolyline(coordinates: points)
-                .stroke(casing.opacity(0.7), style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round))
-            MapPolyline(coordinates: points)
-                .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    /// A line, or nothing when there aren't two points to join.
+    static func line(_ points: [CLLocationCoordinate2D]) -> MLNShape {
+        guard points.count >= 2 else { return MLNShapeCollectionFeature(shapes: []) }
+        var coordinates = points
+        return MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+    }
+
+    /// A line [width] at street level (zoom 15), thinner zoomed out and bolder close up, as navigation apps draw the route.
+    static func zoomWidth(_ width: Double) -> NSExpression {
+        NSExpression(
+            format: "mgl_interpolate:withCurveType:parameters:stops:($zoomLevel, 'exponential', 1.5, %@)",
+            [10: width * 0.45, 15: width, 18: width * 1.9] as NSDictionary
+        )
+    }
+
+    /// A road line with a darker casing under it, so it reads over busy streets and 3D buildings.
+    /// Returns the two layers (casing, line), already added to the style.
+    @discardableResult
+    static func addRouteLayers(_ style: MLNStyle, id: String, source: MLNSource, color: String, casing: String, width: Double) -> (MLNLineStyleLayer, MLNLineStyleLayer) {
+        let under = MLNLineStyleLayer(identifier: "\(id)-casing", source: source)
+        under.lineColor = NSExpression(forConstantValue: ui(casing))
+        under.lineWidth = zoomWidth(width + 4)
+        under.lineOpacity = NSExpression(forConstantValue: 0.85)
+        round(under)
+        let top = MLNLineStyleLayer(identifier: id, source: source)
+        top.lineColor = NSExpression(forConstantValue: ui(color))
+        top.lineWidth = zoomWidth(width)
+        round(top)
+        style.addLayer(under)
+        style.addLayer(top)
+        return (under, top)
+    }
+
+    static func round(_ layer: MLNLineStyleLayer) {
+        layer.lineCap = NSExpression(forConstantValue: "round")
+        layer.lineJoin = NSExpression(forConstantValue: "round")
+    }
+
+    /// Raises the style's buildings into 3D, unless the style already does.
+    static func addBuildings3D(_ style: MLNStyle, dark: Bool) {
+        guard style.layer(withIdentifier: "building-3d") == nil, let tiles = style.source(withIdentifier: "openmaptiles") else { return }
+        let layer = MLNFillExtrusionStyleLayer(identifier: "regroup-buildings-3d", source: tiles)
+        layer.sourceLayerIdentifier = "building"
+        layer.minimumZoomLevel = 14
+        layer.fillExtrusionColor = NSExpression(forConstantValue: ui(dark ? "#2A3038" : "#D9DCE0"))
+        layer.fillExtrusionHeight = NSExpression(forKeyPath: "render_height")
+        layer.fillExtrusionBase = NSExpression(forKeyPath: "render_min_height")
+        layer.fillExtrusionOpacity = NSExpression(forConstantValue: dark ? 0.9 : 0.8)
+        style.addLayer(layer)
+    }
+
+    /// The meeting point, stops and finish (and reports on the road), each with its pin image.
+    static func markers(_ markers: [RouteMarker], style: MLNStyle) -> MLNShapeCollectionFeature {
+        let features: [MLNShape & MLNFeature] = markers.map { marker in
+            let name = "marker-\(marker.kind.name)"
+            if style.image(forName: name) == nil { style.setImage(markerImage(marker.kind), forName: name) }
+            let feature = MLNPointFeature()
+            feature.coordinate = coordinate(marker.location)
+            feature.attributes = ["icon": name, "name": marker.name]
+            return feature
+        }
+        return MLNShapeCollectionFeature(shapes: features)
+    }
+
+    static func markerLayer(id: String, source: MLNSource, scale: Double = 1) -> MLNSymbolStyleLayer {
+        let layer = MLNSymbolStyleLayer(identifier: id, source: source)
+        layer.iconImageName = NSExpression(forKeyPath: "icon")
+        layer.iconScale = NSExpression(forConstantValue: scale)
+        layer.iconAnchor = NSExpression(forConstantValue: "bottom")
+        layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        layer.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
+        return layer
+    }
+
+    /// Only the route and its markers: place names would crowd a small map.
+    static func hidePlaceNames(_ style: MLNStyle, keeping prefix: String) {
+        for layer in style.layers where layer is MLNSymbolStyleLayer && !layer.identifier.hasPrefix(prefix) {
+            layer.isVisible = false
         }
     }
-}
 
-/// A small triangle pointing up.
-struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { p in
-            p.move(to: CGPoint(x: rect.midX, y: rect.minY))
-            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-            p.closeSubpath()
+    /// The smallest box round [points], or nil when there are none.
+    static func bounds(_ points: [CLLocationCoordinate2D]) -> MLNCoordinateBounds? {
+        guard let first = points.first else { return nil }
+        var sw = first, ne = first
+        for p in points {
+            sw.latitude = min(sw.latitude, p.latitude); sw.longitude = min(sw.longitude, p.longitude)
+            ne.latitude = max(ne.latitude, p.latitude); ne.longitude = max(ne.longitude, p.longitude)
+        }
+        // A single spot (or a very short route) still gets a street-sized box round it.
+        let minSpan = 0.002
+        if ne.latitude - sw.latitude < minSpan { sw.latitude -= minSpan / 2; ne.latitude += minSpan / 2 }
+        if ne.longitude - sw.longitude < minSpan { sw.longitude -= minSpan / 2; ne.longitude += minSpan / 2 }
+        return MLNCoordinateBounds(sw: sw, ne: ne)
+    }
+
+    // MARK: Pictures drawn on the map
+
+    /// A pin for the meeting point, a stop or the finish: an emoji on a white disc, pointing at the spot.
+    static func markerImage(_ kind: MarkerKind) -> UIImage {
+        let size: CGFloat = 40, tail: CGFloat = 7, r = size / 2
+        return UIGraphicsImageRenderer(size: CGSize(width: size, height: size + tail)).image { ctx in
+            let c = ctx.cgContext
+            UIColor(white: 0, alpha: 0.2).setFill()
+            c.fillEllipse(in: CGRect(x: 1, y: 2, width: size - 2, height: size - 2)) // shadow
+            UIColor.white.setFill()
+            let point = UIBezierPath()
+            point.move(to: CGPoint(x: r - 7, y: size - 9))
+            point.addLine(to: CGPoint(x: r, y: size + tail - 1))
+            point.addLine(to: CGPoint(x: r + 7, y: size - 9))
+            point.close()
+            point.fill()
+            c.fillEllipse(in: CGRect(x: 2, y: 2, width: size - 4, height: size - 4))
+            let text = emoji(kind) as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 20)]
+            let textSize = text.size(withAttributes: attributes)
+            text.draw(at: CGPoint(x: r - textSize.width / 2, y: r - textSize.height / 2), withAttributes: attributes)
         }
     }
-}
 
-/// A pin for the meeting point, a stop or the finish: an emoji on a white disc, pointing at the spot.
-struct PlaceMarker: View {
-    let kind: MarkerKind
-
-    var body: some View {
-        VStack(spacing: -1) {
-            Text(MapInk.emoji(kind))
-                .font(.system(size: 15))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(.white))
-            Triangle().fill(.white).frame(width: 10, height: 7).rotationEffect(.degrees(180))
+    /// White chevrons along the road ahead, showing which way the convoy goes (pointing right, along the line).
+    static func arrowImage() -> UIImage {
+        let s: CGFloat = 14
+        return UIGraphicsImageRenderer(size: CGSize(width: s, height: s)).image { _ in
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: s * 0.3, y: s * 0.2))
+            path.addLine(to: CGPoint(x: s * 0.7, y: s * 0.5))
+            path.addLine(to: CGPoint(x: s * 0.3, y: s * 0.8))
+            path.lineWidth = 2.6
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            UIColor.white.setStroke()
+            path.stroke()
         }
-        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-        .accessibilityHidden(true)
     }
-}
 
-/// A car on the map: the driver's initial in their colour, ringed in white, with an arrowhead
-/// turned the way the car is driving (none while gathering, when the cars are parked).
-struct CarBadge: View {
-    let initial: String
-    let color: Color
-    let big: Bool
-    /// Degrees clockwise from the top of the screen, or nil for no arrow.
-    let pointing: Double?
+    /// The pointer under a badge, turned the way the car drives.
+    static func pointerImage(_ color: UIColor) -> UIImage {
+        let s: CGFloat = 60, mid = s / 2
+        return UIGraphicsImageRenderer(size: CGSize(width: s, height: s)).image { ctx in
+            color.setFill()
+            let head = UIBezierPath()
+            head.move(to: CGPoint(x: mid, y: 0))
+            head.addLine(to: CGPoint(x: mid - 13, y: 22))
+            head.addLine(to: CGPoint(x: mid + 13, y: 22))
+            head.close()
+            head.fill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: mid - 11, y: mid - 11, width: 22, height: 22))
+        }
+    }
 
-    var body: some View {
-        let size: CGFloat = big ? 30 : 26
-        ZStack {
-            if let pointing {
-                Triangle()
-                    .fill(color)
-                    .overlay(Triangle().stroke(.white, lineWidth: 1.5))
-                    .frame(width: 14, height: 10)
-                    .offset(y: -size / 2 - 6)
-                    .rotationEffect(.degrees(pointing))
+    /// You, watching with directions: a blue navigation arrow ringed in white, in a pale halo, pointing up.
+    static func puckImage() -> UIImage {
+        let s: CGFloat = 56, mid = s / 2
+        func arrow(_ grow: CGFloat, _ dy: CGFloat) -> UIBezierPath {
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: mid, y: mid - (15 + grow) + dy))
+            p.addLine(to: CGPoint(x: mid + 12 + grow, y: mid + 13 + grow + dy))
+            p.addLine(to: CGPoint(x: mid, y: mid + 7 + grow * 0.4 + dy))
+            p.addLine(to: CGPoint(x: mid - 12 - grow, y: mid + 13 + grow + dy))
+            p.close()
+            return p
+        }
+        return UIGraphicsImageRenderer(size: CGSize(width: s, height: s)).image { ctx in
+            ui(me).withAlphaComponent(0.2).setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: mid - 27, y: mid - 27, width: 54, height: 54))
+            UIColor(white: 0, alpha: 0.25).setFill()
+            arrow(3, 1.5).fill()
+            UIColor.white.setFill()
+            arrow(3, 0).fill()
+            ui(me).setFill()
+            arrow(0, 0).fill()
+        }
+    }
+
+    /// A round badge with the driver's initial, ringed in white, for a car whose look isn't known.
+    static func badgeImage(_ color: UIColor, initial: String, big: Bool) -> UIImage {
+        let r: CGFloat = big ? 15 : 13, s = r * 2 + 4, mid = s / 2
+        return UIGraphicsImageRenderer(size: CGSize(width: s, height: s)).image { ctx in
+            let c = ctx.cgContext
+            UIColor(white: 0, alpha: 0.19).setFill()
+            c.fillEllipse(in: CGRect(x: mid - r, y: mid - r + 1, width: r * 2, height: r * 2))
+            UIColor.white.setFill()
+            c.fillEllipse(in: CGRect(x: mid - r + 0.5, y: mid - r + 0.5, width: r * 2 - 1, height: r * 2 - 1))
+            color.setFill()
+            c.fillEllipse(in: CGRect(x: mid - r + 2.5, y: mid - r + 2.5, width: r * 2 - 5, height: r * 2 - 5))
+            let text = initial as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: big ? 15 : 13, weight: .bold),
+                .foregroundColor: UIColor.white,
+            ]
+            let size = text.size(withAttributes: attributes)
+            text.draw(at: CGPoint(x: mid - size.width / 2, y: mid - size.height / 2), withAttributes: attributes)
+        }
+    }
+
+    /// A car in its own shape and colour (the picker's drawing), on a ring in its status colour when
+    /// it needs attention: 52 points square, as on Android (CarIcons.mapIcon).
+    static func carImage(_ look: CarLook, ring: String?) -> UIImage {
+        MainActor.assumeIsolated {
+            let ringColor = ring.map { Color(uiColor: ui($0)) }
+            let picture = ZStack {
+                if let ringColor {
+                    Circle().fill(ringColor.opacity(0.26)).frame(width: 50, height: 50)
+                    Circle().stroke(ringColor, lineWidth: 2.5).frame(width: 48, height: 48)
+                }
+                CarTopView(look: look, size: 46)
             }
-            Circle()
-                .fill(color)
-                .overlay(Circle().stroke(.white, lineWidth: 2.5))
-                .frame(width: size, height: size)
-            Text(initial)
-                .font(.system(size: big ? 14 : 12, weight: .bold))
-                .foregroundStyle(.white)
+            .frame(width: 52, height: 52)
+            let renderer = ImageRenderer(content: picture)
+            renderer.scale = UIScreen.main.scale
+            return renderer.uiImage ?? UIImage()
         }
-        .frame(width: size + 26, height: size + 26)
-        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-    }
-
-    /// How far right of the badge's frame edge a name starts: just past the circle's right side.
-    static func labelOffset(big: Bool) -> CGFloat {
-        let size: CGFloat = big ? 30 : 26
-        return (size + 26) / 2 + size / 2 + 4
-    }
-}
-
-/// A car's name on the convoy map, beside its badge, readable over any map colour.
-struct CarName: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.primary)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.regularMaterial, in: Capsule())
     }
 }
 
 /// A small map of a meet's route with its markers, for the meet list and the meet page. It can't be
-/// moved, and taps go through to the row or page that holds it. (A live map rather than a still
-/// picture: MKMapSnapshotter came back empty on the test iPhone.)
+/// moved, and taps go through to the row or page that holds it.
 struct RoutePreview: View {
     let meet: Meet
     let height: CGFloat
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let points = meet.route.points.map(MapInk.coordinate)
-        Map(initialPosition: .rect(Self.frame(points)), interactionModes: []) {
-            RouteLine(points: points, color: MapInk.route, casing: MapInk.routeCasing, width: 4)
-            ForEach(Array(meet.routeMarkers.enumerated()), id: \.offset) { _, marker in
-                Annotation(marker.name, coordinate: MapInk.coordinate(marker.location), anchor: .bottom) {
-                    PlaceMarker(kind: marker.kind).scaleEffect(0.8, anchor: .bottom)
-                }
-                .annotationTitles(.hidden)
-            }
-        }
-        .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
+        PreviewMap(
+            points: meet.route.points.map(MapInk.coordinate),
+            markers: meet.routeMarkers,
+            dark: scheme == .dark
+        )
         .frame(height: height)
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Map of the route")
     }
+}
 
-    /// The route with a margin round it, and extra room at the top for the markers' pins.
-    private static func frame(_ points: [CLLocationCoordinate2D]) -> MKMapRect {
-        var rect = MKMapRect.null
-        for p in points {
-            let m = MKMapPoint(p)
-            rect = rect.union(MKMapRect(x: m.x, y: m.y, width: 1, height: 1))
+private struct PreviewMap: UIViewRepresentable {
+    let points: [CLLocationCoordinate2D]
+    let markers: [RouteMarker]
+    let dark: Bool
+
+    func makeUIView(context: Context) -> PreviewMapView {
+        PreviewMapView(points: points, markers: markers, dark: dark)
+    }
+
+    func updateUIView(_ view: PreviewMapView, context: Context) {
+        view.setDark(dark)
+    }
+}
+
+/// The preview map itself: the route on its casing and the markers, fitted to the map's size.
+/// (A plain view holding the map, which it fits again whenever its size changes.)
+final class PreviewMapView: UIView, MLNMapViewDelegate {
+    private let map: MLNMapView
+    private let points: [CLLocationCoordinate2D]
+    private let markers: [RouteMarker]
+    private var dark: Bool
+    private var fittedSize = CGSize.zero
+
+    init(points: [CLLocationCoordinate2D], markers: [RouteMarker], dark: Bool) {
+        self.points = points
+        self.markers = markers
+        self.dark = dark
+        map = MLNMapView(frame: .zero, styleURL: MapInk.styleURL(dark: dark))
+        super.init(frame: .zero)
+        map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        map.frame = bounds
+        map.delegate = self
+        map.isUserInteractionEnabled = false
+        map.logoView.isHidden = true
+        map.compassView.compassVisibility = .hidden
+        // The map credit stays (OpenStreetMap asks for it), tucked in the corner, off the route.
+        map.attributionButtonPosition = .bottomRight
+        map.attributionButtonMargins = CGPoint(x: 6, y: 6)
+        map.tintColor = MapInk.ui("#8A9096")
+        addSubview(map)
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    func setDark(_ value: Bool) {
+        guard value != dark else { return }
+        dark = value
+        map.styleURL = MapInk.styleURL(dark: value)
+    }
+
+    // Fit the route once the map knows its size (a list lays it out after it is made).
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        map.frame = bounds
+        if bounds.width > 0, bounds.height > 0, bounds.size != fittedSize {
+            fittedSize = bounds.size
+            fit()
         }
-        if rect.isNull { return MKMapRect.world }
-        let padX = rect.width * 0.14 + 400
-        let padY = rect.height * 0.14 + 400
-        return MKMapRect(x: rect.minX - padX, y: rect.minY - padY * 2.2, width: rect.width + padX * 2, height: rect.height + padY * 3.2)
+    }
+
+    private func fit() {
+        guard let box = MapInk.bounds(points) else { return }
+        map.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 48, left: 28, bottom: 14, right: 28), animated: false, completionHandler: nil)
+    }
+
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        MapInk.hidePlaceNames(style, keeping: "preview-")
+        let route = MLNShapeSource(identifier: "preview-route", shape: MapInk.line(points), options: nil)
+        let pins = MLNShapeSource(identifier: "preview-markers", shape: MapInk.markers(markers, style: style), options: nil)
+        style.addSource(route)
+        style.addSource(pins)
+        MapInk.addRouteLayers(style, id: "preview-route", source: route, color: MapInk.route, casing: MapInk.routeCasing, width: 4)
+        style.addLayer(MapInk.markerLayer(id: "preview-markers", source: pins, scale: 0.75))
     }
 }

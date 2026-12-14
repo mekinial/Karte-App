@@ -110,7 +110,7 @@ final class ScreenshotTests: XCTestCase {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32))
                     .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
                 sleep(1)
-                let map = app.maps.firstMatch
+                let map = app.descendants(matching: .any).matching(identifier: "route-shaper-map").firstMatch
                 if map.waitForExistence(timeout: 5) {
                     snap("09 New meet, route")
                     map.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.25)).tap()
