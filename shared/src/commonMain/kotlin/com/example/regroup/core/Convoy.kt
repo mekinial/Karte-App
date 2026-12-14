@@ -103,6 +103,12 @@ data class ConvoyState(
     val via: List<LatLng> = emptyList(),
     /** How each car is drawn on the map (see [CarLook]), by car id. A car missing here is drawn as a badge. */
     val looks: Map<String, CarLook> = emptyMap(),
+    /** Cars that have been crawling or stopped for a while (see [SlowTraffic]). */
+    val slowCarIds: Set<String> = emptySet(),
+    /** Cars that braked hard to a stop and haven't moved off since (see [SuddenStops]). */
+    val suddenStops: List<SuddenStop> = emptyList(),
+    /** Fixed speed cameras on the route, from OpenStreetMap (see [SpeedCameras]); empty until fetched. */
+    val cameras: List<SpeedCamera> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -251,6 +257,15 @@ data class ConvoyState(
     /** Road still ahead of the front car (the whole route before setting off): drawn bright. */
     val aheadLine: List<LatLng> get() = frontMeters?.let { route.slice(it, route.lengthMeters) } ?: route.points
 
+    /** The corners still ahead of the front car (all of them before setting off), each as a line: the maps draw kerbs on them. */
+    val bendLines: List<List<LatLng>>
+        get() {
+            val from = frontMeters ?: 0.0
+            return route.bends.filter { it.endMeters + KERB_RUN > from }
+                .map { route.slice(maxOf(it.startMeters - KERB_RUN, from), it.endMeters + KERB_RUN) }
+                .filter { it.size >= 2 }
+        }
+
     /** The car at the back, marked "last" on the map. Null with fewer than two cars. */
     val tailCarId: String? get() = carsInOrder.takeIf { it.size >= 2 && !isGathering }?.last()?.id
 
@@ -339,6 +354,8 @@ data class ConvoyState(
     val mapMarkers: List<RouteMarker>
         get() = routeMarkers + reports.map {
             RouteMarker("${it.kind.label}, reported by ${it.from}", route.pointAt(it.metersAlongRoute), it.kind.marker)
+        } + cameras.map {
+            RouteMarker("Speed camera" + it.maxspeedKmh?.let { k -> ", $k km/h" }.orEmpty(), it.location, MarkerKind.SPEED_CAMERA)
         }
 
     /** The nearest report ahead of you (or of the leader, when you're only watching), within [RoadReports.WARN_METERS]. */
@@ -349,6 +366,59 @@ data class ConvoyState(
             return reports
                 .map { ReportAhead(it, it.metersAlongRoute - at) }
                 .filter { it.metersAhead > 30 && it.metersAhead <= RoadReports.WARN_METERS }
+                .minByOrNull { it.metersAhead }
+        }
+
+    /**
+     * The nearest convoy car ahead of you that is crawling or stopped (see [SlowTraffic]), from
+     * [SlowTraffic.MIN_METERS] up to [SlowTraffic.warnMeters] for your speed. Only while you are still
+     * moving: if you're slow too, you're already in it. Null when you're only watching.
+     */
+    val slowAhead: SlowAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || slowCarIds.isEmpty()) return null
+            val me = myCar ?: return null
+            if (me.speedKmh < SlowTraffic.MY_MIN_KMH) return null
+            val slow = cars
+                .filter { it.id != me.id && it.id in slowCarIds && it.id !in signalLostIds && it.metersAlongRoute < route.lengthMeters }
+                .filter { car -> suddenStops.none { it.carId == car.id } } // already shown, in red
+                .map { it to it.metersAlongRoute - me.metersAlongRoute }
+                .filter { (_, ahead) -> ahead >= SlowTraffic.MIN_METERS && ahead <= SlowTraffic.warnMeters(me.speedKmh) }
+                .sortedBy { it.second }
+            val (car, ahead) = slow.firstOrNull() ?: return null
+            return SlowAhead(car, ahead, slow.size - 1)
+        }
+
+    /**
+     * The nearest car ahead of you that braked hard to a stop, as far ahead as [SlowTraffic.warnMeters]
+     * for your speed. Shown whatever your own speed: you may be stopped at lights short of it.
+     * Null when you're only watching.
+     */
+    val suddenStopAhead: SuddenStopAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || suddenStops.isEmpty()) return null
+            val me = myCar ?: return null
+            return suddenStops
+                .filter { it.carId != me.id }
+                .map { stop ->
+                    val at = cars.firstOrNull { it.id == stop.carId }?.metersAlongRoute ?: stop.metersAlongRoute
+                    SuddenStopAhead(stop, at - me.metersAlongRoute)
+                }
+                .filter { it.metersAhead > 0 && it.metersAhead <= SlowTraffic.warnMeters(me.speedKmh) }
+                .minByOrNull { it.metersAhead }
+        }
+
+    /**
+     * The next speed camera ahead of you (or of the leader, when you're only watching), as far ahead
+     * as [SpeedCameras.warnMeters] for that car's speed.
+     */
+    val cameraAhead: CameraAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || cameras.isEmpty()) return null
+            val car = myCar ?: carsInOrder.firstOrNull() ?: return null
+            return cameras
+                .map { CameraAhead(it, it.metersAlongRoute - car.metersAlongRoute) }
+                .filter { it.metersAhead > 20 && it.metersAhead <= SpeedCameras.warnMeters(car.speedKmh) }
                 .minByOrNull { it.metersAhead }
         }
 
@@ -455,7 +525,7 @@ fun formatGap(gap: Gap): String {
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"
 
-enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS }
+enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS, SPEED_CAMERA }
 
 /** A place on the route the maps mark with an icon: a pin, a fuel pump, a flag. */
 data class RouteMarker(val name: String, val location: LatLng, val kind: MarkerKind)

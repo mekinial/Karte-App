@@ -63,6 +63,7 @@ private const val CONVOY_SOURCE = "regroup-convoy"
 private const val MARKERS_SOURCE = "regroup-markers"
 private const val CARS_SOURCE = "regroup-cars"
 private const val NAV_SOURCE = "regroup-directions"
+private const val BENDS_SOURCE = "regroup-bends"
 
 internal object MapColors {
     const val ROUTE = "#2BD46E"
@@ -73,6 +74,7 @@ internal object MapColors {
     const val TOGETHER = "#1E9E4F"
     const val CUT_OFF = "#D93A3A"
     const val QUIET = "#9AA0A6"
+    const val KERB = "#E0342B"
 }
 
 @Composable
@@ -147,6 +149,40 @@ internal fun routeLayers(prefix: String, source: String, color: String, casing: 
     ),
 )
 
+/**
+ * Red-and-white kerbs on the corners, as on a race track: a white line with red dashes over it, a
+ * little wider than the route [routeWidth] drawn on top, so the stripes show along both its edges.
+ */
+internal fun kerbLayers(prefix: String, source: String, routeWidth: Float): List<Layer> = listOf(
+    LineLayer("$prefix-white", source).withProperties(
+        PropertyFactory.lineColor("#FFFFFF"),
+        PropertyFactory.lineWidth(zoomWidth(routeWidth + 12f)),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+    ),
+    LineLayer("$prefix-red", source).withProperties(
+        PropertyFactory.lineColor(MapColors.KERB),
+        PropertyFactory.lineWidth(zoomWidth(routeWidth + 12f)),
+        PropertyFactory.lineDasharray(arrayOf(0.5f, 0.5f)),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+    ),
+)
+
+/** Several separate lines (the corners), as one source. */
+internal fun linesGeoJson(lines: List<List<LatLng>>): FeatureCollection = FeatureCollection.fromFeatures(
+    lines.filter { it.size >= 2 }.map { pts -> Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lng, it.lat) })) },
+)
+
+/**
+ * How big the cars are drawn: smaller zoomed out, where they'd cover the road, and a little under
+ * full size close up, so the road and the cars around them stay visible.
+ */
+internal fun carScale(): Expression = Expression.interpolate(
+    Expression.linear(), Expression.zoom(),
+    Expression.stop(11, 0.55f),
+    Expression.stop(15, 0.72f),
+    Expression.stop(18, 0.85f),
+)
+
 /** A line [width] at street level (zoom 15), thinner zoomed out and bolder close up, as navigation apps draw the route. */
 internal fun zoomWidth(width: Float): Expression = Expression.interpolate(
     Expression.exponential(1.5f), Expression.zoom(),
@@ -172,6 +208,7 @@ internal fun markerEmoji(kind: MarkerKind) = when (kind) {
     MarkerKind.HAZARD -> "⚠️"
     MarkerKind.ACCIDENT -> "💥"
     MarkerKind.ROADWORKS -> "🚧"
+    MarkerKind.SPEED_CAMERA -> "📷"
 }
 
 internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = FeatureCollection.fromFeatures(
@@ -346,7 +383,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
 
     private fun addLayers(style: Style) {
         addBuildings3D(style, dark)
-        listOf(DRIVEN_SOURCE, AHEAD_SOURCE, CONVOY_SOURCE, MARKERS_SOURCE, CARS_SOURCE, NAV_SOURCE).forEach { style.addSource(GeoJsonSource(it)) }
+        listOf(DRIVEN_SOURCE, BENDS_SOURCE, AHEAD_SOURCE, CONVOY_SOURCE, MARKERS_SOURCE, CARS_SOURCE, NAV_SOURCE).forEach { style.addSource(GeoJsonSource(it)) }
         style.addImage("route-arrow", arrowBitmap(density))
         style.addImage("car-pointer", pointerBitmap(density), true)
         style.addImage("me-puck", puckBitmap(density))
@@ -362,6 +399,8 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),
         )
+        // Kerbs on the corners still ahead, under the route, so a twisty stretch shows from afar.
+        kerbLayers("regroup-bends", BENDS_SOURCE, 6f).forEach(style::addLayer)
         routeLayers("regroup-ahead", AHEAD_SOURCE, MapColors.ROUTE, MapColors.ROUTE_CASING, 6f).forEach(style::addLayer)
         style.addLayer(
             SymbolLayer("regroup-ahead-arrows", AHEAD_SOURCE).withProperties(
@@ -403,6 +442,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconOpacity(0.9f),
+                PropertyFactory.iconSize(carScale()),
             ),
         )
         // Cars in their own shape and colour, turned the way they drive. They face the screen rather
@@ -410,6 +450,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         style.addLayer(
             SymbolLayer("regroup-car-shapes", CARS_SOURCE).withFilter(kind("shape")).withProperties(
                 PropertyFactory.iconImage(Expression.get("shape")),
+                PropertyFactory.iconSize(carScale()),
                 PropertyFactory.iconRotate(Expression.get("heading")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
@@ -435,6 +476,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         style.addLayer(
             SymbolLayer("regroup-car-badges", CARS_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.get("badge")),
+                PropertyFactory.iconSize(carScale()),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(false),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
@@ -443,7 +485,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
                 PropertyFactory.textFont(arrayOf("Noto Sans Bold")), // a font OpenFreeMap serves
                 PropertyFactory.textSize(12f),
                 PropertyFactory.textVariableAnchor(arrayOf(Property.TEXT_ANCHOR_TOP, Property.TEXT_ANCHOR_BOTTOM, Property.TEXT_ANCHOR_LEFT, Property.TEXT_ANCHOR_RIGHT)),
-                PropertyFactory.textRadialOffset(1.9f),
+                PropertyFactory.textRadialOffset(1.5f),
                 PropertyFactory.textAllowOverlap(false),
                 PropertyFactory.textIgnorePlacement(false),
                 PropertyFactory.textColor(if (dark) "#F2F4F2" else "#111417"),
@@ -465,6 +507,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         style.getSourceAs<GeoJsonSource>(DRIVEN_SOURCE)?.setGeoJson(line(state.drivenLine))
         style.getSourceAs<GeoJsonSource>(AHEAD_SOURCE)?.setGeoJson(line(state.aheadLine))
         style.getSourceAs<GeoJsonSource>(CONVOY_SOURCE)?.setGeoJson(line(state.convoyLine))
+        style.getSourceAs<GeoJsonSource>(BENDS_SOURCE)?.setGeoJson(linesGeoJson(state.bendLines))
         val together = state.isTogether
         style.getLayer("regroup-convoy")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
         style.getLayer("regroup-convoy-casing")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE_CASING else MapColors.SPREAD_CASING))

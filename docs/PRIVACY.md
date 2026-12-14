@@ -67,10 +67,13 @@ The app runs on these services, which handle data on our behalf:
   keeps short-term logs of requests to it (for example the time, your internet address and which
   part of the service was used) to run and protect it; these are deleted automatically after a
   limited time.
-- **Maps:** map pictures come from **OpenFreeMap**, on both Android and iPhone. It sees which map area is being loaded and your internet address, as any website would.
+- **Maps:** map pictures come from **OpenFreeMap**, on both Android and iPhone. It sees which map area is being loaded and your internet address, as any website would. The hill shading comes from Amazon Web Services' free public terrain tiles, which see the same (the map area, at a coarser level, and your internet address).
 - **Road routes for meets:** while a meet is being planned or edited, and when it is saved, its meeting point, stops,
   pass-through points and finish are sent to OSRM's public route server (`router.project-osrm.org`)
   to work out the road between them. Nothing about you or where you are is sent, only those places.
+- **Speed cameras:** when a convoy starts, the shape of its route (not your position) is sent to the
+  public **Overpass API** (`overpass-api.de`, run by volunteers in Germany) to find the speed cameras
+  on it in OpenStreetMap. Like any website, it also sees your internet address.
 - **Turn-by-turn directions:** only if you turn on directions in a convoy. **Your current position and
   direction of travel** and the places still ahead (the next stops and the finish) are sent to the public **Valhalla**
   route server run by FOSSGIS (`valhalla1.openstreetmap.de`, servers in Germany). This happens when

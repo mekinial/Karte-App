@@ -42,14 +42,48 @@ anything not picked is guessed from the car's name ("red Mazda MX-5": a red conv
 the convoy as a "look" message when it joins and every two minutes. A car whose look hasn't arrived
 is drawn in the shape its car name suggests, in grey; older apps ignore "look" messages. Watching
 with directions but not driving in the convoy, you're a blue navigation arrow. The route line gets
-bolder as you zoom in. (The iPhone map still shows badges until it moves to MapLibre.)
+bolder as you zoom in. Cars are drawn at 55% of their picture zoomed out, 72% at street level and
+85% close up (`carScale`), so they don't cover the road or each other.
+
+Made for people who drive for fun:
+- **Kerbs on the corners.** Every bend still ahead (the road turning 45° or more within about 60 m;
+  `Route.bends` in the shared code) gets red-and-white kerbs along the route's edges, as on a race
+  track, so a twisty stretch shows from far off. The route previews on the meet list and meet page
+  show them too, so you can see how twisty a drive is before you join.
+- **Hills and valleys.** The styles shade the terrain (hillshade), so mountain and hill roads read as
+  such. Elevation comes from the free public terrain tiles on AWS Open Data (Mapzen's Terrarium
+  format, no key), loaded only up to zoom 12.
+- **A car stopped up the road.** Every car already shares its speed, so when a convoy car ahead is
+  stopped or crawling, the cars behind get a yellow note ("🐢 Aisha has stopped, 1.2 km ahead"), a
+  buzz, and a pop-up on the car screen, before they come round a blind corner onto it. No traffic
+  service is used (`SlowTraffic` in the shared code). Rules: under 20 km/h counts as slow; a car
+  that braked from 80 km/h or more within 30 s counts after 8 s (longer than a hairpin), any other
+  after 45 s (longer than most lights). You're told about anything 150 m to 2 minutes ahead at
+  your speed (at least 3 km; about 6.7 km at 200 km/h), only while you're doing 30 km/h or more.
+  The note says what is known, not "traffic": it may be a queue, a crash or a photo stop.
+- **A sudden stop.** When a car brakes very hard to a near standstill, its own phone sends that at
+  once (not with its next position), and the cars behind get a red note ("⚠️ Aisha stopped
+  suddenly, 800 m ahead"), three buzzes, and a pop-up on the car screen that replaces any other.
+  It takes about 2–4 s: one GPS fix and the network. Rules (`SuddenStopDetector`): the car was
+  doing 50 km/h or more, is now under 10 km/h, and lost the speed at 4 m/s² (about 0.4 g) or more,
+  compared with any GPS speed in the last 8 s. Braking hard for a corner or a hairpin doesn't end
+  under 10 km/h, so spirited driving doesn't set it off; an ordinary stop at lights is about half
+  that braking. It shows whatever your own speed, up to 2 minutes ahead at your speed (at least
+  3 km), and goes once that car is doing 30 km/h again, or after 5 minutes. The phone's motion
+  sensor isn't used: potholes, kerbs and a loose mount would set it off. Older apps ignore it.
+- **Speed cameras.** Fixed cameras on the route, from OpenStreetMap (`SpeedCameras`), show as 📷
+  pins, and a yellow note warns of the next one ("📷 Speed camera 400 m ahead · 90 km/h") from
+  800 m away, or 25 s at your speed if that's further (about 1.4 km at 200 km/h). Only cameras within
+  25 m of the route count, and cameras within 150 m of each other (a pair, one per carriageway) show
+  as one. Mobile cameras aren't in OpenStreetMap, and a camera facing the other way may still show.
 
 Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
 `node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white
 streets, yellow main roads, orange motorways, green parks, blue water; at night a dark blue-grey
-with muted amber main roads. To change a colour, edit the palette in the script, run it, and commit
+with muted amber main roads, both with soft terrain shading. To change a colour, edit the palette in the script, run it, and commit
 both files. Credits: Liberty (MIT, OpenFreeMap) from OSM Liberty / OSM Bright (code BSD 3-Clause,
-design CC BY 4.0); map data © OpenStreetMap contributors (shown on the map).
+design CC BY 4.0); map data © OpenStreetMap contributors (shown on the map); terrain: Mapzen, AWS
+Open Data (shown on the map; sources include SRTM, GMTED, ETOPO1 and others).
 
 Notes:
 - Android uses MapLibre's **Vulkan** build. The OpenGL build crashed in the Android emulator's

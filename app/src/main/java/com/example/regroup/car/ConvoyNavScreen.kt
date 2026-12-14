@@ -27,6 +27,10 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
     private val renderer = ConvoyRadarRenderer()
     private var state: ConvoyState = ConvoySession.state.value
     private var shownStatus: String = statusText(state)
+    // The slow car last told about, so each one pops up once.
+    private var toldSlowCar: String? = state.slowAhead?.car?.id
+    // The sudden stop last told about.
+    private var toldStop: Any? = state.suddenStopAhead?.stop
 
     init {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
@@ -40,6 +44,16 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
                         val text = newState.myPrompt ?: "Convoy split: ${newState.statusDetail}"
                         CarToast.makeText(carContext, text ?: newState.statusTitle, CarToast.LENGTH_LONG).show()
                     }
+                    val stop = newState.suddenStopAhead
+                    if (stop != null && stop.stop != toldStop) {
+                        CarToast.makeText(carContext, stop.text, CarToast.LENGTH_LONG).show()
+                    }
+                    toldStop = stop?.stop
+                    val slow = newState.slowAhead
+                    if (slow != null && slow.car.id != toldSlowCar && !justSplit && stop == null) {
+                        CarToast.makeText(carContext, slow.text, CarToast.LENGTH_LONG).show()
+                    }
+                    toldSlowCar = slow?.car?.id
                     renderer.render(newState) // the drawing updates every tick
                     val text = statusText(newState)
                     if (text != shownStatus) { // the template only when its words change

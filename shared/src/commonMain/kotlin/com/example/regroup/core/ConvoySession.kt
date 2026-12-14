@@ -37,6 +37,8 @@ object ConvoySession {
     private val attempt = MutableStateFlow(0)
     private val trip = TripRecorder { Clock.System.now().toEpochMilliseconds() }
     private val attendance = AttendanceTracker()
+    // Speed cameras for the last route asked about: its points, and the cameras (null while fetching).
+    @Volatile private var cameras: Pair<List<LatLng>, List<SpeedCamera>?>? = null
 
     /** True while showing a convoy with real drivers. */
     val isLive: Boolean get() = mode != Mode.DEMO
@@ -62,6 +64,7 @@ object ConvoySession {
         if (mode == Mode.DEMO) {
             ConvoySimulator.start()
             follow(ConvoySimulator.state)
+            fetchCameras(ConvoySimulator.current().route)
         }
     }
 
@@ -75,6 +78,7 @@ object ConvoySession {
         val mine = attempt.value + 1
         attempt.value = mine
         leaveLive()
+        fetchCameras(meet.route)
         val cloud = MeetStore.cloud
         if (meet.demo || cloud == null || !MeetStore.account.value.online) {
             mode = Mode.DEMO
@@ -208,12 +212,29 @@ object ConvoySession {
     fun watch(onChange: (ConvoyState) -> Unit): Watcher =
         Watcher(sharedScope.launch { state.collect { onChange(it) } })
 
+    /** Asks once per route for its speed cameras; they're added to the state as it comes in. */
+    private fun fetchCameras(route: Route) {
+        if (cameras?.first == route.points) return
+        cameras = route.points to null
+        sharedScope.launch {
+            val found = SpeedCameras.fetch(route) ?: return@launch
+            if (cameras?.first != route.points) return@launch // another route since
+            cameras = route.points to found
+            _state.value = withCameras(_state.value)
+        }
+    }
+
+    private fun withCameras(s: ConvoyState): ConvoyState {
+        val (points, found) = cameras ?: return s
+        return if (found != null && s.cameras !== found && s.route.points == points) s.copy(cameras = found) else s
+    }
+
     private fun follow(source: StateFlow<ConvoyState>) {
         following?.cancel()
-        _state.value = trip.record(source.value)
+        _state.value = trip.record(withCameras(source.value))
         following = sharedScope.launch {
             source.collect {
-                _state.value = trip.record(it)
+                _state.value = trip.record(withCameras(it))
                 noteAttendance(it)
             }
         }

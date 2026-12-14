@@ -44,6 +44,8 @@ object ConvoySimulator {
     private val regroupSecondsLeft = MutableStateFlow(0)
     private val tick = MutableStateFlow(0)
     private val demoReported = MutableStateFlow(false)
+    // When each simulated car started going slow, in simulated ms (see SlowTraffic).
+    private val slowWatch = MutableStateFlow(SlowTraffic.Watch())
 
     /** The latest state. Swift reads this instead of the StateFlow. */
     fun current(): ConvoyState = _state.value
@@ -65,6 +67,7 @@ object ConvoySimulator {
     fun startConvoy(meet: Meet) {
         regroupSecondsLeft.value = 0
         demoReported.value = false
+        slowWatch.value = SlowTraffic.Watch()
         tick.value = 0
         _state.value = stateFor(meet, ConvoyPhase.GATHERING)
         start()
@@ -251,7 +254,10 @@ object ConvoySimulator {
                 speedKmh = speed,
             )
         }
-        var next = s.copy(cars = cars)
+        // Simulated time runs SPEED_UP times faster, so the car stuck at the lights counts as slow traffic.
+        val simNow = (tick * 1000 * SPEED_UP).toLong()
+        slowWatch.update { w -> cars.fold(w) { m, car -> SlowTraffic.track(m, car.id, car.speedKmh, simNow) } }
+        var next = s.copy(cars = cars, slowCarIds = SlowTraffic.slowIds(slowWatch.value, simNow))
         next = withDemoReport(next)
         next = next.copy(reports = RoadReports.prune(next.reports, now(), next.carsInOrder.lastOrNull()?.metersAlongRoute))
         return if (!wasAllArrived && next.allArrived) {
