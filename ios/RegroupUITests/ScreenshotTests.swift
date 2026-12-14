@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// Walks through the main iPhone screens with the practice meets and saves a screenshot of each.
@@ -119,6 +120,68 @@ final class ScreenshotTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// The road-warning drill on a practice drive (ConvoySimulator), with you driving in the convoy:
+    /// the leader stops suddenly (red note), then later slows right down ahead (slowdown note).
+    func testRoadWarnings() {
+        joinPracticeDrive()
+        let stop = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'stopped suddenly'")).firstMatch
+        if stop.waitForExistence(timeout: 120) {
+            sleep(1)
+            snap("05d Sudden stop ahead")
+        }
+        let slow = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'is down to'")).firstMatch
+        if slow.waitForExistence(timeout: 120) {
+            sleep(1)
+            snap("05e Slowdown ahead")
+        }
+    }
+
+    /// The CarPlay map at a car screen's shape (CarScreenPreview), during the same drill.
+    /// CarPlay's own buttons and alerts are drawn by the car, so they aren't in these pictures.
+    func testCarPlayMap() {
+        app.launchEnvironment["KARTE_CARPLAY_PREVIEW"] = "1"
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        joinPracticeDrive()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(12) // everyone checks in (about 12 s) and the convoy sets off
+        snap("C1 CarPlay map, driving")
+        // The red note isn't on this screen, so the drill is waited for by time: the leader stops
+        // about 27 s after setting off and stays stopped for 15 s.
+        sleep(28)
+        snap("C2 CarPlay map, leader stopped")
+        sleep(30)
+        snap("C3 CarPlay map, later")
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Driving for a while with nothing tapped, while the iPhone build films the screen (iphone.yml),
+    /// to check the cars and the camera move smoothly. Skipped in the main screenshot run.
+    func testDrivingVideo() {
+        joinPracticeDrive()
+        sleep(50)
+    }
+
+    /// Says Going to the practice meet and starts its convoy, with the simulator's location well
+    /// away from the route so your car drives with the others instead of sitting where the GPS is.
+    private func joinPracticeDrive() {
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 1.2834, longitude: 103.70))
+        addTeardownBlock { XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 1.2834, longitude: 103.8607)) }
+        app.launch()
+        app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
+        sleep(1)
+        let going = app.buttons["Going"].firstMatch
+        if going.waitForExistence(timeout: 3) {
+            if !going.isHittable { app.swipeUp() }
+            going.tap()
+            sleep(1)
+        }
+        let start = app.buttons["Start convoy"].firstMatch
+        if !start.isHittable { app.swipeUp() }
+        start.tap()
+        sleep(3)
+        app.tap() // lets the permission monitor answer a prompt, if one is showing
     }
 
     /// Opens the picker whose label contains [label] and chooses [place]; false if it isn't there.

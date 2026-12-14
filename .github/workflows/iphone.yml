@@ -91,7 +91,28 @@ jobs:
             -scheme Regroup \
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
-            -resultBundlePath ../Screenshots.xcresult | tee ../ui-tests.log
+            -resultBundlePath ../Screenshots.xcresult \
+            -skip-testing:RegroupUITests/ScreenshotTests/testDrivingVideo | tee ../ui-tests.log
+
+      # A short film of a practice drive, to check the cars and the camera move smoothly.
+      # The simulator has no graphics card, so it may look a little less smooth than a phone.
+      - name: Film a practice drive
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p screenshots
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force screenshots/driving.mp4 &
+          FILMING=$!
+          sleep 2
+          cd ios
+          xcodebuild test-without-building \
+            -project Regroup.xcodeproj \
+            -scheme Regroup \
+            -destination "id=$UDID" \
+            -derivedDataPath ../DerivedData \
+            -only-testing:RegroupUITests/ScreenshotTests/testDrivingVideo > ../video-test.log 2>&1 || true
+          kill -INT $FILMING
+          wait $FILMING || true
+          ls -la ../screenshots/driving.mp4 || true
 
       - name: Show why the screen tests failed
         if: failure()
@@ -136,6 +157,7 @@ jobs:
             echo
             echo "From commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME}), run $GITHUB_RUN_NUMBER. Made by the iPhone build on GitHub's Mac."
             echo
+            if [ -f driving.mp4 ]; then echo "### Driving video"; echo; echo "[driving.mp4](driving.mp4)"; echo; fi
             for f in *.png; do echo "### ${f%.png}"; echo; echo "<img src=\"$(echo "$f" | sed 's/ /%20/g')\" width=\"320\">"; echo; done
           } > README.md
           git init -q

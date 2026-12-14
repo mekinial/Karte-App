@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
  *
  * A convoy started from a meet begins by gathering: cars turn up at the meeting point one by one
  * and are counted. It sets off when everyone is there or when someone taps Set off. One car gets
- * stuck at lights for a while so the regroup alert fires. End convoy stops everything, including
+ * stuck at lights for a while so the regroup alert fires, and a short drill shows the sudden-stop
+ * and slowdown warnings (see drillStep). End convoy stops everything, including
  * your location.
  *
  * Replace the simulated cars with [LiveConvoy] once there is a backend (docs/BACKEND.md).
@@ -35,6 +36,7 @@ object ConvoySimulator {
     private const val REGROUP_SPEED_KMH = 30.0
     private const val CAR_SPACING_METERS = 80.0
     private const val SECONDS_BETWEEN_ARRIVALS = 2
+    private const val DRILL_AT_METERS = 2500.0
 
     // The demo shown on the car screens before anyone opens a meet: already on the road.
     private val _state = MutableStateFlow(departed(stateFor(SampleMeets.sundayRun(0), ConvoyPhase.DRIVING)))
@@ -46,6 +48,9 @@ object ConvoySimulator {
     private val demoReported = MutableStateFlow(false)
     // When each simulated car started going slow, in simulated ms (see SlowTraffic).
     private val slowWatch = MutableStateFlow(SlowTraffic.Watch())
+    // The road-warning drill (see withDrill): which car, and ticks since it began (-1: not yet).
+    private val drillCarId = MutableStateFlow<String?>(null)
+    private val drillTick = MutableStateFlow(-1)
 
     /** The latest state. Swift reads this instead of the StateFlow. */
     fun current(): ConvoyState = _state.value
@@ -68,6 +73,8 @@ object ConvoySimulator {
         regroupSecondsLeft.value = 0
         demoReported.value = false
         slowWatch.value = SlowTraffic.Watch()
+        drillCarId.value = null
+        drillTick.value = -1
         tick.value = 0
         _state.value = stateFor(meet, ConvoyPhase.GATHERING)
         start()
@@ -167,6 +174,43 @@ object ConvoySimulator {
         )
     }
 
+    /** What the drill car (and the cars behind it, if set) drive at this tick. */
+    private class DrillMoment(val carKmh: Double, val behindKmh: Double?, val stoppedSuddenly: Boolean = false)
+
+    /**
+     * The road-warning drill, once per drive, so a practice drive shows the warnings a real one
+     * can give: when the first car that isn't yours is [DRILL_AT_METERS] in, it brakes hard to a stop
+     * and the cars behind it stop too (the red "stopped suddenly" note), then drives on. A little
+     * later it pushes on ahead and slows right down while the rest follow at 35 km/h, so the
+     * slowdown note shows while you close in. Null when the drill isn't running this tick.
+     */
+    private fun drillStep(s: ConvoyState): DrillMoment? {
+        var t = drillTick.value
+        if (t < 0) {
+            val car = s.carsInOrder.firstOrNull { it.id != s.myCarId } ?: return null
+            if (car.metersAlongRoute < DRILL_AT_METERS || car.metersAlongRoute > s.route.lengthMeters - 8000) return null
+            drillCarId.value = car.id
+            t = 0
+        }
+        drillTick.value = t + 1
+        return when (t) {
+            in 0 until 15 -> DrillMoment(0.0, 0.0, stoppedSuddenly = t == 0) // stopped, everyone behind waits
+            in 35 until 45 -> DrillMoment(95.0, null) // pushes on ahead
+            in 45 until 70 -> DrillMoment(15.0, 35.0) // slows right down; the rest close in carefully
+            else -> null
+        }
+    }
+
+    /** The drill car's sudden stop, as its phone would send it (see [SuddenStops]). */
+    private fun withDemoStop(s: ConvoyState): ConvoyState {
+        val car = s.cars.firstOrNull { it.id == drillCarId.value } ?: return s
+        val note = SuddenStops.note(SuddenStops.encode(car.metersAlongRoute))
+        return s.copy(
+            suddenStops = SuddenStops.add(s.suddenStops, SuddenStop(car.id, car.driver, car.metersAlongRoute, now())),
+            messages = (listOf("${car.driver.removeSuffix(" (leader)")}: $note") + s.messages).take(5),
+        )
+    }
+
     private fun now(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
     private fun stateFor(meet: Meet, phase: ConvoyPhase): ConvoyState {
@@ -239,12 +283,17 @@ object ConvoySimulator {
         if (regrouping) regroupSecondsLeft.update { (it - 1).coerceAtLeast(0) }
         val end = s.route.lengthMeters
         val wasAllArrived = s.allArrived
+        val drill = drillStep(s)
+        val drillCar = s.cars.firstOrNull { it.id == drillCarId.value }
 
         val cars = s.cars.mapIndexed { i, car ->
             val gpsControlled = car.id == MY_CAR_ID && s.myPositionFromGps
             val arrived = car.metersAlongRoute >= end
+            val behindDrillCar = drillCar != null && car.metersAlongRoute < drillCar.metersAlongRoute
             val speed = when {
                 gpsControlled || arrived -> 0.0
+                drill != null && car.id == drillCar?.id -> drill.carKmh
+                drill?.behindKmh != null && behindDrillCar -> drill.behindKmh
                 i == 3 && tick % 120 in 20..45 -> 0.0 // the 4th car gets stuck at a red light
                 regrouping && car.id !in cutOffIds -> REGROUP_SPEED_KMH
                 else -> 70.0 + (i % 3 - 1)
@@ -259,7 +308,11 @@ object ConvoySimulator {
         slowWatch.update { w -> cars.fold(w) { m, car -> SlowTraffic.track(m, car.id, car.speedKmh, simNow) } }
         var next = s.copy(cars = cars, slowCarIds = SlowTraffic.slowIds(slowWatch.value, simNow))
         next = withDemoReport(next)
-        next = next.copy(reports = RoadReports.prune(next.reports, now(), next.carsInOrder.lastOrNull()?.metersAlongRoute))
+        if (drill?.stoppedSuddenly == true) next = withDemoStop(next)
+        next = next.copy(
+            reports = RoadReports.prune(next.reports, now(), next.carsInOrder.lastOrNull()?.metersAlongRoute),
+            suddenStops = SuddenStops.prune(next.suddenStops, now(), next.cars),
+        )
         return if (!wasAllArrived && next.allArrived) {
             next.copy(messages = (listOf("Everyone has arrived at ${s.destinationName}") + s.messages).take(5))
         } else {
