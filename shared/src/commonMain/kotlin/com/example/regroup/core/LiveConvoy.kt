@@ -47,7 +47,9 @@ data class ConvoyMessage(
         const val REPORT = "report"
         /** The sender's car look, as [CarLook.encode] writes it. Older apps drop it (it isn't in their KINDS). */
         const val LOOK = "look"
-        val KINDS = setOf(CHAT, SET_OFF, END, REPORT, LOOK)
+        /** The sender braked hard to a stop (see [SuddenStops]). Older apps drop it (it isn't in their KINDS). */
+        const val STOP = "stop"
+        val KINDS = setOf(CHAT, SET_OFF, END, REPORT, LOOK, STOP)
     }
 }
 
@@ -184,6 +186,7 @@ class LiveConvoy(
     private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
     // When each car started going slow (see SlowTraffic), by this phone's clock.
     private val slowWatch = MutableStateFlow(SlowTraffic.Watch())
+    private val stopDetector = SuddenStopDetector()
     private val pacer = SendPacer()
     // Quick calls that failed to send, oldest first; retried when the signal is back.
     private val pending = MutableStateFlow<List<ConvoyMessage>>(emptyList())
@@ -268,7 +271,12 @@ class LiveConvoy(
      */
     fun refresh() {
         _state.update { s ->
-            withStaleness(s).let { it.copy(reports = RoadReports.prune(it.reports, clock(), it.carsInOrder.lastOrNull()?.metersAlongRoute)) }
+            withStaleness(s).let {
+                it.copy(
+                    reports = RoadReports.prune(it.reports, clock(), it.carsInOrder.lastOrNull()?.metersAlongRoute),
+                    suddenStops = SuddenStops.prune(it.suddenStops, clock(), it.cars),
+                )
+            }
         }
         if (pending.value.isNotEmpty()) scope.launch { flushPending() }
         sendLookIfDue()
@@ -316,7 +324,10 @@ class LiveConvoy(
         val update = PositionUpdate(me, myName, position, speedKmh, now)
         // Your own car moves on your screen with every fix; the convoy hears from you at the pacer's rate.
         onPosition(update)
-        if (pacer.shouldSend(now, position, speedKmh, s)) {
+        // A sudden stop goes out at once, with your position, so the cars behind are warned in seconds.
+        val suddenStop = !s.isGathering && stopDetector.update(now, speedKmh)
+        if (suddenStop) _state.value.myCar?.let { send(SuddenStops.encode(it.metersAlongRoute), ConvoyMessage.STOP) }
+        if (suddenStop || pacer.shouldSend(now, position, speedKmh, s)) {
             pacer.sent(now, position)
             scope.launch {
                 val ok = runCatching { backend.publish(convoyId, update) }.isSuccess
@@ -521,11 +532,17 @@ class LiveConvoy(
             return
         }
         _state.update { s ->
-            val text = if (m.kind == ConvoyMessage.REPORT) RoadReports.note(m.text) else m.text
+            val text = when (m.kind) {
+                ConvoyMessage.REPORT -> RoadReports.note(m.text)
+                ConvoyMessage.STOP -> SuddenStops.note(m.text)
+                else -> m.text
+            }
             val withNote = s.copy(messages = (listOf("${m.from}: $text") + s.messages).take(5))
             when (m.kind) {
                 ConvoyMessage.REPORT -> RoadReports.decode(m.from, m.text, m.atEpochMs)
                     ?.let { withNote.copy(reports = RoadReports.add(s.reports, it)) } ?: withNote
+                ConvoyMessage.STOP -> SuddenStops.decode(m.carId, m.from, m.text, m.atEpochMs)
+                    ?.let { withNote.copy(suddenStops = SuddenStops.add(s.suddenStops, it)) } ?: withNote
                 ConvoyMessage.SET_OFF -> if (s.isGathering) withoutNoShows(withNote.copy(phase = ConvoyPhase.DRIVING)) else withNote
                 ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false)
                 else -> withNote
@@ -555,7 +572,7 @@ class LiveConvoy(
                     )
                 }
             }
-            withStaleness(next)
+            withStaleness(next.copy(suddenStops = SuddenStops.prune(next.suddenStops, now, next.cars)))
         }
     }
 

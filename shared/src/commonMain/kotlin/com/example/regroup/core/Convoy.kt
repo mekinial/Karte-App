@@ -105,6 +105,8 @@ data class ConvoyState(
     val looks: Map<String, CarLook> = emptyMap(),
     /** Cars that have been crawling or stopped for a while (see [SlowTraffic]). */
     val slowCarIds: Set<String> = emptySet(),
+    /** Cars that braked hard to a stop and haven't moved off since (see [SuddenStops]). */
+    val suddenStops: List<SuddenStop> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: RegroupStatus =
@@ -375,11 +377,31 @@ data class ConvoyState(
             if (me.speedKmh < SlowTraffic.MY_MIN_KMH) return null
             val slow = cars
                 .filter { it.id != me.id && it.id in slowCarIds && it.id !in signalLostIds && it.metersAlongRoute < route.lengthMeters }
+                .filter { car -> suddenStops.none { it.carId == car.id } } // already shown, in red
                 .map { it to it.metersAlongRoute - me.metersAlongRoute }
                 .filter { (_, ahead) -> ahead >= SlowTraffic.MIN_METERS && ahead <= SlowTraffic.warnMeters(me.speedKmh) }
                 .sortedBy { it.second }
             val (car, ahead) = slow.firstOrNull() ?: return null
             return SlowAhead(car, ahead, slow.size - 1)
+        }
+
+    /**
+     * The nearest car ahead of you that braked hard to a stop, as far ahead as [SlowTraffic.warnMeters]
+     * for your speed. Shown whatever your own speed: you may be stopped at lights short of it.
+     * Null when you're only watching.
+     */
+    val suddenStopAhead: SuddenStopAhead?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || suddenStops.isEmpty()) return null
+            val me = myCar ?: return null
+            return suddenStops
+                .filter { it.carId != me.id }
+                .map { stop ->
+                    val at = cars.firstOrNull { it.id == stop.carId }?.metersAlongRoute ?: stop.metersAlongRoute
+                    SuddenStopAhead(stop, at - me.metersAlongRoute)
+                }
+                .filter { it.metersAhead > 0 && it.metersAhead <= SlowTraffic.warnMeters(me.speedKmh) }
+                .minByOrNull { it.metersAhead }
         }
 
     // --- Handing the drive to Waze or Google Maps ---

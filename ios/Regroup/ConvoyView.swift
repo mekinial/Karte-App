@@ -44,6 +44,10 @@ struct ConvoyView: View {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Brand.ended, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
+                if let stop = state.suddenStopAhead {
+                    // A car stopped suddenly ahead comes first, in red.
+                    RoadNote(text: stop.text, key: "stop-\(stop.stop.carId)-\(stop.stop.atEpochMs)", urgent: true)
+                }
                 if let ahead = state.reportAhead {
                     RoadNote(text: ahead.text, key: "\(ahead.report.kind.name)@\(ahead.report.metersAlongRoute)")
                 }
@@ -492,20 +496,29 @@ private struct ReportRow: View {
 
 /** The next report ahead of you, with a tap you can feel when a new one appears. */
 /// A note about the road ahead: a report, or slow traffic. It buzzes when [key] changes.
+/// In red when [urgent]: a car stopped suddenly ahead.
 private struct RoadNote: View {
     let text: String
     let key: String
+    var urgent = false
 
     var body: some View {
         Text(text)
             .font(.body.weight(.semibold))
-            .foregroundStyle(Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0))
+            .foregroundStyle(urgent ? Color.white : Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .onAppear { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
-            .onChange(of: key) { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+            .background(
+                urgent ? Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255) : Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .onAppear { buzz() }
+            .onChange(of: key) { buzz() }
             .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private func buzz() {
+        UINotificationFeedbackGenerator().notificationOccurred(urgent ? .error : .warning)
     }
 }
 
