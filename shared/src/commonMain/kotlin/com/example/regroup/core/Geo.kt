@@ -39,6 +39,9 @@ data class RoutePosition(val metersAlong: Double, val metersOffRoute: Double)
 /** A corner on a route, from [startMeters] to [endMeters] along it; [hairpin] when it nearly turns back on itself. */
 data class Bend(val startMeters: Double, val endMeters: Double, val hairpin: Boolean)
 
+/** How far kerbs run on before and after each corner, in metres, so the whole bend reads at a glance. */
+const val KERB_RUN = 25.0
+
 /** A convoy route as a line of points. Cars are placed on it by distance travelled. */
 class Route(val points: List<LatLng>) {
     init {
@@ -84,7 +87,7 @@ class Route(val points: List<LatLng>) {
     val bends: List<Bend> by lazy { findBends() }
 
     /** Each corner as a line, for drawing kerbs on a map of the whole route. */
-    val bendLines: List<List<LatLng>> get() = bends.map { slice(it.startMeters, it.endMeters) }.filter { it.size >= 2 }
+    val bendLines: List<List<LatLng>> get() = bends.map { slice(it.startMeters - KERB_RUN, it.endMeters + KERB_RUN) }.filter { it.size >= 2 }
 
     private fun findBends(): List<Bend> {
         val step = 10.0

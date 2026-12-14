@@ -156,13 +156,13 @@ internal fun routeLayers(prefix: String, source: String, color: String, casing: 
 internal fun kerbLayers(prefix: String, source: String, routeWidth: Float): List<Layer> = listOf(
     LineLayer("$prefix-white", source).withProperties(
         PropertyFactory.lineColor("#FFFFFF"),
-        PropertyFactory.lineWidth(zoomWidth(routeWidth + 9f)),
+        PropertyFactory.lineWidth(zoomWidth(routeWidth + 12f)),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
     ),
     LineLayer("$prefix-red", source).withProperties(
         PropertyFactory.lineColor(MapColors.KERB),
-        PropertyFactory.lineWidth(zoomWidth(routeWidth + 9f)),
-        PropertyFactory.lineDasharray(arrayOf(0.7f, 0.7f)),
+        PropertyFactory.lineWidth(zoomWidth(routeWidth + 12f)),
+        PropertyFactory.lineDasharray(arrayOf(0.5f, 0.5f)),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
     ),
 )

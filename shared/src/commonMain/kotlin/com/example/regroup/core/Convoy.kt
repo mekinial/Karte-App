@@ -255,8 +255,8 @@ data class ConvoyState(
     val bendLines: List<List<LatLng>>
         get() {
             val from = frontMeters ?: 0.0
-            return route.bends.filter { it.endMeters > from }
-                .map { route.slice(maxOf(it.startMeters, from), it.endMeters) }
+            return route.bends.filter { it.endMeters + KERB_RUN > from }
+                .map { route.slice(maxOf(it.startMeters - KERB_RUN, from), it.endMeters + KERB_RUN) }
                 .filter { it.size >= 2 }
         }
 
