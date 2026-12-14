@@ -326,7 +326,8 @@ private fun line(points: List<LatLng>): FeatureCollection = FeatureCollection.fr
     if (points.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lng, it.lat) }))) else emptyList(),
 )
 
-private class MapHolder(private val dark: Boolean, private val density: Float) {
+/** The convoy map's contents and camera, shared by the phone map and the car screen (car/CarMapSurface.kt). */
+internal class MapHolder(private val dark: Boolean, private val density: Float) {
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
@@ -337,6 +338,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
     private var top = 0
     private var bottom = 0
     private var left = 0
+    private var right = 0
     private var baseAttrLeft = -1 // the map's own left margins, before any side panel
     private var baseLogoLeft = 0
     private val badges = HashSet<String>()
@@ -355,10 +357,11 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         }
     }
 
-    fun insets(topPx: Int, bottomPx: Int, leftPx: Int = 0) {
+    fun insets(topPx: Int, bottomPx: Int, leftPx: Int = 0, rightPx: Int = 0) {
         top = topPx
         bottom = bottomPx
         left = leftPx
+        right = rightPx
         map?.uiSettings?.let { ui ->
             // OpenStreetMap's credit must stay readable: keep it just above the bottom panel.
             if (baseAttrLeft < 0) { baseAttrLeft = ui.attributionMarginLeft; baseLogoLeft = ui.logoMarginLeft }
@@ -376,7 +379,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
         this.map = map
         map.uiSettings.isCompassEnabled = false // the camera turns with the convoy by itself
         map.uiSettings.setAttributionTintColor(0xFF8A9096.toInt()) // the map credit, in a quiet grey
-        insets(top, bottom)
+        insets(top, bottom, left, right)
         map.uiSettings.isRotateGesturesEnabled = true
         map.uiSettings.isTiltGesturesEnabled = true
         map.addOnCameraMoveStartedListener { reason ->
@@ -577,7 +580,7 @@ private class MapHolder(private val dark: Boolean, private val density: Float) {
             .zoom(camera.zoom)
             .tilt(camera.pitch)
             .bearing(camera.heading ?: map.cameraPosition.bearing)
-            .padding(left.toDouble(), top.toDouble(), 0.0, bottom.toDouble())
+            .padding(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble())
             .build()
         map.moveCamera(CameraUpdateFactory.newCameraPosition(position))
     }

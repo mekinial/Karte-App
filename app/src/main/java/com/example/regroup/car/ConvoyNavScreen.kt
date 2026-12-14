@@ -11,20 +11,23 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.regroup.TurnByTurn
 import com.example.regroup.core.ConvoySession
 import com.example.regroup.core.ConvoyState
 import com.example.regroup.core.RegroupStatus
 import kotlinx.coroutines.launch
 
 /**
- * The dashboard screen: the convoy drawn on the car display, the regroup status
+ * The dashboard screen: the convoy on its 3D map on the car display (CarMapSurface), the regroup status
  * at the top, and a few big buttons. Nothing here needs reading or typing while driving.
  */
 class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
-    private val renderer = ConvoyRadarRenderer()
+    private val surface = CarMapSurface(carContext)
     private var state: ConvoyState = ConvoySession.state.value
     private var shownStatus: String = statusText(state)
     // The slow car last told about, so each one pops up once.
@@ -33,9 +36,13 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
     private var toldStop: Any? = state.suddenStopAhead?.stop
 
     init {
-        carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
+        carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) = surface.release()
+        })
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { TurnByTurn.guidance.collect { surface.guide(it) } } // with directions on, the map follows your car
                 ConvoySession.state.collect { newState ->
                     val justSplit = state.isTogether && !newState.isTogether
                     state = newState
@@ -54,7 +61,7 @@ class ConvoyNavScreen(carContext: CarContext) : Screen(carContext) {
                         CarToast.makeText(carContext, slow.text, CarToast.LENGTH_LONG).show()
                     }
                     toldSlowCar = slow?.car?.id
-                    renderer.render(newState) // the drawing updates every tick
+                    surface.show(newState) // the map updates every tick
                     val text = statusText(newState)
                     if (text != shownStatus) { // the template only when its words change
                         shownStatus = text
