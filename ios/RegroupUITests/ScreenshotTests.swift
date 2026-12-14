@@ -156,6 +156,13 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Driving for a while with nothing tapped, while the iPhone build films the screen (iphone.yml),
+    /// to check the cars and the camera move smoothly. Skipped in the main screenshot run.
+    func testDrivingVideo() {
+        joinPracticeDrive()
+        sleep(50)
+    }
+
     /// Says Going to the practice meet and starts its convoy, with the simulator's location well
     /// away from the route so your car drives with the others instead of sitting where the GPS is.
     private func joinPracticeDrive() {
