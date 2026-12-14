@@ -123,6 +123,10 @@ struct ConvoyView: View {
             Button(ending.confirm, role: .destructive) { ConvoySession.shared.endConvoy() }
             Button(ending.cancel, role: .cancel) {}
         }
+        .overlay {
+            // The screenshot run's look at the CarPlay map (see CarScreenPreview).
+            if CarScreenPreview.on { CarScreenPreview(state: state) }
+        }
         .onAppear {
             // Starts while a live convoy is still joining too, so sharing begins even if you leave this screen first.
             if ConvoySession.shared.wantsLocation() { location.start() }
