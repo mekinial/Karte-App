@@ -1,13 +1,12 @@
 # Karte: convoy app starter (iPhone + CarPlay, Android + Android Auto)
 
-The app is called **Karte**. Some code names inside still say "regroup" (folders, packages, the Xcode
-project); users never see them. The app id the stores know is `com.mekinial.karte` on both phones.
+The app is called **Karte**. The app id the stores know is `com.mekinial.karte` on both phones.
 
 ## How it's laid out
 
 | Folder | What it is | Built with |
 | --- | --- | --- |
-| `shared/` | Logic used by both apps: meets and RSVPs, route maths, the regroup check, the live and fake convoys | Kotlin Multiplatform |
+| `shared/` | Logic used by both apps: meets and RSVPs, route maths, the split check, the live and fake convoys | Kotlin Multiplatform |
 | `ios/` | iPhone app (SwiftUI) and CarPlay screen | Swift, Xcode (Mac only) |
 | `app/` | Android app (Jetpack Compose) and Android Auto screen | Kotlin, Android Studio |
 | `.github/workflows/build.yml` | Builds and tests both apps on GitHub on every push | GitHub Actions |
@@ -21,15 +20,15 @@ project); users never see them. The app id the stores know is `com.mekinial.kart
   Organisers can create a meet (name, day and time, start, a stop, finish, car limit, notes).
 - **Convoy screen:** a map of the convoy (your car in blue, cut-off cars in red, cars that
   lost signal in grey), a green or red banner saying whether the convoy is together, how far
-  you are from the finish, buttons for Regroup, Need fuel, Need a stop, **Open in Waze** and
+  you are from the finish, buttons for Need fuel, Need a stop, Pulled over, **Open in Waze** and
   **Open in Google Maps**. Your own car follows the phone's GPS when you are on the route.
 - **Arrival:** cars that reach the finish are counted as arrived, not cut off.
 - **Live convoy, ready for a backend** (`shared/.../LiveConvoy.kt`): see `docs/BACKEND.md`.
 - **Car screens (CarPlay and Android Auto):** the convoy drawn on the dashboard (leader at
-  the top, cut-off cars in red), the regroup status, and Regroup, Fuel and **Maps** buttons.
+  the top, cut-off cars in red), whether the convoy is together, and Fuel, Pulled over and **Maps** buttons.
   Maps hands the drive to Waze or Google Maps. CarPlay also pops up an alert when the
   convoy splits.
-- **Regroup check** (`shared/.../Convoy.kt`): the convoy counts as split when any car is
+- **Split check** (`shared/.../Convoy.kt`): the convoy counts as split when any car is
   more than 600 m behind the car in front. Tests are in `shared/src/commonTest`.
 - **Fake convoy** (`shared/.../ConvoySimulator.kt`): the cars of whoever is going drive the meet route in
   Singapore at 4x speed; one gets stuck at lights every two minutes.
@@ -38,7 +37,7 @@ project); users never see them. The app id the stores know is `com.mekinial.kart
 
 1. Install Xcode, Java 17 and XcodeGen (`brew install xcodegen`).
 2. From this folder: `./gradlew :shared:assembleSharedDebugXCFramework`
-3. `cd ios && xcodegen generate && open Regroup.xcodeproj`
+3. `cd ios && xcodegen generate && open Karte.xcodeproj`
 4. Run on an iPhone simulator. For the car screen: in the Simulator, I/O > External
    Displays > CarPlay.
 5. On a real iPhone you need an Apple developer account ($99 a year). On a real car,
@@ -56,7 +55,7 @@ project); users never see them. The app id the stores know is `com.mekinial.kart
 ## Convoy flow (v1)
 
 - **Gathering:** a convoy started from a meet waits at the meeting point and counts cars in ("4 of 6 here"). Your phone checks you in when GPS puts you within 150 m. It sets off when everyone is there, or when someone taps Set off now.
-- **Regroup rule:** the convoy splits when a gap is over 600 m or would take over 90 s to close. The leader gets a "slow down or pull over" prompt on the phone, and a heads-up on Android Auto and CarPlay.
+- **Split rule:** the convoy splits when a gap is over 600 m or would take over 90 s to close. The leader gets a "slow down or pull over" prompt on the phone, and a heads-up on Android Auto and CarPlay.
 - **Quick calls:** Need fuel, Need a stop, Pulled over (phone and car screens).
 - **Hand-off:** Waze goes to the next stop (it takes one place). Google Maps goes through every stop still ahead, then the finish.
 - **End convoy** stops the convoy and switches location off. The meet page says when location is shared.

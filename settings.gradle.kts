@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Regroup"
+rootProject.name = "Karte"
 include(":app")
 include(":shared")

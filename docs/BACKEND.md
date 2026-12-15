@@ -115,8 +115,8 @@ against the `realtime.messages` policies:
 
 - `LiveBackendTest` runs two guest "phones" through a real convoy: both counted at the meeting point,
   the split, a quick call, the organiser ending it, then it deletes its meet. It needs the internet,
-  so it runs only with `REGROUP_LIVE_TEST=1`:
-  `REGROUP_LIVE_TEST=1 ./gradlew :shared:testDebugUnitTest --tests '*LiveBackendTest*'` (about a minute;
+  so it runs only with `KARTE_LIVE_TEST=1`:
+  `KARTE_LIVE_TEST=1 ./gradlew :shared:testDebugUnitTest --tests '*LiveBackendTest*'` (about a minute;
   it gives up after 5 minutes and still deletes its test accounts)
 - To check the rules by hand, sign up a guest with `POST /auth/v1/signup` and call the REST API with
   its token. A second "driver" can join a convoy from the command line through the Realtime REST

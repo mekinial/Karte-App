@@ -5,7 +5,7 @@ plugins {
 
 android {
     // The app id the stores know (com.mekinial.karte). The code package keeps its old name; users never see it.
-    namespace = "com.example.regroup"
+    namespace = "com.mekinial.karte"
     compileSdk = 37
 
     defaultConfig {

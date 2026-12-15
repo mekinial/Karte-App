@@ -1,0 +1,260 @@
+package com.mekinial.karte
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.mekinial.karte.core.ConvoySession
+import com.mekinial.karte.core.LatLng
+import com.mekinial.karte.core.EndConvoyText
+import com.mekinial.karte.core.LocationNotice
+import com.mekinial.karte.core.LocationUse
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Keeps the phone's location going with the screen off or while Waze or Google Maps is in front,
+ * for one of two reasons ([LocationUse]):
+ *
+ * - Sharing: from Start convoy until you end or leave it ([ConvoySession.wantsLocation]), your position is
+ *   sent to the convoy. The notification names the convoy and has an End convoy / Leave convoy button
+ *   ([EndConvoyText], by role).
+ * - Directions only: in-app turn-by-turn is on but you're only watching the convoy. Nothing is sent
+ *   to anyone; the service just keeps the app allowed to use the location (Ferrostar's own GPS
+ *   listener in [TurnByTurn]) and to speak. The notification says "Directions to …".
+ *
+ * Android requires a visible notification for this. When both apply, it says sharing. The service
+ * stops itself as soon as neither does: the convoy ends, directions are closed, or you leave.
+ */
+class LocationShareService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var manager: LocationManager? = null
+    private var intervalMs = 0L
+    private var use: LocationUse? = null
+    private var watching = false
+    /** The newest start: stopping with it (not plain stopSelf) never cancels a start that came after. */
+    private var latestStartId = 0
+    private val listener = LocationListener { location: Location ->
+        // Only ever sends while sharing: directions for a watcher never reach the convoy.
+        if (!LocationNotice.sendsToConvoy(use)) return@LocationListener
+        _gotFix.value = true
+        ConvoySession.updateMyPosition(LatLng(location.latitude, location.longitude))
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
+        when (intent?.action) {
+            // No "are you sure?" here, unlike the convoy screen: a notification button can't ask without
+            // opening the app, and this is the way to stop sharing your location from anywhere, so it
+            // must work in one step. It is already two deliberate moves (pull down, tap), not a stray
+            // tap on the map, and it reads "Leave convoy" for anyone who isn't the organiser.
+            ACTION_END -> {
+                ConvoySession.endConvoy()
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            // The service stops by itself below if nothing else needs the location.
+            ACTION_STOP_DIRECTIONS -> {
+                TurnByTurn.stop()
+                if (!watching) stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+        createChannel()
+        val now = currentNotice()
+        // Started with startForegroundService, so Android needs startForeground even if nothing needs the
+        // location any more by now. Then it says plain "Directions", never "Sharing", and stops at once.
+        if (!enterForeground(now ?: (LocationUse.DIRECTIONS to LocationNotice.text(LocationUse.DIRECTIONS, "", ""))) || now == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (!watching) {
+            watching = true
+            // Why the location is needed now; stop as soon as nothing needs it, however that came about
+            // (End on this phone, the organiser, the car screen, directions closed, or another convoy).
+            scope.launch {
+                uses().collect { now ->
+                    use = now
+                    when (now) {
+                        null -> stopSelf(latestStartId)
+                        LocationUse.SHARING -> if (manager == null) startUpdates(ConvoySession.gpsIntervalMs())
+                        // Directions get their fixes from their own listener; this one would only send them.
+                        LocationUse.DIRECTIONS -> stopUpdates()
+                    }
+                }
+            }
+            // The notification names the convoy you're sharing with, or where directions lead.
+            scope.launch {
+                notices().collect { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(it)) }
+            }
+            // Ask the GPS for fixes less often while gathering or stopped, to save battery.
+            scope.launch {
+                ConvoySession.state.map { ConvoySession.gpsIntervalMs() }.distinctUntilChanged().collect { ms ->
+                    if (use == LocationUse.SHARING && manager != null && ms != intervalMs) startUpdates(ms)
+                }
+            }
+        }
+        _running.value = true
+        return START_NOT_STICKY
+    }
+
+    /** Only reached as the short service from [enterForeground]'s fallback, which stops at once anyway. */
+    override fun onTimeout(startId: Int) {
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        stopUpdates()
+        scope.cancel()
+        _running.value = false
+        super.onDestroy()
+    }
+
+    /**
+     * Shows the notification as a location foreground service. If Android refuses (no location
+     * permission by now), it still has to be shown once, as a short service that needs no permission,
+     * or Android ends the app for not calling startForeground; the caller then stops the service.
+     */
+    private fun enterForeground(notice: Pair<LocationUse, LocationNotice.Text>): Boolean {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(notice), type)
+            true
+        } catch (e: Exception) {
+            runCatching {
+                val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(notice), fallback)
+            }
+            false
+        }
+    }
+
+    private fun uses(): Flow<LocationUse?> =
+        combine(ConvoySession.state, TurnByTurn.guidance) { _, guide -> LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation) }
+            .distinctUntilChanged()
+
+    private fun notices(): Flow<Pair<LocationUse, LocationNotice.Text>> =
+        combine(ConvoySession.state, TurnByTurn.guidance) { state, guide ->
+            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button) }
+        }.filterNotNull().distinctUntilChanged()
+
+    private fun currentNotice(): Pair<LocationUse, LocationNotice.Text>? {
+        val guide = TurnByTurn.guidance.value
+        return LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)
+            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button) }
+    }
+
+    @SuppressLint("MissingPermission") // started only once permission is granted
+    private fun startUpdates(ms: Long) {
+        val first = manager == null
+        val m = manager ?: getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        m.removeUpdates(listener)
+        manager = m
+        intervalMs = ms
+        listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { runCatching { m.isProviderEnabled(it) }.getOrDefault(false) }
+            .forEach { provider ->
+                m.requestLocationUpdates(provider, ms, 5f, listener, Looper.getMainLooper())
+                if (first) m.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
+            }
+    }
+
+    private fun stopUpdates() {
+        manager?.removeUpdates(listener)
+        manager = null
+        intervalMs = 0L
+        _gotFix.value = false
+    }
+
+    private fun createChannel() {
+        val channel = NotificationChannel(CHANNEL, "Convoy location and directions", NotificationManager.IMPORTANCE_LOW)
+        channel.description = "Shown while your location is shared with a convoy, or used for directions with the screen off"
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    private fun notification(notice: Pair<LocationUse, LocationNotice.Text>) = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_stat_karte)
+        .setContentTitle(notice.second.title)
+        .setContentText(notice.second.text)
+        .setOngoing(true)
+        .setContentIntent(
+            PendingIntent.getActivity(
+                this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_CONVOY),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
+        .addAction(
+            0, notice.second.action,
+            if (notice.first == LocationUse.SHARING) {
+                PendingIntent.getService(
+                    this, 1, Intent(this, LocationShareService::class.java).setAction(ACTION_END),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            } else {
+                PendingIntent.getService(
+                    this, 2, Intent(this, LocationShareService::class.java).setAction(ACTION_STOP_DIRECTIONS),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            },
+        )
+        .build()
+
+    companion object {
+        private const val CHANNEL = "convoy_location"
+        private const val NOTIFICATION_ID = 7
+        private const val ACTION_END = "com.mekinial.karte.END_CONVOY"
+        private const val ACTION_STOP_DIRECTIONS = "com.mekinial.karte.STOP_DIRECTIONS"
+
+        private val _running = MutableStateFlow(false)
+        private val _gotFix = MutableStateFlow(false)
+        val running: StateFlow<Boolean> = _running
+        val gotFix: StateFlow<Boolean> = _gotFix
+
+        /**
+         * Call while the app is on screen (Android 12+ refuses to start it from the background, and
+         * Android 14+ needs the location permission first; background location is never needed).
+         * It works out by itself whether to share or only keep directions going, and stops itself.
+         */
+        fun start(context: Context) {
+            val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+            if (!granted) return
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, LocationShareService::class.java))
+            } catch (e: IllegalStateException) {
+                // The app wasn't on screen: directions still work while it is, as before.
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, LocationShareService::class.java))
+        }
+    }
+}

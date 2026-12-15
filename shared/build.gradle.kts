@@ -12,7 +12,7 @@ plugins {
 kotlin {
     // AGP 9 builds the Android side of a multiplatform module with its own plugin (one variant).
     android {
-        namespace = "com.example.regroup.shared"
+        namespace = "com.mekinial.karte.shared"
         compileSdk = 37
         minSdk = 26
         compilerOptions {
