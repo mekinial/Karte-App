@@ -261,6 +261,12 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             for id in DrivingMap.shared.quietLabelLayers {
                 style.layer(withIdentifier: id)?.isVisible = !calm
             }
+            // The buildings lie flat and fade, as on Waze; back in 3D at the meeting point and the finish.
+            for id in DrivingMap.shared.buildings3dLayers {
+                style.layer(withIdentifier: id)?.isVisible = !calm
+            }
+            (style.layer(withIdentifier: DrivingMap.shared.FLAT_BUILDINGS_LAYER) as? MLNFillStyleLayer)?.fillOpacity =
+                NSExpression(forConstantValue: calm ? DrivingMap.shared.FLAT_BUILDINGS_OPACITY_DRIVING : 1.0)
         }
 
         let markers = state.mapMarkers

@@ -588,6 +588,13 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
             labelsHidden = calm
             val shown = PropertyFactory.visibility(if (calm) Property.NONE else Property.VISIBLE)
             DrivingMap.quietLabelLayers.forEach { style.getLayer(it)?.setProperties(shown) }
+            // The buildings lie flat and fade, as on Waze; back in 3D at the meeting point and the finish.
+            DrivingMap.buildings3dLayers.forEach {
+                style.getLayer(it)?.setProperties(PropertyFactory.visibility(if (calm) Property.NONE else Property.VISIBLE))
+            }
+            style.getLayer(DrivingMap.FLAT_BUILDINGS_LAYER)?.setProperties(
+                PropertyFactory.fillOpacity(if (calm) DrivingMap.FLAT_BUILDINGS_OPACITY_DRIVING.toFloat() else 1f),
+            )
         }
         style.getLayer("karte-convoy-casing")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE_CASING else MapColors.SPREAD_CASING))
         val markers = state.mapMarkers

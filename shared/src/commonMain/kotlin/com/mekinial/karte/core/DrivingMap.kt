@@ -1,9 +1,9 @@
 package com.mekinial.karte.core
 
 /**
- * How the convoy map looks once the convoy is on the road: calm, as in driving apps like Waze. Names of
- * shops, buildings, bus stops, water and neighbourhoods are hidden, so the road names, the route and
- * the cars stand out. The ids are layers of Karte's own map styles (app/src/main/assets/map, built by
+ * How the convoy map looks once the convoy is on the road: calm and flat, as in driving apps like Waze.
+ * Names of shops, buildings, bus stops, water and neighbourhoods are hidden, and the 3D buildings lie
+ * down flat and fade, so the road names, the route and the cars stand out. The ids are layers of Karte's own map styles (app/src/main/assets/map, built by
  * tools/map-style/build-styles.mjs); a test checks they are still there.
  */
 object DrivingMap {
@@ -12,6 +12,13 @@ object DrivingMap {
         "water_name_point_label", "water_name_line_label", "waterway_line_label",
         "label_other",
     )
+
+    /** The 3D buildings: the style's own, and the one Karte adds when a style has none. */
+    val buildings3dLayers: List<String> = listOf("building-3d", "karte-buildings-3d")
+
+    /** The flat building outlines, shown faded while driving in place of the 3D ones. */
+    const val FLAT_BUILDINGS_LAYER = "building"
+    const val FLAT_BUILDINGS_OPACITY_DRIVING = 0.45
 
     /** Hidden only while driving: at the meeting point, shops and landmarks help people find each other. */
     fun hidesLabels(phase: ConvoyPhase): Boolean = phase == ConvoyPhase.DRIVING
