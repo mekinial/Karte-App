@@ -1,0 +1,282 @@
+package com.mekinial.karte.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Clock
+import kotlin.concurrent.Volatile
+
+/**
+ * The convoy the screens show: a live convoy with real drivers for meets from the backend,
+ * or the simulated one for practice meets and when offline. The phone screen and the car
+ * screens (Android Auto, CarPlay) all read this, so they always agree.
+ */
+object ConvoySession {
+    private val _state = MutableStateFlow(ConvoySimulator.current())
+    val state: StateFlow<ConvoyState> = _state
+
+    private enum class Mode { DEMO, CONNECTING, LIVE }
+
+    @Volatile private var mode = Mode.DEMO
+    @Volatile private var live: LiveConvoy? = null
+    @Volatile private var liveId: String? = null
+    @Volatile private var channel: SupabaseConvoyBackend? = null
+    @Volatile private var following: Job? = null
+    // The meet whose convoy you started; null until Start convoy (the practice convoy at launch isn't one).
+    @Volatile private var runningMeetId: String? = null
+    @Volatile private var ticker: Job? = null
+    private val started = MutableStateFlow(false)
+    /** Counts Start and End taps, so a slow join that was replaced or cancelled is thrown away. */
+    private val attempt = MutableStateFlow(0)
+    private val trip = TripRecorder { Clock.System.now().toEpochMilliseconds() }
+    private val attendance = AttendanceTracker()
+    // Speed cameras for the last route asked about: its points, and the cameras (null while fetching).
+    @Volatile private var cameras: Pair<List<LatLng>, List<SpeedCamera>?>? = null
+
+    /** True while showing a convoy with real drivers. */
+    val isLive: Boolean get() = mode != Mode.DEMO
+
+    /**
+     * Whether this phone should be sharing its location now: while joining a live convoy, and while
+     * your car is in a convoy that hasn't ended. Both phones start and stop location sharing from this.
+     */
+    fun wantsLocation(): Boolean = mode == Mode.CONNECTING || _state.value.let { it.myCarId != null && !it.isEnded }
+
+    /** True while the convoy you started for [meetId] is running: its page then offers a way back instead of a restart. */
+    fun isRunning(meetId: String): Boolean = runningMeetId == meetId && !_state.value.isEnded
+
+    /** True while a convoy you started is running, so the meet list can offer a way back to it. */
+    fun isAnyRunning(): Boolean = runningMeetId != null && !_state.value.isEnded
+
+    /** The latest state. Swift reads this instead of the StateFlow. */
+    fun current(): ConvoyState = _state.value
+
+    /** Makes sure something is showing: the practice convoy, if no convoy has been started. */
+    fun start() {
+        if (!started.compareAndSet(expect = false, update = true)) return
+        if (mode == Mode.DEMO) {
+            ConvoySimulator.start()
+            follow(ConvoySimulator.state)
+            fetchCameras(ConvoySimulator.current().route)
+        }
+    }
+
+    /** Starts (or joins) [meet]'s convoy, live when the meet is from the backend. */
+    fun startConvoy(meet: Meet) {
+        started.value = true
+        runningMeetId = meet.id
+        following?.cancel() // before the reset, so a late update from the old convoy can't land in the new trip
+        trip.reset()
+        attendance.reset()
+        val mine = attempt.value + 1
+        attempt.value = mine
+        leaveLive()
+        fetchCameras(meet.route)
+        val cloud = MeetStore.cloud
+        if (meet.demo || cloud == null || !MeetStore.account.value.online) {
+            mode = Mode.DEMO
+            ConvoySimulator.startConvoy(meet)
+            follow(ConvoySimulator.state)
+            return
+        }
+        mode = Mode.CONNECTING
+        following?.cancel()
+        _state.value = placeholder(meet, ConvoyPhase.GATHERING, "Joining the convoy…")
+        sharedScope.launch {
+            try {
+                // Use the latest answers, so everyone going is counted at the meeting point.
+                val latest = cloud.meet(meet.id) ?: meet
+                val id = cloud.startConvoy(meet.id)
+                val backend = cloud.joinConvoy(id)
+                val convoy = LiveConvoy(
+                    convoyId = id,
+                    meet = latest,
+                    backend = backend,
+                    scope = sharedScope,
+                    clock = { Clock.System.now().toEpochMilliseconds() },
+                    myCarId = cloud.userId,
+                    myName = MeetStore.myName(),
+                    leaderCarId = latest.organiserId.ifEmpty { null },
+                    startPhase = ConvoyPhase.GATHERING,
+                    maxGapSeconds = 90.0,
+                    endInBackend = { cloud.endConvoy(id) },
+                    isEndedInBackend = { cloud.convoyEnded(id) },
+                    latestGoing = { cloud.meet(meet.id)?.going.orEmpty() },
+                    myLook = MyCarLook.current(),
+                )
+                // Installed on the main thread, where Start and End taps run, so they can't interleave.
+                val kept = withContext(Dispatchers.Main) {
+                    // Gone stale: the driver left, or started another convoy, while this one connected.
+                    if (mine != attempt.value || mode != Mode.CONNECTING) return@withContext false
+                    live = convoy
+                    liveId = id
+                    channel = backend
+                    convoy.start()
+                    follow(convoy.state)
+                    ticker = sharedScope.launch {
+                        while (isActive) {
+                            delay(5_000)
+                            convoy.refresh()
+                        }
+                    }
+                    mode = Mode.LIVE
+                    true
+                }
+                if (!kept) runCatching { backend.leave() }
+            } catch (e: Throwable) {
+                if (mine != attempt.value) return@launch
+                mode = Mode.DEMO
+                _state.value = placeholder(meet, ConvoyPhase.ENDED, "Couldn't join the live convoy: ${plain(e)}")
+            }
+        }
+    }
+
+    /** Feeds a GPS fix to the convoy. Returns false when it isn't used (see [LiveConvoy.updateMyPosition]). */
+    fun updateMyPosition(position: LatLng): Boolean = when (mode) {
+        Mode.LIVE -> live?.updateMyPosition(position) ?: false
+        Mode.CONNECTING -> false
+        Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
+    }
+
+    /**
+     * How often the phone's GPS should give a fix right now (ms): slower while gathering or
+     * stopped, to save battery. The location code asks again whenever the convoy changes.
+     */
+    fun gpsIntervalMs(): Long = when (mode) {
+        Mode.LIVE -> live?.let { SendPacer.gpsIntervalMs(it.state.value, it.mySpeedKmh) } ?: 2_000L
+        else -> 2_000L
+    }
+
+    fun sendQuickCall(text: String) {
+        live?.takeIf { mode == Mode.LIVE }?.sendQuickCall(text)
+            ?: ConvoySimulator.sendQuickCall(MeetStore.myName(), text)
+    }
+
+    /** Reports police, a hazard… where your car is, to this convoy only. */
+    fun report(kind: ReportKind) {
+        live?.takeIf { mode == Mode.LIVE }?.report(kind)
+            ?: ConvoySimulator.report(MeetStore.myName(), kind)
+    }
+
+    fun setOff() {
+        live?.takeIf { mode == Mode.LIVE }?.setOff() ?: ConvoySimulator.setOff()
+    }
+
+    /** Stops sharing your location. A leader's End ends the convoy for everyone. */
+    fun endConvoy() {
+        val convoy = live
+        if (mode == Mode.LIVE && convoy != null) {
+            noteAttendance(convoy.state.value) // the last stretch to the finish counts
+            val forEveryone = convoy.end()
+            val backend = channel
+            val shown = attempt.value
+            sharedScope.launch {
+                // The leader.s LiveConvoy ends it in the backend, then tells everyone; wait for that to go out.
+                if (forEveryone) withTimeoutOrNull(15_000) { convoy.awaitEnd() } else delay(500)
+                convoy.stop()
+                runCatching { backend?.leave() }
+                if (forEveryone && !convoy.endedForEveryone && shown == attempt.value) {
+                    val s = _state.value
+                    _state.value = s.copy(messages = (listOf(END_FAILED) + s.messages).take(5))
+                }
+            }
+            ticker?.cancel()
+            live = null
+            channel = null
+            liveId = null
+            mode = Mode.DEMO
+            // Keep showing the ended state rather than jumping back to the practice convoy.
+            following?.cancel()
+            _state.value = trip.record(convoy.state.value)
+        } else if (mode == Mode.CONNECTING) {
+            attempt.value = attempt.value + 1 // the join still under way is dropped when it finishes
+            mode = Mode.DEMO
+            _state.value = trip.record(_state.value.copy(phase = ConvoyPhase.ENDED))
+        } else {
+            ConvoySimulator.endConvoy()
+        }
+    }
+
+    /** Watches every new state, on a background thread. For Swift. */
+    fun watch(onChange: (ConvoyState) -> Unit): Watcher =
+        Watcher(sharedScope.launch { state.collect { onChange(it) } })
+
+    /** Asks once per route for its speed cameras; they're added to the state as it comes in. */
+    private fun fetchCameras(route: Route) {
+        if (cameras?.first == route.points) return
+        cameras = route.points to null
+        sharedScope.launch {
+            val found = SpeedCameras.fetch(route) ?: return@launch
+            if (cameras?.first != route.points) return@launch // another route since
+            cameras = route.points to found
+            _state.value = withCameras(_state.value)
+        }
+    }
+
+    private fun withCameras(s: ConvoyState): ConvoyState {
+        val (points, found) = cameras ?: return s
+        return if (found != null && s.cameras !== found && s.route.points == points) s.copy(cameras = found) else s
+    }
+
+    private fun follow(source: StateFlow<ConvoyState>) {
+        following?.cancel()
+        _state.value = trip.record(withCameras(source.value))
+        following = sharedScope.launch {
+            source.collect {
+                _state.value = trip.record(withCameras(it))
+                noteAttendance(it)
+            }
+        }
+    }
+
+    /**
+     * Records your drive for the organiser's Past drives: once you're driving with a live convoy,
+     * and when you reach the finish. Retried a few times on a weak signal.
+     */
+    private fun noteAttendance(s: ConvoyState) {
+        val id = liveId ?: return // practice convoys aren't recorded
+        val cloud = MeetStore.cloud ?: return
+        for (step in attendance.steps(s)) {
+            sharedScope.launch {
+                repeat(5) { tries ->
+                    if (runCatching { cloud.recordAttendance(id, step == AttendanceTracker.Step.ARRIVED) }.isSuccess) return@launch
+                    delay(15_000L * (tries + 1))
+                }
+            }
+        }
+    }
+
+    private fun leaveLive() {
+        val convoy = live ?: return
+        convoy.stop()
+        ticker?.cancel()
+        val backend = channel
+        sharedScope.launch { runCatching { backend?.leave() } }
+        live = null
+        channel = null
+        liveId = null
+    }
+
+    /** Shown to the organiser when End couldn't reach the others. */
+    const val END_FAILED = "No signal: the others weren't told the convoy ended. They can tap End, or it ends by itself after 12 hours"
+
+    private fun placeholder(meet: Meet, phase: ConvoyPhase, note: String) = ConvoyState(
+        route = meet.route,
+        cars = emptyList(),
+        maxGapMeters = 600.0,
+        messages = listOf(note),
+        title = meet.title,
+        destinationName = meet.destination.name,
+        phase = phase,
+        meetingPointName = meet.meetingPoint.name,
+        stops = meet.stops,
+        via = meet.via,
+    )
+}

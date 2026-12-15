@@ -22,8 +22,8 @@ or go without the late ones.
 
 **Drive together**
 Every car shows on one live map, with the road ahead in green. If the convoy spreads out, the line
-turns amber; if a car falls too far behind, everyone sees who and by how much, and the leader can
-call a regroup at the next safe stop. Quick buttons tell the group you need fuel, a stop, or that
+turns amber; if a car falls too far behind, everyone sees who and by how much, and the leader is told to
+slow down or pull over. Quick buttons tell the group you need fuel, a stop, or that
 you've pulled over.
 
 **Turn-by-turn included**

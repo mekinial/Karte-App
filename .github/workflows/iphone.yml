@@ -76,8 +76,8 @@ jobs:
           cd ios
           set -o pipefail
           xcodebuild build-for-testing \
-            -project Regroup.xcodeproj \
-            -scheme Regroup \
+            -project Karte.xcodeproj \
+            -scheme Karte \
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= | tee ../build.log
@@ -87,12 +87,12 @@ jobs:
           cd ios
           set -o pipefail
           xcodebuild test-without-building \
-            -project Regroup.xcodeproj \
-            -scheme Regroup \
+            -project Karte.xcodeproj \
+            -scheme Karte \
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
             -resultBundlePath ../Screenshots.xcresult \
-            -skip-testing:RegroupUITests/ScreenshotTests/testDrivingVideo | tee ../ui-tests.log
+            -skip-testing:KarteUITests/ScreenshotTests/testDrivingVideo | tee ../ui-tests.log
 
       # A short film of a practice drive, to check the cars and the camera move smoothly.
       # The simulator has no graphics card, so it may look a little less smooth than a phone.
@@ -105,14 +105,22 @@ jobs:
           sleep 2
           cd ios
           xcodebuild test-without-building \
-            -project Regroup.xcodeproj \
-            -scheme Regroup \
+            -project Karte.xcodeproj \
+            -scheme Karte \
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
-            -only-testing:RegroupUITests/ScreenshotTests/testDrivingVideo > ../video-test.log 2>&1 || true
+            -only-testing:KarteUITests/ScreenshotTests/testDrivingVideo > ../video-test.log 2>&1 || true
           kill -INT $FILMING
           wait $FILMING || true
-          ls -la ../screenshots/driving.mp4 || true
+          # GitHub refuses files over 100 MB, so shrink the film (macOS's own avconvert), and leave it
+          # out if it's still too big, rather than losing all the screenshots.
+          cd ../screenshots
+          if [ -f driving.mp4 ]; then
+            avconvert --source driving.mp4 --preset Preset960x540 --output driving-small.mp4 --replace > /dev/null 2>&1 \
+              && mv driving-small.mp4 driving.mp4 || rm -f driving-small.mp4
+            if [ "$(stat -f%z driving.mp4)" -gt 90000000 ]; then echo "::warning title=Driving video::too big to publish"; rm driving.mp4; fi
+            ls -la driving.mp4 || true
+          fi
 
       - name: Show why the screen tests failed
         if: failure()

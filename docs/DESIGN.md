@@ -7,7 +7,7 @@
   (and gathering), grey = ended or no signal. Amber is never used for plain selection.
 - **Dark mode follows the phone**. Many meets happen at night, so the dark theme ("asphalt" greys)
   is a first-class look, not an afterthought, and the map switches to a dark style too.
-- Colours live in one place per platform: `app/.../Theme.kt` (Android) and `ios/Regroup/Brand.swift`
+- Colours live in one place per platform: `app/.../Theme.kt` (Android) and `ios/Karte/Brand.swift`
   (iPhone). Shared bits (date tile, tags, driver initials, route timeline) are in
   `app/.../DesignBits.kt` and `Brand.swift`.
 - **Thumb reach**: the main action of each screen (Start convoy, Set off, Create meet) sits at the bottom. On the meet page, Start convoy and Invite are pinned there on both phones.
@@ -184,7 +184,7 @@ bottom. `ConvoyState.viewCenterMeters` and `viewSpanMeters` drive both phones' c
 
 ## Quick calls you can feel and see
 
-Regroup, Fuel, Stop and Pulled over each carry an icon (🔄 ⛽ ☕ ⚠️) so they can be found without
+Fuel, Stop and Pulled over each carry an icon (⛽ ☕ 🅿️) so they can be found without
 reading. They are taller (64 dp / 52 pt), and after a tap the button turns green and reads "✓ Sent"
 for two seconds, on top of the buzz, so a driver knows it went without looking twice.
 
@@ -230,7 +230,7 @@ scenic route the convoy screen says "Karte and Google Maps follow it, Waze takes
 At the end of a drive, under the trip card: a small preview and "Share recap". It makes a
 1080 × 1350 picture (the portrait shape social apps show uncropped): the meet's name and date, the
 route drawn on a dark green panel with the part the convoy drove in bright green, the headline, four
-figures (distance, time, cars, regroups) and "Driven together with Karte" with the app's three dots.
+figures (distance, time, cars, splits) and "Driven together with Karte" with the app's three dots.
 The share sheet gets the picture and one line of text. Every shared drive is a small advert for
 Karte, which is the point. It is drawn by hand (Android Canvas, SwiftUI on iPhone) from TripRecap.kt,
 so both phones match, it needs no network, and it has no map tiles (which would need their credit)

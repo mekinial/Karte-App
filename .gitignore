@@ -8,9 +8,9 @@ captures/
 .kotlin/
 
 # Made by XcodeGen from ios/project.yml
-ios/Regroup.xcodeproj/
-ios/Regroup/Info.plist
-ios/Regroup/Regroup.entitlements
+ios/Karte.xcodeproj/
+ios/Karte/Info.plist
+ios/Karte/Karte.entitlements
 xcuserdata/
 
 # Java crash logs (they list this PC's folders and settings)

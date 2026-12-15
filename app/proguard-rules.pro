@@ -15,7 +15,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keepclasseswithmembers class ** { kotlinx.serialization.KSerializer serializer(...); }
--keep class com.example.regroup.core.**$$serializer { *; }
+-keep class com.mekinial.karte.core.**$$serializer { *; }
 
 # Ktor and Supabase load engines and plugins by name.
 -keep class io.ktor.** { *; }

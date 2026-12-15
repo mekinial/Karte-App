@@ -1,6 +1,6 @@
-# XcodeGen spec: on a Mac, run `xcodegen generate` in this folder to make Regroup.xcodeproj.
+# XcodeGen spec: on a Mac, run `xcodegen generate` in this folder to make Karte.xcodeproj.
 # Build the shared Kotlin code first: `./gradlew :shared:assembleSharedDebugXCFramework` from the repo root.
-name: Regroup
+name: Karte
 options:
   bundleIdPrefix: com.mekinial
   deploymentTarget:
@@ -26,16 +26,16 @@ settings:
     # Placeholder icon (three cars on a road), the same as Android's. Replace with the real one.
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
-  Regroup:
+  Karte:
     type: application
     platform: iOS
     sources:
-      - Regroup
+      - Karte
       # Karte's day and night map styles, shared with the Android app.
       - path: ../app/src/main/assets/map
         buildPhase: resources
     info:
-      path: Regroup/Info.plist
+      path: Karte/Info.plist
       properties:
         CFBundleDisplayName: Karte
         UILaunchScreen: {}
@@ -70,7 +70,7 @@ targets:
               - UISceneConfigurationName: CarPlay
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
     entitlements:
-      path: Regroup/Regroup.entitlements
+      path: Karte/Karte.entitlements
       properties:
         # CarPlay navigation apps need Apple's approval before this works on a real car.
         com.apple.developer.carplay-maps: true
@@ -91,16 +91,16 @@ targets:
     # Runs the screenshot test with the app (Product > Test in Xcode, or the GitHub build).
     scheme:
       testTargets:
-        - RegroupUITests
-  RegroupUITests:
+        - KarteUITests
+  KarteUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - RegroupUITests
+      - KarteUITests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mekinial.karte.uitests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
-      - target: Regroup
+      - target: Karte
