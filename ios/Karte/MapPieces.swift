@@ -100,10 +100,20 @@ enum MapInk {
         )
     }
 
-    /// A road line with a darker casing under it, so it reads over busy streets and 3D buildings.
+    /// A road line with a darker casing under it, so it reads over busy streets and 3D buildings. With a
+    /// [glow] strength, a soft blurred halo of the same colour spreads under it (the convoy map's route).
     /// Returns the two layers (casing, line), already added to the style.
     @discardableResult
-    static func addRouteLayers(_ style: MLNStyle, id: String, source: MLNSource, color: String, casing: String, width: Double) -> (MLNLineStyleLayer, MLNLineStyleLayer) {
+    static func addRouteLayers(_ style: MLNStyle, id: String, source: MLNSource, color: String, casing: String, width: Double, glow: Double? = nil) -> (MLNLineStyleLayer, MLNLineStyleLayer) {
+        if let glow {
+            let halo = MLNLineStyleLayer(identifier: "\(id)-glow", source: source)
+            halo.lineColor = NSExpression(forConstantValue: ui(color))
+            halo.lineWidth = zoomWidth(width + DrivingMap.shared.GLOW_EXTRA_WIDTH)
+            halo.lineBlur = zoomWidth(DrivingMap.shared.GLOW_BLUR)
+            halo.lineOpacity = NSExpression(forConstantValue: glow)
+            round(halo)
+            style.addLayer(halo)
+        }
         let under = MLNLineStyleLayer(identifier: "\(id)-casing", source: source)
         under.lineColor = NSExpression(forConstantValue: ui(casing))
         under.lineWidth = zoomWidth(width + 4)

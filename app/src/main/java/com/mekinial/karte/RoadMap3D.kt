@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.mekinial.karte.core.Car
 import com.mekinial.karte.core.CarLook
 import com.mekinial.karte.core.ConvoyState
+import com.mekinial.karte.core.DrivingMap
 import com.mekinial.karte.core.LatLng
 import com.mekinial.karte.core.MapMotion
 import com.mekinial.karte.core.MarkerKind
@@ -131,8 +132,21 @@ internal fun addBuildings3D(style: Style, dark: Boolean) {
     )
 }
 
-/** A road line with a darker casing under it, so it reads over busy streets and 3D buildings. */
-internal fun routeLayers(prefix: String, source: String, color: String, casing: String, width: Float): List<Layer> = listOf(
+/**
+ * A road line with a darker casing under it, so it reads over busy streets and 3D buildings. With a
+ * [glow] strength, a soft blurred halo of the same colour spreads under it (the convoy map's route).
+ */
+internal fun routeLayers(prefix: String, source: String, color: String, casing: String, width: Float, glow: Float? = null): List<Layer> = listOfNotNull(
+    glow?.let {
+        LineLayer("$prefix-glow", source).withProperties(
+            PropertyFactory.lineColor(color),
+            PropertyFactory.lineWidth(zoomWidth(width + DrivingMap.GLOW_EXTRA_WIDTH.toFloat())),
+            PropertyFactory.lineBlur(zoomWidth(DrivingMap.GLOW_BLUR.toFloat())),
+            PropertyFactory.lineOpacity(it),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
+    },
     LineLayer("$prefix-casing", source).withProperties(
         PropertyFactory.lineColor(casing),
         PropertyFactory.lineWidth(zoomWidth(width + 4f)),
@@ -338,6 +352,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
     private var guide = TurnByTurn.Guidance()
     private var navShown: List<LatLng>? = null
     private var markersShown: List<RouteMarker>? = null
+    private var labelsHidden: Boolean? = null
     private var userMovedAt = 0L
     private var top = 0
     private var bottom = 0
@@ -422,6 +437,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         }
         map.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
             style = loaded
+            labelsHidden = null
             // No fade-in when labels are placed: the cars and their names are redrawn every frame, and a
             // name fading in from nothing each time could stay invisible (seen on the car screen).
             loaded.transition = TransitionOptions(300, 0, false)
@@ -454,7 +470,8 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         )
         // Kerbs on the corners still ahead, under the route, so a twisty stretch shows from afar.
         kerbLayers("karte-bends", BENDS_SOURCE, 6f).forEach(style::addLayer)
-        routeLayers("karte-ahead", AHEAD_SOURCE, MapColors.ROUTE, MapColors.ROUTE_CASING, 6f).forEach(style::addLayer)
+        val glow = DrivingMap.glowOpacity(dark).toFloat()
+        routeLayers("karte-ahead", AHEAD_SOURCE, MapColors.ROUTE, MapColors.ROUTE_CASING, 6f, glow).forEach(style::addLayer)
         style.addLayer(
             SymbolLayer("karte-ahead-arrows", AHEAD_SOURCE).withProperties(
                 PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
@@ -468,7 +485,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         )
         // The stretch of road the convoy covers, from the last car to the front: a wider line whose
         // colour says at a glance whether the group is together (green) or spread out (amber).
-        routeLayers("karte-convoy", CONVOY_SOURCE, MapColors.ROUTE, MapColors.ROUTE_CASING, 9f).forEach(style::addLayer)
+        routeLayers("karte-convoy", CONVOY_SOURCE, MapColors.ROUTE, MapColors.ROUTE_CASING, 9f, glow).forEach(style::addLayer)
         // Your turn-by-turn directions, in blue (your colour), over the convoy route.
         style.addLayer(
             LineLayer("karte-directions", NAV_SOURCE).withProperties(
@@ -564,6 +581,14 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         style.getSourceAs<GeoJsonSource>(BENDS_SOURCE)?.setGeoJson(linesGeoJson(state.bendLines))
         val together = state.isTogether
         style.getLayer("karte-convoy")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
+        style.getLayer("karte-convoy-glow")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
+        // On the road, shop, building and water names go, so road names, the route and the cars stand out.
+        val calm = DrivingMap.hidesLabels(state.phase)
+        if (labelsHidden != calm) {
+            labelsHidden = calm
+            val shown = PropertyFactory.visibility(if (calm) Property.NONE else Property.VISIBLE)
+            DrivingMap.quietLabelLayers.forEach { style.getLayer(it)?.setProperties(shown) }
+        }
         style.getLayer("karte-convoy-casing")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE_CASING else MapColors.SPREAD_CASING))
         val markers = state.mapMarkers
         if (markersShown != markers) {
