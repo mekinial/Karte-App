@@ -54,6 +54,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     /// Car pictures already given to the style, by name.
     private var images = Set<String>()
     private var markersShown: [RouteMarker]?
+    private var labelsHidden: Bool?
     private var directionsShown: [CLLocationCoordinate2D] = []
     private var userMovedAt = Date.distantPast
 
@@ -105,6 +106,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         self.style = style
+        labelsHidden = nil
         addLayers(style)
         if let state { show(state, guidance: guidance) }
     }
@@ -118,6 +120,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
     private func addLayers(_ style: MLNStyle) {
         MapInk.addBuildings3D(style, dark: dark)
+        MapInk.addLandmarks(style, dark: dark)
         var source: [String: MLNShapeSource] = [:]
         for id in Self.sources {
             let s = MLNShapeSource(identifier: id, shape: nil, options: nil)
@@ -137,7 +140,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
         // Kerbs on the corners still ahead, under the route, so a twisty stretch shows from afar.
         MapInk.addKerbLayers(style, id: "karte-bends", source: source["karte-bends"]!, routeWidth: 6)
-        MapInk.addRouteLayers(style, id: "karte-ahead", source: source["karte-ahead"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 6)
+        let glow = DrivingMap.shared.glowOpacity(dark: dark)
+        MapInk.addRouteLayers(style, id: "karte-ahead", source: source["karte-ahead"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 6, glow: glow)
         let arrows = MLNSymbolStyleLayer(identifier: "karte-ahead-arrows", source: source["karte-ahead"]!)
         arrows.symbolPlacement = NSExpression(forConstantValue: "line")
         arrows.symbolSpacing = NSExpression(forConstantValue: 90)
@@ -150,7 +154,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
         // The stretch of road the convoy covers, from the last car to the front: a wider line whose
         // colour says at a glance whether the group is together (green) or spread out (amber).
-        MapInk.addRouteLayers(style, id: "karte-convoy", source: source["karte-convoy"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 9)
+        MapInk.addRouteLayers(style, id: "karte-convoy", source: source["karte-convoy"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 9, glow: glow)
 
         // Your turn-by-turn directions, in blue (your colour), over the convoy route.
         let directions = MLNLineStyleLayer(identifier: "karte-directions", source: source["karte-directions"]!)
@@ -249,6 +253,23 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             NSExpression(forConstantValue: MapInk.ui(together ? MapInk.route : MapInk.spread))
         (style.layer(withIdentifier: "karte-convoy-casing") as? MLNLineStyleLayer)?.lineColor =
             NSExpression(forConstantValue: MapInk.ui(together ? MapInk.routeCasing : MapInk.spreadCasing))
+        (style.layer(withIdentifier: "karte-convoy-glow") as? MLNLineStyleLayer)?.lineColor =
+            NSExpression(forConstantValue: MapInk.ui(together ? MapInk.route : MapInk.spread))
+        // On the road, shop, building and water names go, so road names, the route and the cars stand out.
+        let calm = DrivingMap.shared.hidesLabels(phase: state.phase)
+        if labelsHidden != calm {
+            labelsHidden = calm
+            for id in DrivingMap.shared.quietLabelLayers {
+                style.layer(withIdentifier: id)?.isVisible = !calm
+            }
+            // The buildings lie flat and fade, as on Waze; back in 3D at the meeting point and the finish.
+            for id in DrivingMap.shared.buildings3dLayers {
+                style.layer(withIdentifier: id)?.isVisible = !calm
+            }
+            style.layer(withIdentifier: DrivingMap.shared.LANDMARKS_LAYER)?.isVisible = calm
+            (style.layer(withIdentifier: DrivingMap.shared.FLAT_BUILDINGS_LAYER) as? MLNFillStyleLayer)?.fillOpacity =
+                NSExpression(forConstantValue: calm ? DrivingMap.shared.FLAT_BUILDINGS_OPACITY_DRIVING : 1.0)
+        }
 
         let markers = state.mapMarkers
         if markersShown != markers {

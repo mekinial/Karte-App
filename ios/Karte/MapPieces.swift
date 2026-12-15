@@ -100,10 +100,20 @@ enum MapInk {
         )
     }
 
-    /// A road line with a darker casing under it, so it reads over busy streets and 3D buildings.
+    /// A road line with a darker casing under it, so it reads over busy streets and 3D buildings. With a
+    /// [glow] strength, a soft blurred halo of the same colour spreads under it (the convoy map's route).
     /// Returns the two layers (casing, line), already added to the style.
     @discardableResult
-    static func addRouteLayers(_ style: MLNStyle, id: String, source: MLNSource, color: String, casing: String, width: Double) -> (MLNLineStyleLayer, MLNLineStyleLayer) {
+    static func addRouteLayers(_ style: MLNStyle, id: String, source: MLNSource, color: String, casing: String, width: Double, glow: Double? = nil) -> (MLNLineStyleLayer, MLNLineStyleLayer) {
+        if let glow {
+            let halo = MLNLineStyleLayer(identifier: "\(id)-glow", source: source)
+            halo.lineColor = NSExpression(forConstantValue: ui(color))
+            halo.lineWidth = zoomWidth(width + DrivingMap.shared.GLOW_EXTRA_WIDTH)
+            halo.lineBlur = zoomWidth(DrivingMap.shared.GLOW_BLUR)
+            halo.lineOpacity = NSExpression(forConstantValue: glow)
+            round(halo)
+            style.addLayer(halo)
+        }
         let under = MLNLineStyleLayer(identifier: "\(id)-casing", source: source)
         under.lineColor = NSExpression(forConstantValue: ui(casing))
         under.lineWidth = zoomWidth(width + 4)
@@ -121,6 +131,27 @@ enum MapInk {
     static func round(_ layer: MLNLineStyleLayer) {
         layer.lineCap = NSExpression(forConstantValue: "round")
         layer.lineJoin = NSExpression(forConstantValue: "round")
+    }
+
+    /// A few famous landmarks' names, faint, for while the convoy drives (the shop and building names are
+    /// hidden then). Starts hidden; the convoy map shows it on the road. As on Android (RoadMap3D.kt).
+    static func addLandmarks(_ style: MLNStyle, dark: Bool) {
+        guard let tiles = style.source(withIdentifier: "openmaptiles") else { return }
+        let d = DrivingMap.shared
+        let layer = MLNSymbolStyleLayer(identifier: d.LANDMARKS_LAYER, source: tiles)
+        layer.sourceLayerIdentifier = "poi"
+        layer.minimumZoomLevel = 13
+        layer.predicate = NSPredicate(format: "class IN %@ AND rank <= %d", d.landmarkClasses, Int(d.LANDMARK_MAX_RANK))
+        layer.text = NSExpression(format: "mgl_coalesce({name_en, name})")
+        layer.textFontNames = NSExpression(forConstantValue: ["Noto Sans Italic"])
+        layer.textFontSize = NSExpression(forConstantValue: 12)
+        layer.maximumTextWidth = NSExpression(forConstantValue: 9)
+        layer.textColor = NSExpression(forConstantValue: ui(d.landmarkTextColor(dark: dark)))
+        layer.textHaloColor = NSExpression(forConstantValue: ui(d.landmarkHaloColor(dark: dark)))
+        layer.textHaloWidth = NSExpression(forConstantValue: 1.5)
+        layer.textOpacity = NSExpression(forConstantValue: d.LANDMARK_TEXT_OPACITY)
+        layer.isVisible = false
+        style.addLayer(layer)
     }
 
     /// Raises the style's buildings into 3D, unless the style already does.
