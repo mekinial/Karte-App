@@ -120,6 +120,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
     private func addLayers(_ style: MLNStyle) {
         MapInk.addBuildings3D(style, dark: dark)
+        MapInk.addLandmarks(style, dark: dark)
         var source: [String: MLNShapeSource] = [:]
         for id in Self.sources {
             let s = MLNShapeSource(identifier: id, shape: nil, options: nil)
@@ -265,6 +266,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             for id in DrivingMap.shared.buildings3dLayers {
                 style.layer(withIdentifier: id)?.isVisible = !calm
             }
+            style.layer(withIdentifier: DrivingMap.shared.LANDMARKS_LAYER)?.isVisible = calm
             (style.layer(withIdentifier: DrivingMap.shared.FLAT_BUILDINGS_LAYER) as? MLNFillStyleLayer)?.fillOpacity =
                 NSExpression(forConstantValue: calm ? DrivingMap.shared.FLAT_BUILDINGS_OPACITY_DRIVING : 1.0)
         }

@@ -133,6 +133,36 @@ internal fun addBuildings3D(style: Style, dark: Boolean) {
 }
 
 /**
+ * A few famous landmarks' names, faint, for while the convoy drives (the shop and building names are
+ * hidden then). Starts hidden; the convoy map shows it on the road.
+ */
+internal fun addLandmarks(style: Style, dark: Boolean) {
+    if (style.getSource("openmaptiles") == null) return
+    style.addLayer(
+        SymbolLayer(DrivingMap.LANDMARKS_LAYER, "openmaptiles").withProperties(
+            PropertyFactory.textField(Expression.coalesce(Expression.get("name_en"), Expression.get("name"))),
+            PropertyFactory.textFont(arrayOf("Noto Sans Italic")),
+            PropertyFactory.textSize(12f),
+            PropertyFactory.textMaxWidth(9f),
+            PropertyFactory.textColor(DrivingMap.landmarkTextColor(dark)),
+            PropertyFactory.textHaloColor(DrivingMap.landmarkHaloColor(dark)),
+            PropertyFactory.textHaloWidth(1.5f),
+            PropertyFactory.textOpacity(DrivingMap.LANDMARK_TEXT_OPACITY.toFloat()),
+            PropertyFactory.visibility(Property.NONE),
+        ).apply {
+            sourceLayer = "poi"
+            minZoom = 13f
+            setFilter(
+                Expression.all(
+                    Expression.any(*DrivingMap.landmarkClasses.map { Expression.eq(Expression.get("class"), it) }.toTypedArray()),
+                    Expression.lte(Expression.toNumber(Expression.get("rank")), DrivingMap.LANDMARK_MAX_RANK),
+                ),
+            )
+        },
+    )
+}
+
+/**
  * A road line with a darker casing under it, so it reads over busy streets and 3D buildings. With a
  * [glow] strength, a soft blurred halo of the same colour spreads under it (the convoy map's route).
  */
@@ -452,6 +482,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
 
     private fun addLayers(style: Style) {
         addBuildings3D(style, dark)
+        addLandmarks(style, dark)
         listOf(DRIVEN_SOURCE, BENDS_SOURCE, AHEAD_SOURCE, CONVOY_SOURCE, MARKERS_SOURCE, CARS_SOURCE, NAV_SOURCE).forEach { style.addSource(GeoJsonSource(it)) }
         style.addImage("route-arrow", arrowBitmap(density))
         style.addImage("car-pointer", pointerBitmap(density), true)
@@ -592,6 +623,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
             DrivingMap.buildings3dLayers.forEach {
                 style.getLayer(it)?.setProperties(PropertyFactory.visibility(if (calm) Property.NONE else Property.VISIBLE))
             }
+            style.getLayer(DrivingMap.LANDMARKS_LAYER)?.setProperties(PropertyFactory.visibility(if (calm) Property.VISIBLE else Property.NONE))
             style.getLayer(DrivingMap.FLAT_BUILDINGS_LAYER)?.setProperties(
                 PropertyFactory.fillOpacity(if (calm) DrivingMap.FLAT_BUILDINGS_OPACITY_DRIVING.toFloat() else 1f),
             )

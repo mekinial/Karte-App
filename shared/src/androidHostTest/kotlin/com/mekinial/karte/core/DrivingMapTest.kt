@@ -28,6 +28,13 @@ class DrivingMapTest {
     }
 
     @Test
+    fun landmarksAreTheFewMostImportantPlaces() {
+        assertTrue(DrivingMap.LANDMARK_MAX_RANK in 1..5)
+        assertTrue("attraction" in DrivingMap.landmarkClasses)
+        assertFalse("shop" in DrivingMap.landmarkClasses)
+    }
+
+    @Test
     fun roadNamesStayOnTheMap() {
         assertEquals(emptyList(), DrivingMap.quietLabelLayers.filter { it.startsWith("highway") || it.startsWith("road") })
     }
