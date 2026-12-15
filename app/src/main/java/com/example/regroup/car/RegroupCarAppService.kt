@@ -1,6 +1,7 @@
 package com.example.regroup.car
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
@@ -24,8 +25,14 @@ class RegroupCarAppService : CarAppService() {
 }
 
 class ConvoySession : Session() {
+    private var screen: ConvoyNavScreen? = null
+
     override fun onCreateScreen(intent: Intent): Screen {
         ConvoySession.start()
-        return ConvoyNavScreen(carContext)
+        return ConvoyNavScreen(carContext).also { screen = it }
+    }
+
+    override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+        screen?.onCarDarkModeChanged()
     }
 }

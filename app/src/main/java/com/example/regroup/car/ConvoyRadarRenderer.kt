@@ -13,7 +13,7 @@ import com.example.regroup.core.formatDistance
 /**
  * Draws the convoy on the car display as a simple "radar": a vertical line with the
  * leader at the top and every car placed by its distance along the route.
- * Cars that are cut off are red. A real map (from a navigation SDK) replaces this later.
+ * Cars that are cut off are red. The fallback for a car screen the 3D map can't start on (CarMapSurface).
  */
 class ConvoyRadarRenderer : SurfaceCallback {
     @Volatile private var container: SurfaceContainer? = null
