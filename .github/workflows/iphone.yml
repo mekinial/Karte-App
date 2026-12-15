@@ -112,7 +112,15 @@ jobs:
             -only-testing:KarteUITests/ScreenshotTests/testDrivingVideo > ../video-test.log 2>&1 || true
           kill -INT $FILMING
           wait $FILMING || true
-          ls -la ../screenshots/driving.mp4 || true
+          # GitHub refuses files over 100 MB, so shrink the film (macOS's own avconvert), and leave it
+          # out if it's still too big, rather than losing all the screenshots.
+          cd ../screenshots
+          if [ -f driving.mp4 ]; then
+            avconvert --source driving.mp4 --preset Preset960x540 --output driving-small.mp4 --replace > /dev/null 2>&1 \
+              && mv driving-small.mp4 driving.mp4 || rm -f driving-small.mp4
+            if [ "$(stat -f%z driving.mp4)" -gt 90000000 ]; then echo "::warning title=Driving video::too big to publish"; rm driving.mp4; fi
+            ls -la driving.mp4 || true
+          fi
 
       - name: Show why the screen tests failed
         if: failure()
