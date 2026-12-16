@@ -107,6 +107,10 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         self.style = style
         labelsHidden = nil
+        // No fade-in when labels are placed: the cars and their names are redrawn every frame while the
+        // camera follows them, and a name fading in from nothing each time can stay invisible (seen on
+        // the CarPlay screen once the map zooms with speed). As on Android (RoadMap3D.kt).
+        style.performsPlacementTransitions = false
         addLayers(style)
         if let state { show(state, guidance: guidance) }
     }
