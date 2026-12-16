@@ -21,6 +21,9 @@ object DrivingMap {
     const val FLAT_BUILDINGS_LAYER = "building"
     const val FLAT_BUILDINGS_OPACITY_DRIVING = 0.45
 
+    /** How see-through a car is drawn while its phone has no signal (it stays where it was last seen). */
+    const val LOST_CAR_OPACITY = 0.6
+
     /** Karte's own layer of landmark names, shown faintly only while driving. */
     const val LANDMARKS_LAYER = "karte-landmarks"
     val landmarkClasses: List<String> = listOf("attraction", "museum", "stadium", "monument", "castle", "zoo")

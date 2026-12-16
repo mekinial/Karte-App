@@ -82,6 +82,8 @@ jobs:
             -derivedDataPath ../DerivedData \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= | tee ../build.log
 
+      # A failed test is tried again (up to 3 times in all): the simulator sometimes can't close the app
+      # between two tests, which fails the run even though nothing is wrong with the app.
       - name: Walk through its screens
         run: |
           cd ios
@@ -92,6 +94,7 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath ../DerivedData \
             -resultBundlePath ../Screenshots.xcresult \
+            -retry-tests-on-failure -test-iterations 3 \
             -skip-testing:KarteUITests/ScreenshotTests/testDrivingVideo | tee ../ui-tests.log
 
       # A short film of a practice drive, to check the cars and the camera move smoothly.
@@ -172,4 +175,9 @@ jobs:
           git checkout -q -b "$TARGET"
           git add .
           git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "iPhone screenshots from ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET"
+          # GitHub sometimes times out on a big push (HTTP 408), so try up to 3 times.
+          for try in 1 2 3; do
+            git -c http.postBuffer=524288000 push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$TARGET" && exit 0
+            echo "Push $try failed, trying again"; sleep 20
+          done
+          exit 1

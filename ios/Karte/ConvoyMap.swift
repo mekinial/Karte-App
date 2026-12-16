@@ -107,6 +107,10 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         self.style = style
         labelsHidden = nil
+        // No fade-in when labels are placed: the cars and their names are redrawn every frame while the
+        // camera follows them, and a name fading in from nothing each time can stay invisible (seen on
+        // the CarPlay screen once the map zooms with speed). As on Android (RoadMap3D.kt).
+        style.performsPlacementTransitions = false
         addLayers(style)
         if let state { show(state, guidance: guidance) }
     }
@@ -170,6 +174,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         // initial and a pointer (a car whose look isn't known), or the navigation arrow (you, watching
         // with directions but not in the convoy).
         let cars = source["karte-cars"]!
+        // A car without signal is drawn faded where it was last seen; its label stays readable.
+        let fade = NSExpression(format: "mgl_coalesce({fade, 1})")
         let pointers = MLNSymbolStyleLayer(identifier: "karte-car-pointers", source: cars)
         pointers.predicate = NSPredicate(format: "kind == 'badge'")
         pointers.iconImageName = NSExpression(forKeyPath: "pointer")
@@ -178,7 +184,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         pointers.iconPitchAlignment = NSExpression(forConstantValue: "map")
         pointers.iconAllowsOverlap = NSExpression(forConstantValue: true)
         pointers.iconIgnoresPlacement = NSExpression(forConstantValue: true)
-        pointers.iconOpacity = NSExpression(forConstantValue: 0.9)
+        pointers.iconOpacity = NSExpression(format: "0.9 * mgl_coalesce({fade, 1})")
         pointers.iconScale = MapInk.carScale()
         style.addLayer(pointers)
 
@@ -187,6 +193,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let shapes = MLNSymbolStyleLayer(identifier: "karte-car-shapes", source: cars)
         shapes.predicate = NSPredicate(format: "kind == 'shape'")
         shapes.iconImageName = NSExpression(forKeyPath: "shape")
+        shapes.iconOpacity = fade
         shapes.iconScale = MapInk.carScale()
         shapes.iconRotation = NSExpression(forKeyPath: "heading")
         shapes.iconRotationAlignment = NSExpression(forConstantValue: "map")
@@ -212,6 +219,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let badges = MLNSymbolStyleLayer(identifier: "karte-car-badges", source: cars)
         badges.predicate = NSPredicate(format: "kind == 'badge'")
         badges.iconImageName = NSExpression(forKeyPath: "badge")
+        badges.iconOpacity = fade
         badges.iconScale = MapInk.carScale()
         badges.iconAllowsOverlap = NSExpression(forConstantValue: true)
         badges.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
@@ -343,6 +351,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             "name": label,
             // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
             "rank": mine ? 0 : (label.isEmpty ? 2 : 1),
+            "fade": state.isFaded(carId: car.id) ? DrivingMap.shared.LOST_CAR_OPACITY : 1.0,
         ]
         if let look = state.looks[car.id] {
             // Its own shape and colour, on a ring when it needs attention (you, cut off, no signal).

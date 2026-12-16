@@ -82,6 +82,8 @@ data class ConvoyState(
     val myPositionFromGps: Boolean = false,
     /** Cars whose phones have gone quiet (tunnel, flat battery). Shown greyed, not counted as cut off. */
     val signalLostIds: Set<String> = emptySet(),
+    /** For cars in [signalLostIds]: whole minutes since they were last heard from (absent if never). */
+    val lastSeenMinutes: Map<String, Int> = emptyMap(),
     /** Also split the convoy when a gap takes longer than this to close. Null = distance only. */
     val maxGapSeconds: Double? = null,
     val phase: ConvoyPhase = ConvoyPhase.DRIVING,
@@ -275,6 +277,7 @@ data class ConvoyState(
     /** What the map writes under [car]: "You", or the driver's name, with "lead" or "last" for the ends of the convoy. */
     fun mapLabel(car: Car): String {
         val name = if (car.id == myCarId) "You" else car.driver
+        if (car.id != myCarId && car.id in signalLostIds) return "$name · ${lastSeenText(car.id)}"
         val role = when (car.id) {
             leaderCarId -> if ("leader" in car.driver) "" else " · lead"
             tailCarId -> " · last"
@@ -282,6 +285,19 @@ data class ConvoyState(
         }
         return name + role
     }
+
+    /** "no signal" for a minute, then "seen 3 min ago", for a car whose phone has gone quiet. */
+    fun lastSeenText(carId: String): String {
+        val minutes = lastSeenMinutes[carId] ?: return "no signal"
+        return when {
+            minutes < 1 -> "no signal"
+            minutes < 60 -> "seen $minutes min ago"
+            else -> "seen ${minutes / 60} h ago"
+        }
+    }
+
+    /** True for a car drawn faded, where it was last seen: another car whose phone has gone quiet. */
+    fun isFaded(carId: String): Boolean = carId != myCarId && carId in signalLostIds
 
     /**
      * One label per bunch of cars, so names don't pile on top of each other: cars within
@@ -303,6 +319,11 @@ data class ConvoyState(
                 bunch.clear()
             }
             for (car in cars.sortedByDescending { it.metersAlongRoute }) {
+                // A car without signal is labelled on its own, so "seen 3 min ago" always shows.
+                if (isFaded(car.id)) {
+                    labels[car.id] = mapLabel(car)
+                    continue
+                }
                 val last = bunch.lastOrNull()
                 if (last != null && last.metersAlongRoute - car.metersAlongRoute > BUNCH_METERS) finish()
                 bunch.add(car)

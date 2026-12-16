@@ -15,6 +15,9 @@ import kotlin.math.min
  * over [BLEND_SECONDS] rather than jumping. The camera follows the smoothed cars on every frame,
  * with gentle easing on zoom, tilt and turning, so the whole picture glides instead of pulsing.
  *
+ * As on Waze, the view follows the convoy's speed: close in and flatter in town, so turns and side
+ * streets show, and further out and more tilted on the expressway, so more of the road ahead shows.
+ *
  * The maps call [update] with each new state and [frame] on every screen refresh, with times
  * from the same clock (in milliseconds).
  */
@@ -48,6 +51,8 @@ class MapMotion {
     private var last: ConvoyState? = null
     private var eased: Camera? = null
     private var easedAt = 0L
+    private var easedSpeed: Double? = null
+    private var speedAt = 0L
 
     /** Takes in a new convoy state. Calling it again with the same state changes nothing. */
     fun update(state: ConvoyState, nowMs: Long) {
@@ -128,13 +133,30 @@ class MapMotion {
         val span = if (meters.size < 2) 0.0 else front - back
         val gathering = state.isGathering
         val at = state.route.pointAt(middle)
+        val fast = speedFactor(convoySpeed(state, nowMs))
         val target = Camera(
             center = at,
-            zoom = if (gathering) 16.5 else max(11.0, 15.5 - log2(max(1.0, span / 450))),
-            pitch = if (gathering) 45.0 else if (span > 900) 40.0 else 60.0,
+            zoom = if (gathering) 16.5 else max(11.0, 15.5 - log2(max(1.0, span / 450)) - SPEED_ZOOM_OUT * fast),
+            pitch = if (gathering) 45.0 else if (span > 900) 40.0 else TOWN_PITCH + (ROAD_PITCH - TOWN_PITCH) * fast,
             heading = if (gathering) null else bearingDegrees(at, state.route.pointAt(middle + 120)),
         )
         return ease(target, nowMs, CENTER_SECONDS)
+    }
+
+    /**
+     * The convoy's speed, smoothed over a few seconds so a red light or a burst of speed doesn't make
+     * the map pump in and out. The middle speed of the cars still sending (a stopped car or one
+     * without signal doesn't pull it around).
+     */
+    private fun convoySpeed(state: ConvoyState, nowMs: Long): Double {
+        val speeds = state.cars.filter { it.id !in state.signalLostIds }.map { it.speedKmh }.sorted()
+        val raw = if (speeds.isEmpty()) 0.0 else speeds[speeds.size / 2]
+        val from = easedSpeed
+        val seconds = ((nowMs - speedAt) / 1000.0).coerceIn(0.0, 1.0)
+        speedAt = nowMs
+        val next = if (from == null) raw else from + (raw - from) * (1 - exp(-seconds / SPEED_SECONDS))
+        easedSpeed = next
+        return next
     }
 
     private fun ease(target: Camera, nowMs: Long, centerSeconds: Double): Camera {
@@ -186,10 +208,23 @@ class MapMotion {
         /** A car that moved further than this at once is put straight there. */
         const val JUMP_METERS = 1500.0
 
+        /** Town speed and below: the closest view. Expressway speed and above: the furthest. */
+        const val TOWN_KMH = 40.0
+        const val ROAD_KMH = 90.0
+
+        /** How much further out (zoom levels) the map is at expressway speed. */
+        const val SPEED_ZOOM_OUT = 1.0
+        const val TOWN_PITCH = 50.0
+        const val ROAD_PITCH = 62.0
+
+        /** 0 at town speed, 1 at expressway speed, in between in between. */
+        fun speedFactor(kmh: Double): Double = ((kmh - TOWN_KMH) / (ROAD_KMH - TOWN_KMH)).coerceIn(0.0, 1.0)
+
         // How quickly the camera catches up (seconds to cover about two thirds of the way).
         private const val CENTER_SECONDS = 0.15
         private const val CENTER_SECONDS_FOLLOWING = 0.5
         private const val ZOOM_SECONDS = 1.2
         private const val HEADING_SECONDS = 0.7
+        private const val SPEED_SECONDS = 4.0
     }
 }
