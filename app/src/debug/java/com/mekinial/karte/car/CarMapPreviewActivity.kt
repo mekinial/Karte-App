@@ -31,6 +31,7 @@ import java.io.File
  *
  * day: the day map, as when the car asks for light mode. radar: the fallback the car shows if the map can't start.
  * zoom: presses the zoom-in (or, negative, zoom-out) button that many times after 6 seconds.
+ * lost: the second car has had no signal for 3 minutes (drawn faded, "seen 3 min ago").
  */
 class CarMapPreviewActivity : Activity() {
     private val width = 800
@@ -65,15 +66,21 @@ class CarMapPreviewActivity : Activity() {
         val day = intent.getBooleanExtra("day", false)
         val radar = intent.getBooleanExtra("radar", false)
         val zoom = intent.getIntExtra("zoom", 0)
-        val name = "car-map-800x480" + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + ".png"
+        val lost = intent.getBooleanExtra("lost", false)
+        val name = "car-map-800x480" + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + (if (lost) "-lost" else "") + ".png"
+        fun current(): ConvoyState {
+            val s = ConvoySession.current()
+            val quiet = s.carsInOrder.getOrNull(1)?.id ?: return s
+            return if (lost) s.copy(signalLostIds = s.signalLostIds + quiet, lastSeenMinutes = mapOf(quiet to 3)) else s
+        }
         car = CarMapSurface(this, mapAllowed = !radar, dark = !day)
-        car.show(ConvoySession.current())
+        car.show(current())
         car.onSurfaceAvailable(SurfaceContainer(reader.surface, width, height, 160))
         car.onVisibleAreaChanged(visible)
         Log.i(TAG, if (car.showsMap) "Drawing the map" else "Drawing the radar")
         val ticks = object : Runnable {
             override fun run() {
-                car.show(ConvoySession.current())
+                car.show(current())
                 main.postDelayed(this, 1000)
             }
         }
@@ -86,7 +93,7 @@ class CarMapPreviewActivity : Activity() {
                 Log.w(TAG, "No frame came from the car map")
                 return@postDelayed
             }
-            val picture = withTemplate(shot, ConvoySession.current())
+            val picture = withTemplate(shot, current())
             val file = File(getExternalFilesDir(null), name)
             file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             view.setImageBitmap(picture)

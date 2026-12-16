@@ -533,6 +533,8 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         // initial and a pointer (a car whose look isn't known), or the navigation arrow (you, watching
         // with directions but not in the convoy).
         fun kind(k: String) = Expression.eq(Expression.get("kind"), Expression.literal(k))
+        // A car without signal is drawn faded where it was last seen; its label stays readable.
+        val fade = Expression.coalesce(Expression.get("fade"), Expression.literal(1.0))
         style.addLayer(
             SymbolLayer("karte-car-pointers", CARS_SOURCE).withFilter(kind("badge")).withProperties(
                 PropertyFactory.iconImage("car-pointer"),
@@ -542,7 +544,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
-                PropertyFactory.iconOpacity(0.9f),
+                PropertyFactory.iconOpacity(Expression.product(Expression.literal(0.9), fade)),
                 PropertyFactory.iconSize(carScale(carSize)),
             ),
         )
@@ -551,6 +553,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         style.addLayer(
             SymbolLayer("karte-car-shapes", CARS_SOURCE).withFilter(kind("shape")).withProperties(
                 PropertyFactory.iconImage(Expression.get("shape")),
+                PropertyFactory.iconOpacity(fade),
                 PropertyFactory.iconSize(carScale(carSize)),
                 PropertyFactory.iconRotate(Expression.get("heading")),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -578,6 +581,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         style.addLayer(
             SymbolLayer("karte-car-badges", CARS_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.get("badge")),
+                PropertyFactory.iconOpacity(fade),
                 PropertyFactory.iconSize(carScale(carSize)),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(false),
@@ -739,6 +743,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
                 addStringProperty("badge", badge(style, color, car.initial, big = mine))
             }
             addStringProperty("name", label)
+            addNumberProperty("fade", if (state.isFaded(car.id)) DrivingMap.LOST_CAR_OPACITY else 1.0)
             // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
             addNumberProperty("rank", if (mine) 0 else if (label.isNotBlank()) 1 else 2)
         }

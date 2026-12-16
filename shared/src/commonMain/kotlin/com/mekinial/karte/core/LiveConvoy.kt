@@ -587,7 +587,12 @@ class LiveConvoy(
         val stale = heard.filterValues { now - it > staleAfterMs }.keys
         // Once on the road, a car whose phone has never reported can't be placed, so it isn't judged.
         val neverHeard = if (s.isGathering) emptySet() else s.cars.map { it.id }.filterNot { it in heard }.toSet()
-        return s.copy(signalLostIds = stale + neverHeard, slowCarIds = SlowTraffic.slowIds(slowWatch.value, now))
+        val minutes = stale.associateWith { ((now - heard.getValue(it)) / 60_000).toInt() }
+        return s.copy(
+            signalLostIds = stale + neverHeard,
+            lastSeenMinutes = minutes,
+            slowCarIds = SlowTraffic.slowIds(slowWatch.value, now),
+        )
     }
 
     private fun carIdOf(rsvp: Rsvp) = rsvp.userId.ifEmpty { rsvp.driver }
