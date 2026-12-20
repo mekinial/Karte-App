@@ -55,6 +55,17 @@ object ConvoySession {
     /** True while a convoy you started is running, so the meet list can offer a way back to it. */
     fun isAnyRunning(): Boolean = runningMeetId != null && !_state.value.isEnded
 
+    /**
+     * The meet whose live convoy was still sharing your location when the app was closed (swiped
+     * away, or ended by the phone to save battery), within the last [Interrupted.KEEP_MS]; null when
+     * there's none, or it's running now. The meet list offers the way back to it.
+     */
+    fun interruptedMeetId(): String? =
+        if (isAnyRunning() || mode != Mode.DEMO) null else Interrupted.meetId(Clock.System.now().toEpochMilliseconds())
+
+    /** The driver doesn't want to go back to the interrupted convoy. */
+    fun dismissInterrupted() = Interrupted.forget()
+
     /** The latest state. Swift reads this instead of the StateFlow. */
     fun current(): ConvoyState = _state.value
 
@@ -116,6 +127,7 @@ object ConvoySession {
                     // Gone stale: the driver left, or started another convoy, while this one connected.
                     if (mine != attempt.value || mode != Mode.CONNECTING) return@withContext false
                     live = convoy
+                    Interrupted.remember(meet.id, Clock.System.now().toEpochMilliseconds())
                     liveId = id
                     channel = backend
                     convoy.start()
@@ -186,6 +198,7 @@ object ConvoySession {
     fun endConvoy() {
         val convoy = live
         if (mode == Mode.LIVE && convoy != null) {
+            Interrupted.forget()
             noteAttendance(convoy.state.value) // the last stretch to the finish counts
             val forEveryone = convoy.end()
             val backend = channel
@@ -250,6 +263,8 @@ object ConvoySession {
         _state.value = trip.record(withCameras(source.value))
         following = sharedScope.launch {
             source.collect {
+                // However it ended (End here, the organiser, the car screen), there's nothing to resume.
+                if (it.isEnded && mode != Mode.DEMO) Interrupted.forget()
                 _state.value = trip.record(withCameras(it))
                 noteAttendance(it)
             }

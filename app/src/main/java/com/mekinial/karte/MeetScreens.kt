@@ -86,6 +86,9 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
     ) { padding ->
         // Pull down to refresh, as on iPhone (meets also update live while online).
         var refreshing by remember { mutableStateOf(false) }
+        // A live convoy that was still sharing when Karte was closed (by you, or by the phone to save battery).
+        var interruptedGone by remember { mutableStateOf(false) }
+        val interrupted = if (interruptedGone) null else ConvoySession.interruptedMeetId()?.let { id -> meets.firstOrNull { it.id == id } }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = refreshing,
@@ -113,6 +116,15 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
                 if (!convoy.isEnded && ConvoySession.isAnyRunning()) {
                     item(key = "running-convoy") { RunningConvoyCard(convoy.title, convoy.statusTitle, onOpenConvoy) }
                 }
+                if (interrupted != null) {
+                    item(key = "interrupted-convoy") {
+                        InterruptedConvoyCard(
+                            interrupted.title,
+                            onOpen = { onOpen(interrupted.id) },
+                            onDismiss = { ConvoySession.dismissInterrupted(); interruptedGone = true },
+                        )
+                    }
+                }
                 // Meets are invite-link only, so a new driver has only the practice meets: say how others arrive.
                 if (account.online && meets.none { !it.demo }) {
                     item(key = "no-meets-yet") { NoMeetsYet() }
@@ -124,6 +136,28 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
                 if (MeetStore.showsPastDrives(account, meets)) {
                     item(key = "past-drives") { PastDrivesRow(onPastDrives) }
                 }
+            }
+        }
+    }
+}
+
+/** "Sharing stopped": Karte was closed mid-convoy; the way back to its meet, where Start convoy rejoins. */
+@Composable
+private fun InterruptedConvoyCard(title: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Sharing stopped", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Karte was closed during \"$title\". Open it and tap Start convoy to rejoin.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+                TextButton(onClick = onOpen) { Text("Open", fontWeight = FontWeight.Bold) }
             }
         }
     }

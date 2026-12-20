@@ -200,3 +200,23 @@ class ReliabilityTest {
         assertFalse(GpsFix.usable(8.0, 60 * 60_000L)) // the phone's last known place, an hour ago
     }
 }
+
+class InterruptedTest {
+    private class MapStore : KeyValueStore {
+        val map = HashMap<String, String>()
+        override fun get(key: String) = map[key]
+        override fun put(key: String, value: String) { map[key] = value }
+        override fun remove(key: String) { map.remove(key) }
+    }
+
+    @Test
+    fun aConvoyClosedMidDriveIsOfferedBackForHalfADay() {
+        Interrupted.store = MapStore()
+        kotlin.test.assertNull(Interrupted.meetId(0))
+        Interrupted.remember("meet-1", 1_000)
+        kotlin.test.assertEquals("meet-1", Interrupted.meetId(2_000))
+        kotlin.test.assertNull(Interrupted.meetId(1_000 + Interrupted.KEEP_MS + 1))
+        Interrupted.forget()
+        kotlin.test.assertNull(Interrupted.meetId(2_000))
+    }
+}
