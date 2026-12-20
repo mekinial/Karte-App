@@ -20,3 +20,22 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :shared:testDebugUnitTest :app:assembleDebug
+
+      # The run's log is only shown to people signed in to GitHub; annotations are public, so failures
+      # can be read from the API (check-runs/<job id>/annotations) without signing in.
+      - name: Point out what failed
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          def esc(s): return s.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+          found = False
+          for path in glob.glob('shared/build/test-results/**/*.xml', recursive=True):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for bad in list(case.findall('failure')) + list(case.findall('error')):
+                      found = True
+                      text = (bad.get('message') or '') + '\n' + (bad.text or '')
+                      print(f"::error title={case.get('classname')}.{case.get('name')}::{esc(text[:1500])}")
+          if not found:
+              print("::error title=No failed test::The build itself failed; see the log")
+          PY
