@@ -121,9 +121,16 @@ object ConvoySession {
                     convoy.start()
                     follow(convoy.state)
                     ticker = sharedScope.launch {
+                        val arrival = ArrivalStop()
                         while (isActive) {
                             delay(5_000)
                             convoy.refresh()
+                            // Offline the refresh fails; it's tried again on the next tick.
+                            MeetStore.cloud?.let { runCatching { it.keepSignInFresh() } }
+                            // The drive is over and End was never tapped: stop sharing by itself.
+                            if (arrival.due(convoy.state.value, Clock.System.now().toEpochMilliseconds())) {
+                                withContext(Dispatchers.Main) { if (live === convoy) endConvoy() }
+                            }
                         }
                     }
                     mode = Mode.LIVE
@@ -139,8 +146,14 @@ object ConvoySession {
     }
 
     /** Feeds a GPS fix to the convoy. Returns false when it isn't used (see [LiveConvoy.updateMyPosition]). */
-    fun updateMyPosition(position: LatLng): Boolean = when (mode) {
-        Mode.LIVE -> live?.updateMyPosition(position) ?: false
+    fun updateMyPosition(position: LatLng): Boolean = updateMyFix(position, -1.0)
+
+    /**
+     * Feeds a GPS fix with the speed the phone's GPS measured, in km/h (negative when it has none).
+     * Returns false when it isn't used (see [LiveConvoy.updateMyPosition]).
+     */
+    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double): Boolean = when (mode) {
+        Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }) ?: false
         Mode.CONNECTING -> false
         Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
     }
@@ -177,14 +190,21 @@ object ConvoySession {
             val forEveryone = convoy.end()
             val backend = channel
             val shown = attempt.value
+            val convoyId = liveId
             sharedScope.launch {
                 // The leader.s LiveConvoy ends it in the backend, then tells everyone; wait for that to go out.
                 if (forEveryone) withTimeoutOrNull(15_000) { convoy.awaitEnd() } else delay(500)
                 convoy.stop()
                 runCatching { backend?.leave() }
-                if (forEveryone && !convoy.endedForEveryone && shown == attempt.value) {
-                    val s = _state.value
-                    _state.value = s.copy(messages = (listOf(END_FAILED) + s.messages).take(5))
+                if (forEveryone && !convoy.endedForEveryone) {
+                    if (shown == attempt.value) {
+                        val s = _state.value
+                        _state.value = s.copy(messages = (listOf(END_FAILED) + s.messages).take(5))
+                    }
+                    // Keep trying while the app is open: once it's ended in the backend, every phone still in
+                    // the convoy notices within a minute (they ask now and then) and stops sharing.
+                    val cloud = MeetStore.cloud
+                    if (convoyId != null && cloud != null) retryEnd(cloud, convoyId)
                 }
             }
             ticker?.cancel()
@@ -264,8 +284,20 @@ object ConvoySession {
         liveId = null
     }
 
+    /** Ends [convoyId] in the backend, trying again every [END_RETRY_MS] for up to [END_RETRY_FOR_MS]. */
+    private suspend fun retryEnd(cloud: Cloud, convoyId: String) {
+        val tries = (END_RETRY_FOR_MS / END_RETRY_MS).toInt()
+        repeat(tries) {
+            delay(END_RETRY_MS)
+            if (runCatching { cloud.endConvoy(convoyId) }.isSuccess) return
+        }
+    }
+
+    private const val END_RETRY_MS = 30_000L
+    private const val END_RETRY_FOR_MS = 2 * 60 * 60_000L
+
     /** Shown to the organiser when End couldn't reach the others. */
-    const val END_FAILED = "No signal: the others weren't told the convoy ended. They can tap End, or it ends by itself after 12 hours"
+    const val END_FAILED = "No signal: the others weren't told the convoy ended yet. Karte keeps trying while it's open"
 
     private fun placeholder(meet: Meet, phase: ConvoyPhase, note: String) = ConvoyState(
         route = meet.route,

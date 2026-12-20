@@ -16,12 +16,14 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.mekinial.karte.core.ConvoySession
 import com.mekinial.karte.core.LatLng
 import com.mekinial.karte.core.EndConvoyText
+import com.mekinial.karte.core.GpsFix
 import com.mekinial.karte.core.LocationNotice
 import com.mekinial.karte.core.LocationUse
 import kotlinx.coroutines.CoroutineScope
@@ -59,11 +61,36 @@ class LocationShareService : Service() {
     private var watching = false
     /** The newest start: stopping with it (not plain stopSelf) never cancels a start that came after. */
     private var latestStartId = 0
-    private val listener = LocationListener { location: Location ->
+    // When the GPS last gave a fix (elapsed realtime, ms): until then, fixes from mobile masts are used.
+    private var lastGpsFixAt = Long.MIN_VALUE / 2
+
+    // An object, not a lambda: before Android 11 the other three methods have no default, and a
+    // lambda listener crashes (AbstractMethodError) when location or GPS is switched off mid-drive.
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) = onFix(location)
+        // GPS (or location) switched on mid-drive: listen to it too. Only providers on at the start were asked.
+        override fun onProviderEnabled(provider: String) {
+            if (use == LocationUse.SHARING && manager != null) startUpdates(intervalMs)
+        }
+        override fun onProviderDisabled(provider: String) = Unit
+        @Deprecated("Called only before Android 10")
+        override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+    }
+
+    private fun onFix(location: Location) {
         // Only ever sends while sharing: directions for a watcher never reach the convoy.
-        if (!LocationNotice.sendsToConvoy(use)) return@LocationListener
+        if (!LocationNotice.sendsToConvoy(use)) return
+        val now = SystemClock.elapsedRealtime()
+        val ageMs = now - location.elapsedRealtimeNanos / 1_000_000
+        if (!GpsFix.usable(if (location.hasAccuracy()) location.accuracy.toDouble() else -1.0, ageMs)) return
+        if (location.provider == LocationManager.GPS_PROVIDER) {
+            lastGpsFixAt = now
+        } else if (now - lastGpsFixAt < GpsFix.PREFER_GPS_MS) {
+            return // the GPS is working: a mast's rougher fix would only make the car jump
+        }
         _gotFix.value = true
-        ConvoySession.updateMyPosition(LatLng(location.latitude, location.longitude))
+        val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else -1.0
+        ConvoySession.updateMyFix(LatLng(location.latitude, location.longitude), speedKmh)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

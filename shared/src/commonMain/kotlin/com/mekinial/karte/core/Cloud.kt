@@ -266,6 +266,20 @@ class Cloud(private val client: SupabaseClient) {
         runCatching { client.auth.clearSession() }
     }
 
+    /**
+     * Refreshes the sign-in when it runs out within [REFRESH_AHEAD], and gives the new token to the
+     * live channels. Called every few seconds while in a convoy: on Android the library stops its own
+     * refresh once the app is in the background (screen off, Waze in front), and the server cuts a
+     * private channel off when its token runs out, about an hour in.
+     */
+    suspend fun keepSignInFresh() {
+        val session = client.auth.currentSessionOrNull() ?: return
+        val leftMs = session.expiresAt.toEpochMilliseconds() - kotlin.time.Clock.System.now().toEpochMilliseconds()
+        if (leftMs > REFRESH_AHEAD.inWholeMilliseconds) return
+        client.auth.refreshCurrentSession()
+        client.realtime.setAuth()
+    }
+
     suspend fun endConvoy(convoyId: String) {
         client.postgrest.rpc("end_convoy", buildJsonObject { put("p_convoy_id", convoyId) })
     }
@@ -431,6 +445,9 @@ class Cloud(private val client: SupabaseClient) {
 
         /** How long sending a join again may take. */
         private val REJOIN_SEND_TIMEOUT = 10.seconds
+
+        /** How long before it runs out the sign-in is refreshed while in a convoy ([keepSignInFresh]). */
+        internal val REFRESH_AHEAD = 5.minutes
 
         /** How long joining a convoy's channel may take once connected. */
         internal val CONVOY_JOIN_TIMEOUT = 30.seconds

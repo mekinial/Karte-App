@@ -61,6 +61,9 @@ object SlowTraffic {
     }
 
     /** The cars slow for long enough (or suddenly enough) to tell the others about. */
+    /** [watch] without [carId] (a car that left the convoy). */
+    fun forget(watch: Watch, carId: String): Watch = Watch(watch.lastFastAt - carId, watch.slowSince - carId)
+
     fun slowIds(watch: Watch, now: Long): Set<String> =
         watch.slowSince.filterValues { now - it >= SLOW_FOR_MS }.keys
 }
