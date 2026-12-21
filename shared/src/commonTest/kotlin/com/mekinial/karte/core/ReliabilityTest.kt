@@ -1,0 +1,222 @@
+package com.mekinial.karte.core
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What a real drive throws at the convoy: tunnels, wrong clocks, detours, drivers leaving. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReliabilityTest {
+    private val meet = SampleMeets.sundayRun(0)
+    private val route = Route(SampleMeets.sundayRunPath)
+    private fun at(m: Double) = route.pointAt(m)
+
+    /** A point about [meters] east of [p]: off the route, which runs mostly north here. */
+    private fun east(p: LatLng, meters: Double) = LatLng(p.lat, p.lng + meters / 111_320.0)
+
+    @Test
+    fun aCarThatGoesQuietAtSpeedShowsNoSignalNotStopped() = runTest {
+        var now = 0L
+        val backend = InMemoryConvoyBackend()
+        val me = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        val other = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "you", myName = "You")
+        me.start(); other.start()
+        runCurrent()
+        // About 80 km/h along the route, then into a tunnel: no more fixes.
+        repeat(10) { i ->
+            now = i * 1_000L
+            me.updateMyPosition(at(2_000.0 + i * 22.0), gpsSpeedKmh = 80.0)
+            runCurrent()
+        }
+        repeat(12) {
+            now += 5_000
+            me.refresh(); other.refresh()
+            runCurrent()
+        }
+        val seen = other.state.value
+        assertTrue("me" in seen.signalLostIds, "the car in the tunnel shows as no signal")
+        assertFalse("me" in seen.slowCarIds, "and not as a car stopped ahead")
+        assertEquals(80.0, seen.cars.first { it.id == "me" }.speedKmh)
+    }
+
+    @Test
+    fun aParkedCarStillSendsItsHeartbeat() = runTest {
+        var now = 0L
+        val backend = InMemoryConvoyBackend()
+        val me = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        val other = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "you", myName = "You")
+        me.start(); other.start()
+        runCurrent()
+        me.updateMyPosition(at(2_000.0), gpsSpeedKmh = 0.0)
+        runCurrent()
+        repeat(24) {
+            now += 5_000
+            me.refresh(); other.refresh()
+            runCurrent()
+        }
+        assertFalse("me" in other.state.value.signalLostIds)
+    }
+
+    @Test
+    fun theGpsSpeedIsUsedOverAJumpBetweenFixes() = runTest {
+        var now = 0L
+        val live = LiveConvoy("c1", meet, InMemoryConvoyBackend(), backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        live.start()
+        live.updateMyPosition(at(1_000.0), gpsSpeedKmh = 30.0)
+        now = 2_000
+        // An 80 m jump in 2 s would read as 144 km/h.
+        live.updateMyPosition(at(1_080.0), gpsSpeedKmh = 30.0)
+        assertEquals(30.0, live.mySpeedKmh)
+        now = 4_000
+        live.updateMyPosition(at(1_100.0))
+        assertEquals(36.0, live.mySpeedKmh, 0.5) // without one, worked out from the fixes as before
+    }
+
+    @Test
+    fun aDriverWhoLeavesIsTakenOffTheMapNotShownAsLost() = runTest {
+        var now = 0L
+        val backend = InMemoryConvoyBackend()
+        val leader = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "lead", myName = "Aisha", leaderCarId = "lead")
+        val ben = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "ben", myName = "Ben", leaderCarId = "lead")
+        leader.start(); ben.start()
+        runCurrent()
+        leader.updateMyPosition(at(2_000.0), gpsSpeedKmh = 50.0)
+        ben.updateMyPosition(at(1_900.0), gpsSpeedKmh = 50.0)
+        runCurrent()
+        assertTrue(leader.state.value.cars.any { it.id == "ben" })
+
+        assertFalse(ben.end(), "Ben doesn't lead: it's only him leaving")
+        runCurrent()
+        val s = leader.state.value
+        assertFalse(s.cars.any { it.id == "ben" })
+        assertFalse("ben" in s.signalLostIds)
+        assertEquals("Ben: Left the convoy", s.messages.first())
+        assertFalse(s.isEnded)
+
+        // A position of his still on the way is dropped; one well after means he's back.
+        now = 10_000
+        backend.publish("c1", PositionUpdate("ben", "Ben", at(1_950.0), 50.0, now))
+        runCurrent()
+        assertFalse(leader.state.value.cars.any { it.id == "ben" })
+        now = 60_000
+        backend.publish("c1", PositionUpdate("ben", "Ben", at(1_950.0), 50.0, now))
+        runCurrent()
+        assertTrue(leader.state.value.cars.any { it.id == "ben" })
+    }
+
+    @Test
+    fun aPhoneWithASlowClockIsntShownAsLost() = runTest {
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now })
+        live.start()
+        runCurrent()
+        // Ben's clock is 2 minutes behind, but his positions arrive now.
+        backend.publish("c1", PositionUpdate("b", "Ben", at(1_000.0), 50.0, now - 120_000))
+        runCurrent()
+        live.refresh()
+        assertFalse("b" in live.state.value.signalLostIds)
+    }
+
+    @Test
+    fun aPositionArrivingLateIsDropped() = runTest {
+        val backend = InMemoryConvoyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { 10_000L })
+        live.start()
+        runCurrent()
+        backend.publish("c1", PositionUpdate("b", "Ben", at(2_000.0), 50.0, 9_000))
+        backend.publish("c1", PositionUpdate("b", "Ben", at(1_900.0), 50.0, 8_000)) // sent earlier, arrived later
+        runCurrent()
+        assertEquals(2_000.0, live.state.value.cars.single().metersAlongRoute, 5.0)
+    }
+
+    @Test
+    fun aCarOnADetourKeepsSharingAndIsShownWhereItIs() = runTest {
+        var now = 0L
+        val backend = InMemoryConvoyBackend()
+        val me = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        val other = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "you", myName = "You")
+        me.start(); other.start()
+        runCurrent()
+        me.updateMyPosition(at(3_000.0), gpsSpeedKmh = 50.0)
+        runCurrent()
+        now = 5_000
+        val detour = east(at(3_000.0), 2_000.0)
+        assertTrue(route.project(detour).metersOffRoute > 1_000.0)
+        assertTrue(me.updateMyPosition(detour, gpsSpeedKmh = 50.0), "2 km off the route is still shared")
+        runCurrent()
+        val car = other.state.value.cars.first { it.id == "me" }
+        assertNotNull(car.offRoute)
+        assertEquals("Me · off route", other.state.value.mapLabel(car))
+        assertEquals("Me · off route", other.state.value.mapLabels["me"])
+
+        // Back on the route, it's drawn on it again.
+        now = 10_000
+        me.updateMyPosition(at(3_100.0), gpsSpeedKmh = 50.0)
+        runCurrent()
+        assertNull(other.state.value.cars.first { it.id == "me" }.offRoute)
+
+        // Far away (gone home), nothing is sent.
+        now = 15_000
+        assertFalse(me.updateMyPosition(east(at(3_100.0), 30_000.0)))
+    }
+
+    @Test
+    fun sharingStopsByItselfAfterTheFinish() {
+        fun state(leader: Boolean, mine: Double, other: Double) = ConvoyState(
+            route, listOf(Car("me", "Me", mine, 0.0), Car("b", "Ben", other, 0.0)), 600.0,
+            myCarId = "me", leaderCarId = if (leader) "me" else "x",
+        )
+        val end = route.lengthMeters
+        val driver = ArrivalStop()
+        assertFalse(driver.due(state(false, end, end - 5_000), 0))
+        assertFalse(driver.due(state(false, end, end - 5_000), ArrivalStop.DRIVER_AFTER_MS - 1))
+        assertTrue(driver.due(state(false, end, end - 5_000), ArrivalStop.DRIVER_AFTER_MS))
+
+        // The organiser waits for everyone, so nobody on the road loses the convoy.
+        val leader = ArrivalStop()
+        assertFalse(leader.due(state(true, end, end - 5_000), 0))
+        assertFalse(leader.due(state(true, end, end - 5_000), 60 * 60_000L))
+        assertFalse(leader.due(state(true, end, end), 60 * 60_000L))
+        assertTrue(leader.due(state(true, end, end), 60 * 60_000L + ArrivalStop.LEADER_AFTER_MS))
+
+        // Not at the finish: never.
+        val early = ArrivalStop()
+        assertFalse(early.due(state(false, 1_000.0, 900.0), 0))
+        assertFalse(early.due(state(false, 1_000.0, 900.0), 10 * 60 * 60_000L))
+    }
+
+    @Test
+    fun roughOrOldFixesAreDropped() {
+        assertTrue(GpsFix.usable(8.0, 500))
+        assertTrue(GpsFix.usable(-1.0, 500)) // no accuracy given
+        assertFalse(GpsFix.usable(120.0, 500)) // from mobile masts, between tall buildings
+        assertFalse(GpsFix.usable(8.0, 60 * 60_000L)) // the phone's last known place, an hour ago
+    }
+}
+
+class InterruptedTest {
+    private class MapStore : KeyValueStore {
+        val map = HashMap<String, String>()
+        override fun get(key: String) = map[key]
+        override fun put(key: String, value: String) { map[key] = value }
+        override fun remove(key: String) { map.remove(key) }
+    }
+
+    @Test
+    fun aConvoyClosedMidDriveIsOfferedBackForHalfADay() {
+        Interrupted.store = MapStore()
+        kotlin.test.assertNull(Interrupted.meetId(0))
+        Interrupted.remember("meet-1", 1_000)
+        kotlin.test.assertEquals("meet-1", Interrupted.meetId(2_000))
+        kotlin.test.assertNull(Interrupted.meetId(1_000 + Interrupted.KEEP_MS + 1))
+        Interrupted.forget()
+        kotlin.test.assertNull(Interrupted.meetId(2_000))
+    }
+}

@@ -345,7 +345,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         else { color = MapInk.together }
 
         let feature = MLNPointFeature()
-        feature.coordinate = MapInk.coordinate(state.route.pointAt(distance: meters))
+        // Off the route (a detour): where the car really is, not its nearest point on the route.
+        feature.coordinate = MapInk.coordinate(car.offRoute ?? state.route.pointAt(distance: meters))
         var attributes: [String: Any] = [
             "heading": state.route.headingAt(distance: meters),
             "name": label,

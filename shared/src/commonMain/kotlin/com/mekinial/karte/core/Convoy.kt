@@ -8,9 +8,19 @@ data class Car(
     val driver: String,
     val metersAlongRoute: Double,
     val speedKmh: Double,
+    /**
+     * Where the car really is, when that's more than [OFF_ROUTE_METERS] from the route (a detour or
+     * wrong turn); null on the route. The map draws it there; the gap check still uses [metersAlongRoute].
+     */
+    val offRoute: LatLng? = null,
 ) {
     /** The letter on the car's badge on the map. */
     val initial: String get() = driver.trim().firstOrNull()?.uppercase() ?: "?"
+
+    companion object {
+        /** Further than this from the route, a car is drawn where it is, labelled "off route". */
+        const val OFF_ROUTE_METERS = 300.0
+    }
 }
 
 /**
@@ -278,6 +288,7 @@ data class ConvoyState(
     fun mapLabel(car: Car): String {
         val name = if (car.id == myCarId) "You" else car.driver
         if (car.id != myCarId && car.id in signalLostIds) return "$name · ${lastSeenText(car.id)}"
+        if (car.offRoute != null) return "$name · off route"
         val role = when (car.id) {
             leaderCarId -> if ("leader" in car.driver) "" else " · lead"
             tailCarId -> " · last"
@@ -319,8 +330,9 @@ data class ConvoyState(
                 bunch.clear()
             }
             for (car in cars.sortedByDescending { it.metersAlongRoute }) {
-                // A car without signal is labelled on its own, so "seen 3 min ago" always shows.
-                if (isFaded(car.id)) {
+                // A car without signal is labelled on its own, so "seen 3 min ago" always shows; so is
+                // one off the route, which isn't drawn beside the others.
+                if (isFaded(car.id) || car.offRoute != null) {
                     labels[car.id] = mapLabel(car)
                     continue
                 }
@@ -344,7 +356,7 @@ data class ConvoyState(
             val special = cutOffIds + signalLostIds + setOfNotNull(myCarId)
             for (car in cars.sortedByDescending { it.metersAlongRoute }) {
                 val anchor = shown
-                if (anchor != null && car.id !in special && anchor.metersAlongRoute - car.metersAlongRoute <= STACK_METERS) {
+                if (anchor != null && car.id !in special && car.offRoute == null && anchor.metersAlongRoute - car.metersAlongRoute <= STACK_METERS) {
                     hidden += car.id
                 } else {
                     shown = car

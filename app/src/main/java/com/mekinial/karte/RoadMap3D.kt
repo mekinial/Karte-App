@@ -720,7 +720,8 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
     }
 
     private fun carFeature(state: ConvoyState, car: Car, meters: Double, style: Style, label: String): Feature {
-        val p = state.route.pointAt(meters)
+        // Off the route (a detour): where the car really is, not its nearest point on the route.
+        val p = car.offRoute ?: state.route.pointAt(meters)
         val mine = car.id == state.myCarId
         val color = when {
             mine -> MapColors.ME

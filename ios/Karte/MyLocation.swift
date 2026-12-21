@@ -16,6 +16,8 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var running = false
     private var watcher: Watcher?
+    /// Keeps iOS from suspending the location updates in the background (iOS 17+); held while sharing.
+    private var background: CLBackgroundActivitySession?
 
     private override init() {
         super.init()
@@ -61,6 +63,8 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         sharing = false
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
+        background?.invalidate()
+        background = nil
         status = .waiting
     }
 
@@ -79,6 +83,7 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard running else { return }
         manager.allowsBackgroundLocationUpdates = true // needs the "location" background mode (project.yml)
         manager.showsBackgroundLocationIndicator = true
+        if background == nil { background = CLBackgroundActivitySession() }
         manager.startUpdatingLocation()
     }
 
@@ -93,6 +98,12 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard running, let fix = locations.last else { return }
         status = .tracking
-        _ = ConvoySession.shared.updateMyPosition(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude))
+        // A rough or old fix (between tall buildings, or a cached one) would make the car jump on the
+        // others' maps and read as a burst of speed, then a sudden stop. A negative accuracy means no fix.
+        let ageMs = Int64(-fix.timestamp.timeIntervalSinceNow * 1000)
+        guard fix.horizontalAccuracy >= 0, GpsFix.shared.usable(accuracyMeters: fix.horizontalAccuracy, ageMs: ageMs) else { return }
+        // The GPS's own speed (negative when it has none) is steadier than one worked out from two fixes.
+        let speedKmh = fix.speed >= 0 ? fix.speed * 3.6 : -1
+        _ = ConvoySession.shared.updateMyFix(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude), gpsSpeedKmh: speedKmh)
     }
 }

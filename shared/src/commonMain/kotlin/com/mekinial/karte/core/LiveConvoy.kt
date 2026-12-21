@@ -49,7 +49,12 @@ data class ConvoyMessage(
         const val LOOK = "look"
         /** The sender braked hard to a stop (see [SuddenStops]). Older apps drop it (it isn't in their KINDS). */
         const val STOP = "stop"
-        val KINDS = setOf(CHAT, SET_OFF, END, REPORT, LOOK, STOP)
+        /**
+         * The sender left the convoy (their End, when they don't lead it), so the others stop waiting
+         * for them. Older apps drop it (it isn't in their KINDS) and show the car as "no signal".
+         */
+        const val LEFT = "left"
+        val KINDS = setOf(CHAT, SET_OFF, END, REPORT, LOOK, STOP, LEFT)
     }
 }
 
@@ -182,7 +187,13 @@ class LiveConvoy(
     // Messages from cars not (yet) in the Going list, oldest first, kept until the list is asked again.
     private val waitingForRoster = ArrayDeque<ConvoyMessage>()
     // Updated only inside _state.update, which may retry, so it is replaced rather than changed in place.
+    // By this phone's clock (when each car's last position arrived), so a phone whose clock is
+    // wrong isn't shown as "no signal" for the whole drive.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
+    // Each car's newest position time by its own clock: an older one arriving late is dropped.
+    private val lastSentTime = MutableStateFlow<Map<String, Long>>(emptyMap())
+    // Cars that said they left, and when (this phone's clock): their last positions still in flight are dropped.
+    private val leftAt = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val lastFix = MutableStateFlow<Pair<LatLng, Long>?>(null)
     // When each car started going slow (see SlowTraffic), by this phone's clock.
     private val slowWatch = MutableStateFlow(SlowTraffic.Watch())
@@ -283,7 +294,10 @@ class LiveConvoy(
         val me = myCarId
         val fix = lastFix.value
         val now = clock()
-        if (me != null && fix != null && !_state.value.isEnded && pacer.heartbeatDue(now)) {
+        // Only for a car that was stopped or crawling when its fixes stopped: a parked phone gets no new
+        // fixes. A car that was moving and went quiet is in a tunnel (or lost GPS): it must show as
+        // "no signal", not as a car stopped at the tunnel entrance that warns everyone behind.
+        if (me != null && fix != null && !_state.value.isEnded && mySpeedKmh < HEARTBEAT_MAX_KMH && pacer.heartbeatDue(now)) {
             pacer.sent(now, fix.first)
             val update = PositionUpdate(me, myName, fix.first, 0.0, now)
             onPosition(update)
@@ -299,15 +313,23 @@ class LiveConvoy(
 
     /**
      * Sends your GPS fix to the convoy. Returns false (and sends nothing) once the convoy has ended,
-     * or when you're far from the route while driving.
+     * or when you're nowhere near the drive. [gpsSpeedKmh] is the speed the phone's GPS measured
+     * (null when it has none): steadier than working it out from two fixes, which a jump of the
+     * position between tall buildings turns into a burst of speed and then a "sudden stop".
      */
-    fun updateMyPosition(position: LatLng): Boolean {
+    fun updateMyPosition(position: LatLng, gpsSpeedKmh: Double? = null): Boolean {
         val s = _state.value
         val me = myCarId ?: return false
         if (s.isEnded) return false
-        val farOff = s.route.project(position).metersOffRoute > ConvoySimulator.MAX_METERS_OFF_ROUTE
-        // On the way to the meeting point (from home, say) nothing is sent until you're close.
-        val notShared = if (s.isGathering) farOff && distanceMeters(meet.meetingPoint.location, position) > GATHER_SHARE_METERS else farOff
+        val offRoute = s.route.project(position).metersOffRoute
+        // On the way to the meeting point (from home, say) nothing is sent until you're close. Once on
+        // the road, a detour or wrong turn is still shared (the others see where you are, "off route"),
+        // unless you're so far off you've plainly left the drive.
+        val notShared = if (s.isGathering) {
+            offRoute > ConvoySimulator.MAX_METERS_OFF_ROUTE && distanceMeters(meet.meetingPoint.location, position) > GATHER_SHARE_METERS
+        } else {
+            offRoute > MAX_SHARE_OFF_ROUTE_METERS
+        }
         if (notShared) {
             // The heartbeat would keep showing you where you were; let the others see you've gone quiet instead.
             lastFix.value = null
@@ -316,9 +338,10 @@ class LiveConvoy(
         val now = clock()
         val previous = lastFix.value
         lastFix.value = position to now
-        val speedKmh = previous
-            ?.takeIf { now > it.second }
-            ?.let { (p, t) -> distanceMeters(p, position) / ((now - t) / 1000.0) * 3.6 }
+        val speedKmh = gpsSpeedKmh?.takeIf { it.isFinite() && it >= 0.0 }
+            ?: previous
+                ?.takeIf { now > it.second }
+                ?.let { (p, t) -> distanceMeters(p, position) / ((now - t) / 1000.0) * 3.6 }
             ?: 0.0
         mySpeedKmh = speedKmh
         val update = PositionUpdate(me, myName, position, speedKmh, now)
@@ -377,6 +400,11 @@ class LiveConvoy(
                     if (runCatching { backend.send(convoyId, message) }.isSuccess) break
                 }
             }
+        } else if (myCarId != null && !_state.value.isEnded) {
+            // Tell the others you've gone, so you aren't shown as "no signal" (and keeping every phone
+            // on its fastest send rate) for the rest of their drive. Best effort: the channel closes soon.
+            val message = ConvoyMessage(ConvoyInput.name(myName), "Left the convoy", clock(), ConvoyMessage.LEFT, myCarId)
+            scope.launch { runCatching { backend.send(convoyId, message) } }
         }
         _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false) }
         return forEveryone
@@ -461,6 +489,16 @@ class LiveConvoy(
     private suspend fun onRemotePosition(raw: PositionUpdate) {
         val clean = ConvoyInput.position(raw, clock()) ?: return
         if (clean.carId == myCarId) return
+        // Older than one already shown for this car (it arrived late): drop it, or the car would jump back.
+        val newest = lastSentTime.value[clean.carId]
+        if (newest != null && raw.atEpochMs < newest) return
+        lastSentTime.update { it + (clean.carId to raw.atEpochMs) }
+        // A position still in flight when its car left: drop it. One sent well after means they're back.
+        val left = leftAt.value[clean.carId]
+        if (left != null) {
+            if (clock() - left < LEFT_IGNORE_MS) return
+            leftAt.update { it - clean.carId }
+        }
         val update = if (checksRoster) {
             val name = roster.value[clean.carId]
             if (name == null) {
@@ -529,6 +567,24 @@ class LiveConvoy(
             _state.update { it.copy(looks = it.looks + (m.carId to look)) }
             return
         }
+        if (m.kind == ConvoyMessage.LEFT) {
+            val id = m.carId
+            if (id.isEmpty() || id == myCarId) return
+            val now = clock()
+            leftAt.update { it + (id to now) }
+            lastHeard.update { it - id }
+            slowWatch.update { SlowTraffic.forget(it, id) }
+            _state.update { s ->
+                if (s.isEnded) return@update s
+                val next = s.copy(
+                    cars = s.cars.filterNot { it.id == id },
+                    checkedInIds = s.checkedInIds - id,
+                    messages = (listOf("${m.from}: Left the convoy") + s.messages).take(5),
+                )
+                withStaleness(next.copy(suddenStops = SuddenStops.prune(next.suddenStops, now, next.cars)))
+            }
+            return
+        }
         _state.update { s ->
             val text = when (m.kind) {
                 ConvoyMessage.REPORT -> RoadReports.note(m.text)
@@ -551,12 +607,14 @@ class LiveConvoy(
     private fun onPosition(update: PositionUpdate) {
         val previous = _state.value.cars.firstOrNull { it.id == update.carId }?.metersAlongRoute
         val onRoute = meet.route.projectNear(update.position, previous ?: 0.0)
-        lastHeard.update { it + (update.carId to update.atEpochMs) }
         val now = clock()
+        lastHeard.update { it + (update.carId to now) }
         slowWatch.update { SlowTraffic.track(it, update.carId, update.speedKmh, now) }
         _state.update { s ->
             if (s.isEnded) return@update s
-            val car = Car(update.carId, update.driver, onRoute.metersAlong, update.speedKmh)
+            // Well away from the route (a detour, a wrong turn): drawn where it really is, not snapped onto it.
+            val offRoute = update.position.takeIf { onRoute.metersOffRoute > Car.OFF_ROUTE_METERS }
+            val car = Car(update.carId, update.driver, onRoute.metersAlong, update.speedKmh, offRoute)
             var next = s.copy(
                 cars = s.cars.filterNot { it.id == update.carId } + car,
                 myPositionFromGps = s.myPositionFromGps || update.carId == myCarId,
@@ -608,5 +666,11 @@ class LiveConvoy(
         const val MAX_WAITING_MESSAGES = 20
         /** How often your car's look is sent again, for anyone who joined the channel late. */
         const val LOOK_RESEND_MS = 120_000L
+        /** Above this speed when the fixes stopped, a car is in a tunnel, not parked: no heartbeat. */
+        const val HEARTBEAT_MAX_KMH = 10.0
+        /** Once driving, your position is shared up to this far off the route (a detour); further, you've left the drive. */
+        const val MAX_SHARE_OFF_ROUTE_METERS = 20_000.0
+        /** How long positions from a car that left are dropped (ones still on the way when it left). */
+        const val LEFT_IGNORE_MS = 30_000L
     }
 }

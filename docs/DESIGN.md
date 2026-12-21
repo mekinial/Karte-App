@@ -142,8 +142,22 @@ Notes:
 - **Sending less:** `SendPacer` (shared) decides when your position goes to the convoy: every 2 s
   when the convoy is spread or a car has gone quiet, every 4 s when it's together, every 10 s
   while gathering, and a 20 s heartbeat when parked (a parked phone gets no new GPS fixes, so
-  without it the others would see "signal lost"). Moving 150 m always sends at once. Your own car
-  still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
+  without it the others would see "signal lost"). Only a car that was under 10 km/h when its fixes
+  stopped gets the heartbeat: one that was moving is in a tunnel, so it shows as "no signal", not as
+  a car stopped at the tunnel entrance warning everyone behind. Moving 150 m always sends at once.
+  Your own car still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
+- **Real-road checks** (`ReliabilityTest`):
+  - Fixes rougher than 75 m or older than 15 s are dropped (`GpsFix`), and the speed is the GPS's
+    own, so a jump between tall buildings doesn't read as a burst of speed and then a sudden stop.
+    On Android, mast fixes are dropped while the GPS works.
+  - A car on a detour keeps sharing (up to 20 km off the route) and is drawn where it is, "off route".
+  - A driver who leaves tells the others (a "left" message), so they aren't shown as lost all drive.
+  - "Last heard from" is this phone's clock when a position arrives, so a phone with a wrong clock
+    isn't shown as lost; a position arriving after a newer one is dropped.
+  - Sharing stops by itself 15 min after you reach the finish; for the organiser (whose End ends it
+    for everyone), 10 min after every car has arrived. A failed organiser End keeps being retried.
+  - While in a convoy the sign-in is refreshed before it runs out, since Android stops the library's
+    own refresh in the background and the server cuts the channel off when the token expires.
 - **GPS rate:** the phone asks for a fix every 2 s on the road (turn-by-turn needs it) and every
   5 s, coarser, while gathering or stopped.
 - **No signal:** cars stay where they were last seen, and a grey note under the status banner says

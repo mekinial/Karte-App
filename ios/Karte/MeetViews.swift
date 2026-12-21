@@ -12,6 +12,7 @@ struct MeetListView: View {
     @ObservedObject private var store = MeetsObserver.shared
     @ObservedObject private var convoy = ConvoyStore.shared
     @State private var editingProfile = false
+    @State private var interruptedGone = false
     // For the iPhone screenshot run, which has no backend: shows the welcome screen once.
     @State private var welcomePreview = ProcessInfo.processInfo.environment["KARTE_SHOW_WELCOME"] == "1"
 
@@ -33,6 +34,24 @@ struct MeetListView: View {
                 Section {
                     NavigationLink(value: Screen.convoy) {
                         RunningConvoyRow(title: convoy.state.title, detail: convoy.state.statusTitle)
+                    }
+                }
+            }
+            // A live convoy that was still sharing when Karte was closed (by you, or by iOS): the way back to its meet.
+            if !interruptedGone, let id = ConvoySession.shared.interruptedMeetId(),
+               let meet = store.meets.first(where: { $0.id == id }) {
+                Section {
+                    NavigationLink(value: Screen.meet(meet.id)) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Sharing stopped").font(.headline)
+                            Text("Karte was closed during \"\(meet.title)\". Open it and tap Start convoy to rejoin.")
+                                .font(.subheadline)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    Button("Dismiss") {
+                        ConvoySession.shared.dismissInterrupted()
+                        interruptedGone = true
                     }
                 }
             }
