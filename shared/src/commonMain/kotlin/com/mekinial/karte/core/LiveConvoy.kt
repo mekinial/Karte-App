@@ -286,6 +286,7 @@ class LiveConvoy(
                 it.copy(
                     reports = RoadReports.prune(it.reports, clock(), it.carsInOrder.lastOrNull()?.metersAlongRoute),
                     suddenStops = SuddenStops.prune(it.suddenStops, clock(), it.cars),
+                    calls = ConvoyCall.prune(it.calls, clock()),
                 )
             }
         }
@@ -406,7 +407,7 @@ class LiveConvoy(
             val message = ConvoyMessage(ConvoyInput.name(myName), "Left the convoy", clock(), ConvoyMessage.LEFT, myCarId)
             scope.launch { runCatching { backend.send(convoyId, message) } }
         }
-        _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false) }
+        _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false, messages = emptyList(), calls = emptyList()) }
         return forEveryone
     }
 
@@ -580,6 +581,7 @@ class LiveConvoy(
                     cars = s.cars.filterNot { it.id == id },
                     checkedInIds = s.checkedInIds - id,
                     messages = (listOf("${m.from}: Left the convoy") + s.messages).take(5),
+                    calls = ConvoyCall.add(s.calls, ConvoyCall(id, "", "${m.from} left the convoy", now)),
                 )
                 withStaleness(next.copy(suddenStops = SuddenStops.prune(next.suddenStops, now, next.cars)))
             }
@@ -597,9 +599,18 @@ class LiveConvoy(
                     ?.let { withNote.copy(reports = RoadReports.add(s.reports, it)) } ?: withNote
                 ConvoyMessage.STOP -> SuddenStops.decode(m.carId, m.from, m.text, m.atEpochMs)
                     ?.let { withNote.copy(suddenStops = SuddenStops.add(s.suddenStops, it)) } ?: withNote
-                ConvoyMessage.SET_OFF -> if (s.isGathering) withoutNoShows(withNote.copy(phase = ConvoyPhase.DRIVING)) else withNote
-                ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false)
-                else -> withNote
+                ConvoyMessage.SET_OFF -> if (s.isGathering) {
+                    val missing = s.cars.filter { it.id !in s.checkedInIds && it.id != myCarId }.map { it.driver }
+                    val call = settingOffWithout(missing)?.let { ConvoyCall("", "", it, clock()) }
+                    withoutNoShows(withNote.copy(phase = ConvoyPhase.DRIVING, calls = if (call != null) ConvoyCall.add(s.calls, call) else s.calls))
+                } else {
+                    withNote
+                }
+                // What was said on the road is old news now; only how it ended stays.
+                ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false, messages = withNote.messages.take(1), calls = emptyList())
+                // Your own calls aren't shown back to you: the button already said "Sent".
+                else -> if ((m.carId.isNotEmpty() && m.carId == myCarId) || s.isEnded) withNote
+                else withNote.copy(calls = ConvoyCall.add(s.calls, ConvoyCall(m.carId, m.from, m.text, clock())))
             }
         }
     }

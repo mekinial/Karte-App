@@ -35,6 +35,7 @@ object ConvoySimulator {
     private const val CAR_SPACING_METERS = 80.0
     private const val SECONDS_BETWEEN_ARRIVALS = 2
     private const val DRILL_AT_METERS = 2500.0
+    private const val DEMO_CALL_AT_METERS = 8000.0
 
     // The demo shown on the car screens before anyone opens a meet: already on the road.
     private val _state = MutableStateFlow(departed(stateFor(SampleMeets.sundayRun(0), ConvoyPhase.DRIVING)))
@@ -43,6 +44,7 @@ object ConvoySimulator {
     private val ticking = MutableStateFlow(false)
     private val tick = MutableStateFlow(0)
     private val demoReported = MutableStateFlow(false)
+    private val demoCalled = MutableStateFlow(false)
     // When each simulated car started going slow, in simulated ms (see SlowTraffic).
     private val slowWatch = MutableStateFlow(SlowTraffic.Watch())
     // The road-warning drill (see withDrill): which car, and ticks since it began (-1: not yet).
@@ -68,6 +70,7 @@ object ConvoySimulator {
     /** Starts a fresh convoy for [meet], with everyone who said they're going, gathering at the meeting point. */
     fun startConvoy(meet: Meet) {
         demoReported.value = false
+        demoCalled.value = false
         slowWatch.value = SlowTraffic.Watch()
         drillCarId.value = null
         drillTick.value = -1
@@ -82,13 +85,17 @@ object ConvoySimulator {
             if (!s.isGathering) return@update s
             val missing = s.cars.size - s.checkedInIds.size
             val note = if (missing == 0) "Everyone's here, setting off" else "Setting off without ${cars(missing)}"
-            departed(s).copy(messages = (listOf(note) + s.messages).take(5))
+            val without = settingOffWithout(s.cars.filter { it.id !in s.checkedInIds && it.id != s.myCarId }.map { it.driver })
+            departed(s).copy(
+                messages = (listOf(note) + s.messages).take(5),
+                calls = if (without != null) ConvoyCall.add(s.calls, ConvoyCall("", "", without, now())) else s.calls,
+            )
         }
     }
 
     /** Ends the convoy: nothing moves, and your location is no longer used. */
     fun endConvoy() {
-        _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false) }
+        _state.update { it.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false, messages = emptyList(), calls = emptyList()) }
     }
 
     /**
@@ -159,6 +166,22 @@ object ConvoySimulator {
         return s.copy(
             reports = RoadReports.add(s.reports, RoadReport(ReportKind.HAZARD, name, at, now())),
             messages = (listOf("$name: ${ReportKind.HAZARD.emoji} ${ReportKind.HAZARD.label} reported") + s.messages).take(5),
+        )
+    }
+
+    /**
+     * Once per drive, [DEMO_CALL_AT_METERS] in, the last car that isn't yours asks for fuel, so a
+     * practice drive shows how a call from another driver looks and sounds.
+     */
+    private fun withDemoCall(s: ConvoyState): ConvoyState {
+        if (demoCalled.value) return s
+        val car = s.carsInOrder.lastOrNull { it.id != s.myCarId } ?: return s
+        if (s.cars.size < 2 || car.metersAlongRoute < DEMO_CALL_AT_METERS) return s
+        demoCalled.value = true
+        val name = DriveNotes.shortName(car.driver)
+        return s.copy(
+            messages = (listOf("$name: Need fuel") + s.messages).take(5),
+            calls = ConvoyCall.add(s.calls, ConvoyCall(car.id, name, "Need fuel", now())),
         )
     }
 
@@ -292,10 +315,12 @@ object ConvoySimulator {
         slowWatch.update { w -> cars.fold(w) { m, car -> SlowTraffic.track(m, car.id, car.speedKmh, simNow) } }
         var next = s.copy(cars = cars, slowCarIds = SlowTraffic.slowIds(slowWatch.value, simNow))
         next = withDemoReport(next)
+        next = withDemoCall(next)
         if (drill?.stoppedSuddenly == true) next = withDemoStop(next)
         next = next.copy(
             reports = RoadReports.prune(next.reports, now(), next.carsInOrder.lastOrNull()?.metersAlongRoute),
             suddenStops = SuddenStops.prune(next.suddenStops, now(), next.cars),
+            calls = ConvoyCall.prune(next.calls, now()),
         )
         return if (!wasAllArrived && next.allArrived) {
             next.copy(messages = (listOf("Everyone has arrived at ${s.destinationName}") + s.messages).take(5))

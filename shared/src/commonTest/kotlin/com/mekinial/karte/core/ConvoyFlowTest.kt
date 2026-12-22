@@ -19,16 +19,25 @@ class ConvoyFlowTest {
     @Test
     fun aSlowGapSplitsTheConvoyEvenWhenItIsShort() {
         // 400 m at 20 km/h takes 72 s: fine by distance, too long by time.
-        val cars = listOf(car("a", 1000.0, kmh = 20.0), car("b", 600.0))
+        val cars = listOf(car("a", 1000.0, kmh = 20.0), car("b", 600.0, kmh = 20.0))
         assertEquals(GapStatus.Together, GapDetector.check(cars, 600.0))
         assertIs<GapStatus.Spread>(GapDetector.check(cars, 600.0, maxGapSeconds = 60.0))
     }
 
     @Test
+    fun theCarAheadSlowingForALightDoesNotSplitTheConvoy() {
+        // 500 m, closed in 30 s at the 60 km/h the car behind is doing, however slowly the one ahead goes.
+        val cars = listOf(car("a", 1000.0, kmh = 5.0), car("b", 500.0))
+        assertEquals(GapStatus.Together, GapDetector.check(cars, 600.0, maxGapSeconds = 90.0))
+    }
+
+    @Test
     fun aParkedCarAheadDoesNotMakeTheTimeGapEndless() {
         val gap = Gap(car("a", 300.0, kmh = 0.0), car("b", 0.0), 300.0)
-        assertEquals(54.0, gap.seconds, 0.1) // timed at the 20 km/h floor
-        assertEquals("300 m (about 54 s)", formatGap(gap))
+        assertEquals("300 m (about 18 s)", formatGap(gap)) // at the speed of the car behind
+        val bothStopped = Gap(car("a", 300.0, kmh = 0.0), car("b", 0.0, kmh = 0.0), 300.0)
+        assertEquals(54.0, bothStopped.seconds, 0.1) // timed at the 20 km/h floor
+        assertEquals("300 m", formatGap(bothStopped)) // no time shown: it would mean nothing
     }
 
     @Test

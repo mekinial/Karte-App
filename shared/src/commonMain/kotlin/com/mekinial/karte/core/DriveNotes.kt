@@ -1,0 +1,171 @@
+package com.mekinial.karte.core
+
+import com.russhwolf.settings.Settings
+import kotlin.math.roundToInt
+
+/**
+ * Something another driver told the convoy ("Need fuel"), shown over the map for a moment and spoken,
+ * so nobody has to look through a list while driving. [atEpochMs] is when this phone heard it, by its
+ * own clock. An empty [from] is Karte itself ("Setting off without Dev").
+ */
+data class ConvoyCall(val carId: String, val from: String, val text: String, val atEpochMs: Long) {
+    val line: String get() = listOf(emojiFor(text), if (from.isEmpty()) text else "$from: $text").filter { it.isNotEmpty() }.joinToString(" ")
+
+    companion object {
+        /** How long a call stays over the map. */
+        const val SHOW_MS = 20_000L
+        /** The most kept at once; a newer one pushes the oldest out. */
+        const val MAX = 3
+
+        fun add(calls: List<ConvoyCall>, call: ConvoyCall): List<ConvoyCall> = (calls + call).takeLast(MAX)
+
+        fun prune(calls: List<ConvoyCall>, now: Long): List<ConvoyCall> = calls.filter { now - it.atEpochMs in 0 until SHOW_MS }
+
+        private fun emojiFor(text: String): String {
+            val t = text.lowercase()
+            return when {
+                "fuel" in t -> "⛽"
+                "need a stop" in t || "need a break" in t -> "☕"
+                "pulled over" in t -> "🅿️"
+                else -> ""
+            }
+        }
+    }
+}
+
+/** "Setting off without Dev and Mo", or null when nobody is missing. */
+internal fun settingOffWithout(missing: List<String>): String? {
+    val names = missing.map(DriveNotes::shortName)
+    return when (names.size) {
+        0 -> null
+        1 -> "Setting off without ${names[0]}"
+        2 -> "Setting off without ${names[0]} and ${names[1]}"
+        else -> "Setting off without ${names[0]} and ${names.size - 1} others"
+    }
+}
+
+enum class DriveNoteKind { SUDDEN_STOP, SLOW_CAR, CALL, SPLIT, REPORT, CAMERA, OFFLINE }
+
+/**
+ * One thing to tell the driver. [key] stays the same while it's the same thing (its distance counts
+ * down), so the phones buzz and speak once. [spoken] is how it's said aloud, or null when it isn't.
+ */
+data class DriveNote(val kind: DriveNoteKind, val text: String, val key: String, val spoken: String?) {
+    /** A car stopped suddenly ahead: drawn in red, with a stronger buzz, and spoken before anything else. */
+    val urgent: Boolean get() = kind == DriveNoteKind.SUDDEN_STOP
+}
+
+/** What to tell the driver, most urgent first: worked out here so both phones and the car screens agree. */
+internal object DriveNotes {
+    /** A report further than this waits behind "catch up" or "slow down"; closer, it comes first. */
+    const val NEAR_METERS = 1000.0
+
+    fun of(s: ConvoyState): List<DriveNote> = buildList {
+        s.suddenStopAhead?.let {
+            val name = shortName(it.stop.from)
+            add(DriveNote(DriveNoteKind.SUDDEN_STOP, it.text, "stop-${it.stop.carId}-${it.stop.atEpochMs}", "Careful. $name stopped suddenly, ${spokenAhead(it.metersAhead)}."))
+        }
+        s.slowAhead?.let {
+            add(DriveNote(DriveNoteKind.SLOW_CAR, it.text, "slow-${it.car.id}", spokenSlow(it)))
+        }
+        if (!s.isEnded) {
+            s.calls.asReversed().forEach { // the newest first
+                add(DriveNote(DriveNoteKind.CALL, it.line, "call-${it.carId}-${it.atEpochMs}", if (it.from.isEmpty()) "${it.text}." else "${shortName(it.from)}: ${it.text}."))
+            }
+        }
+        val split = s.myPrompt?.let { DriveNote(DriveNoteKind.SPLIT, it, "split", spokenSplit(s)) }
+        val road = listOfNotNull(
+            s.reportAhead?.let {
+                it.metersAhead to DriveNote(
+                    DriveNoteKind.REPORT, it.text, "report-${it.report.kind.name}-${it.report.metersAlongRoute.toLong()}",
+                    "${it.report.kind.label} ${spokenAhead(it.metersAhead)}, reported by ${shortName(it.report.from)}.",
+                )
+            },
+            s.cameraAhead?.let {
+                it.metersAhead to DriveNote(DriveNoteKind.CAMERA, it.text, "camera-${it.camera.metersAlongRoute.toLong()}", "Speed camera ${spokenAhead(it.metersAhead)}.")
+            },
+        ).sortedBy { it.first }
+        road.filter { it.first <= NEAR_METERS }.forEach { add(it.second) }
+        split?.let(::add)
+        road.filter { it.first > NEAR_METERS }.forEach { add(it.second) }
+        s.connectionNote?.let { add(DriveNote(DriveNoteKind.OFFLINE, it, "offline", null)) }
+    }
+
+    fun shortName(name: String): String = name.removeSuffix(" (leader)")
+
+    private fun spokenSlow(slow: SlowAhead): String {
+        val stopped = slow.car.speedKmh < SlowTraffic.STOPPED_KMH
+        val name = shortName(slow.car.driver)
+        val what = when {
+            slow.others == 0 -> if (stopped) "$name has stopped" else "$name is going slowly"
+            else -> "$name and ${slow.others} ${if (slow.others == 1) "other" else "others"} ${if (stopped) "have stopped" else "are going slowly"}"
+        }
+        return "$what, ${spokenAhead(slow.metersAhead)}."
+    }
+
+    private fun spokenSplit(s: ConvoyState): String? {
+        val split = s.status as? GapStatus.Spread ?: return null
+        if (split.cutOff.any { it.id == s.myCarId }) {
+            val mine = s.myCar ?: return null
+            val ahead = split.firstBreak.ahead
+            return "You're ${spokenDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${shortName(ahead.driver)}. Catch up safely."
+        }
+        val behind = split.widest.behind
+        val who = if (split.cutOff.size == 1) "${shortName(behind.driver)} has fallen behind" else "${split.cutOff.size} cars have fallen behind"
+        return "$who. Slow down when it's safe."
+    }
+
+    private fun spokenAhead(meters: Double) = if (meters < 50) "just ahead" else "${spokenDistance(meters)} ahead"
+
+    /** "800 metres", "1.2 kilometres": written out, as the phones' voices read "m" and "km" differently. */
+    fun spokenDistance(meters: Double): String {
+        if (meters < 975) return "${((meters / 50).roundToInt() * 50).coerceAtLeast(50)} metres"
+        val tenths = (meters / 100).roundToInt()
+        if (tenths == 10) return "1 kilometre"
+        return if (tenths % 10 == 0) "${tenths / 10} kilometres" else "${tenths / 10}.${tenths % 10} kilometres"
+    }
+}
+
+/**
+ * Picks out the notes that are new, so each is announced once: by the voice on the phones, and as a
+ * pop-up on the car screens. A note that goes and soon comes back (a gap right at the limit, a car
+ * creeping in a queue) isn't announced again until it has been gone for a while.
+ */
+class NoteAnnouncer {
+    private val seenAt = HashMap<String, Long>()
+
+    /** The notes in [state] not announced yet, most urgent first. [now] is this phone's clock. */
+    fun fresh(state: ConvoyState, now: Long): List<DriveNote> {
+        val notes = state.driveNotes
+        val new = notes.filter { n -> seenAt[n.key]?.let { now - it > quietMs(n.kind) } ?: true }
+        notes.forEach { seenAt[it.key] = now }
+        // Long gone: forgotten, so a day of driving doesn't pile up.
+        seenAt.entries.removeAll { now - it.value > FORGET_MS }
+        return new
+    }
+
+    private fun quietMs(kind: DriveNoteKind) = if (kind == DriveNoteKind.SPLIT) SPLIT_QUIET_MS else QUIET_MS
+
+    companion object {
+        /** A split that closes and opens again within this long isn't announced again. */
+        const val SPLIT_QUIET_MS = 60_000L
+        const val QUIET_MS = 3 * 60_000L
+        private const val FORGET_MS = 60 * 60_000L
+    }
+}
+
+/**
+ * Whether warnings are spoken ("Aisha stopped suddenly, 800 metres ahead"), kept on this phone. On
+ * unless the driver switches it off: hearing a warning takes no look at the screen.
+ */
+object SpokenWarnings {
+    private const val KEY = "karte-spoken-warnings"
+    private val settings: Settings by lazy { Settings() }
+
+    // No stored settings (unit tests on a plain JVM): on, as on a new phone.
+    fun isOn(): Boolean = runCatching { settings.getBoolean(KEY, true) }.getOrDefault(true)
+
+    fun set(on: Boolean) {
+        runCatching { settings.putBoolean(KEY, on) }
+    }
+}

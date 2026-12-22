@@ -24,14 +24,18 @@ data class Car(
 }
 
 /**
- * The distance between two cars that follow each other on the route, and roughly how long
- * the car behind needs to cover it at the speed the car in front is driving.
+ * The distance between two cars that follow each other on the route, and roughly how long the car
+ * behind needs to cover it, at the faster of the two cars' speeds: one of them slowing down for a
+ * light doesn't make a gap that takes 25 s to close look like one of a minute and a half.
  */
 data class Gap(val ahead: Car, val behind: Car, val meters: Double) {
-    val seconds: Double get() = meters / (max(ahead.speedKmh, MIN_SPEED_KMH) / 3.6)
+    val seconds: Double get() = meters / (max(max(ahead.speedKmh, behind.speedKmh), MIN_SPEED_KMH) / 3.6)
+
+    /** False when both cars are crawling or stopped (lights, a queue): a time would say nothing then. */
+    val hasTime: Boolean get() = max(ahead.speedKmh, behind.speedKmh) >= MIN_SPEED_KMH
 
     companion object {
-        /** Stops a slow or parked car ahead from turning a short gap into a huge time. */
+        /** Stops two slow cars from turning a short gap into a huge time. */
         const val MIN_SPEED_KMH = 20.0
     }
 }
@@ -121,6 +125,8 @@ data class ConvoyState(
     val suddenStops: List<SuddenStop> = emptyList(),
     /** Fixed speed cameras on the route, from OpenStreetMap (see [SpeedCameras]); empty until fetched. */
     val cameras: List<SpeedCamera> = emptyList(),
+    /** What other drivers said in the last few seconds (see [ConvoyCall]), oldest first. */
+    val calls: List<ConvoyCall> = emptyList(),
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: GapStatus =
@@ -196,10 +202,11 @@ data class ConvoyState(
                     arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
                     signalLostIds.isNotEmpty() -> "${cars(signalLostIds.size)} lost signal"
                     cars.size <= 1 -> "${cars(cars.size)} on the road"
-                    else -> "${cars.size} cars, no big gaps"
+                    else -> orderLine ?: "${cars.size} cars, no big gaps"
                 }
                 is GapStatus.Spread ->
-                    "${s.widest.behind.driver} is ${formatGap(s.widest)} behind ${s.widest.ahead.driver}"
+                    if (s.widest.behind.id == myCarId) "You're ${formatGap(s.widest)} behind ${s.widest.ahead.driver}"
+                    else "${s.widest.behind.driver} is ${formatGap(s.widest)} behind ${if (s.widest.ahead.id == myCarId) "you" else s.widest.ahead.driver}"
             }
         }
 
@@ -224,6 +231,37 @@ data class ConvoyState(
                 return "You're ${formatDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${ahead.driver}. Catch up safely"
             }
             return if (amLeader) leaderPrompt else null
+        }
+
+    /**
+     * What to tell the driver now, most urgent first. The phones show the first, with a count of the
+     * rest, so the map isn't buried under a stack of banners.
+     */
+    val driveNotes: List<DriveNote> get() = DriveNotes.of(this)
+
+    /**
+     * Your place in the convoy and who is around you: "3rd of 6 · Aisha 300 m ahead · Dev 1.2 km
+     * behind". Null when you're only watching, or there's nobody to be ahead of or behind.
+     */
+    val orderLine: String?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || allArrived) return null
+            // Cars we can't place aren't counted: a guess about who is behind you is worse than none.
+            val order = carsInOrder.filter { it.id == myCarId || it.id !in signalLostIds }
+            val at = order.indexOfFirst { it.id == myCarId }
+            if (at < 0 || order.size < 2) return null
+            val me = order[at]
+            fun away(other: Car, word: String): String {
+                val meters = kotlin.math.abs(other.metersAlongRoute - me.metersAlongRoute)
+                val name = DriveNotes.shortName(other.driver)
+                // To the nearest 50 m, so it doesn't change with every metre.
+                return if (meters < 50) "$name just $word" else "$name ${TurnByTurnText.distance((meters / 50).roundToInt() * 50.0)} $word"
+            }
+            return listOfNotNull(
+                "${ordinal(at + 1)} of ${order.size}",
+                order.getOrNull(at - 1)?.let { away(it, "ahead") },
+                order.getOrNull(at + 1)?.let { away(it, "behind") },
+            ).joinToString(" · ")
         }
 
     val destination: LatLng get() = route.points.last()
@@ -548,8 +586,18 @@ fun formatDistance(meters: Double): String {
     return "${tenths / 10}.${tenths % 10} km"
 }
 
-/** "1.3 km (about 1 min)". */
+/** "1st", "2nd", "3rd", "11th". */
+internal fun ordinal(n: Int): String = "$n" + when {
+    n % 100 in 11..13 -> "th"
+    n % 10 == 1 -> "st"
+    n % 10 == 2 -> "nd"
+    n % 10 == 3 -> "rd"
+    else -> "th"
+}
+
+/** "1.3 km (about 1 min)", or only the distance when both cars are crawling or stopped. */
 fun formatGap(gap: Gap): String {
+    if (!gap.hasTime) return formatDistance(gap.meters)
     val s = gap.seconds
     val time = if (s < 60) "${s.roundToInt()} s" else "${(s / 60).roundToInt()} min"
     return "${formatDistance(gap.meters)} (about $time)"
