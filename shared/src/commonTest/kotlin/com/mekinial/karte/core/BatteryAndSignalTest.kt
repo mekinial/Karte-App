@@ -123,6 +123,37 @@ class BatteryAndSignalTest {
     }
 
     @Test
+    fun onePositionThatDoesNotGetThroughIsNotNoSignal() = runTest {
+        var now = 0L
+        val backend = FlakyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        live.start()
+        fun drive(seconds: Int): List<Boolean> = List(seconds / 2) {
+            now += 2_000
+            live.updateMyPosition(at(500.0 + now / 100.0))
+            live.refresh()
+            runCurrent()
+            live.state.value.connectionLost
+        }
+        drive(8)
+        backend.offline = true
+        val one = drive(4) // one send fails
+        backend.offline = false
+        assertTrue((one + drive(20)).none { it })
+        backend.offline = true
+        val tunnel = drive(30)
+        assertFalse(tunnel[2])
+        assertTrue(tunnel.drop(7).all { it }, "$tunnel")
+        backend.offline = false
+        assertFalse(drive(6).last())
+        // A call you just made that didn't go out: you're told at once.
+        backend.offline = true
+        live.sendQuickCall("Need fuel")
+        runCurrent()
+        assertTrue(live.state.value.connectionLost)
+    }
+
+    @Test
     fun aParkedPhoneKeepsSayingItIsThere() = runTest {
         var now = 0L
         val backend = FlakyBackend()

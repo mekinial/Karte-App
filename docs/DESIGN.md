@@ -205,6 +205,8 @@ Notes:
   and so does stopping, within 4 s. In a convoy of more than 10 cars everyone sends a little less often
   (20 cars: every 6.7 s), because the backend cuts off a convoy that sends too much.
   Your own car still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
+- **No signal** shows after 8 s without anything getting through, not for one lost position; a call
+  of yours that's waiting to go out shows at once.
 - **Real-road checks** (`ReliabilityTest`):
   - Fixes rougher than 75 m or older than 15 s are dropped (`GpsFix`), and the speed is the GPS's
     own, so a jump between tall buildings doesn't read as a burst of speed and then a sudden stop.

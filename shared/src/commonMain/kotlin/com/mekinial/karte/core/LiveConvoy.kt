@@ -191,6 +191,8 @@ class LiveConvoy(
     // wrong isn't shown as "no signal" for the whole drive.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
     // Each car's newest position time by its own clock: an older one arriving late is dropped.
+    // When sending started to fail; null while it works.
+    private val failingSince = MutableStateFlow<Long?>(null)
     private val lastSentTime = MutableStateFlow<Map<String, Long>>(emptyMap())
     // Cars that said they left, and when (this phone's clock): their last positions still in flight are dropped.
     private val leftAt = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -287,6 +289,7 @@ class LiveConvoy(
                     reports = RoadReports.prune(it.reports, clock(), it.carsInOrder.lastOrNull()?.metersAlongRoute),
                     suddenStops = SuddenStops.prune(it.suddenStops, clock(), it.cars),
                     calls = ConvoyCall.prune(it.calls, clock()),
+                    connectionLost = isOffline(clock()),
                 )
             }
         }
@@ -445,9 +448,18 @@ class LiveConvoy(
         setConnected(true)
     }
 
+    /**
+     * One position that didn't get through happens on any drive, and the next is seconds away: only
+     * [OFFLINE_AFTER_MS] without a single one counts as no signal. A call of yours that's waiting shows at once.
+     */
     private fun setConnected(ok: Boolean) {
-        _state.update { it.copy(connectionLost = !ok, queuedMessages = pending.value.size) }
+        val now = clock()
+        if (ok) failingSince.value = null else failingSince.compareAndSet(null, now)
+        _state.update { it.copy(connectionLost = isOffline(now), queuedMessages = pending.value.size) }
     }
+
+    private fun isOffline(now: Long): Boolean =
+        failingSince.value?.let { pending.value.isNotEmpty() || now - it >= OFFLINE_AFTER_MS } ?: false
 
     /**
      * A message from the channel. In a meet from the backend it must come from a car in the meet,
@@ -693,6 +705,8 @@ class LiveConvoy(
         const val HEARTBEAT_MAX_KMH = 10.0
         /** Once driving, your position is shared up to this far off the route (a detour); further, you've left the drive. */
         const val MAX_SHARE_OFF_ROUTE_METERS = 20_000.0
+        /** How long nothing gets through before it's called no signal. */
+        const val OFFLINE_AFTER_MS = 8_000L
         /** How long positions from a car that left are dropped (ones still on the way when it left). */
         const val LEFT_IGNORE_MS = 30_000L
         /** Longer than two phones' clocks are likely to differ. */
