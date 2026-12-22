@@ -512,8 +512,9 @@ class LiveConvoy(
         val clean = ConvoyInput.position(raw, clock()) ?: return
         if (clean.carId == myCarId) return
         // Older than one already shown for this car (it arrived late): drop it, or the car would jump back.
+        // Much older isn't late: that phone's clock was fast and has been put right.
         val newest = lastSentTime.value[clean.carId]
-        if (newest != null && raw.atEpochMs < newest) return
+        if (newest != null && raw.atEpochMs < newest && newest - raw.atEpochMs < LATE_POSITION_MS) return
         lastSentTime.update { it + (clean.carId to raw.atEpochMs) }
         // A position still in flight when its car left: drop it. One sent well after means they're back.
         val left = leftAt.value[clean.carId]
@@ -743,6 +744,8 @@ class LiveConvoy(
         const val HEARTBEAT_MAX_KMH = 10.0
         /** Once driving, your position is shared up to this far off the route (a detour); further, you've left the drive. */
         const val MAX_SHARE_OFF_ROUTE_METERS = 20_000.0
+        /** A position this much older than the last one didn't just arrive late. */
+        private const val LATE_POSITION_MS = 30_000L
         /** A little longer than a car in a convoy of 20 takes to say where it is. */
         private const val CARRY_ON_MS = 8_000L
         /** This much further back than its last position, a car is driving the other way (not GPS wandering). */

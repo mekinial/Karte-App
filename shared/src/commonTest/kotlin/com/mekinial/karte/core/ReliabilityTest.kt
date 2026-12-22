@@ -320,4 +320,62 @@ class InterruptedTest {
             assertEquals(measured, me.state.value.suddenStops.isEmpty())
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPhoneWhoseFastClockIsPutRightKeepsMovingOnTheMap() = runTest {
+        var now = 10_000_000L
+        val backend = InMemoryConvoyBackend()
+        val meet = SampleMeets.sundayRun(0)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+        me.start(); runCurrent()
+        suspend fun aisha(at: Double, clock: Long) { backend.publish("c", PositionUpdate("a", "Aisha", meet.route.pointAt(at), 0.0, clock)); runCurrent() }
+        fun shown() = me.state.value.cars.first { it.id == "a" }.metersAlongRoute
+        aisha(1_000.0, now + 300_000) // five minutes fast
+        now += 4_000
+        aisha(1_100.0, now) // put right
+        assertEquals(1_100.0, shown(), 2.0)
+        now += 4_000
+        aisha(1_050.0, now - 6_000) // really late
+        assertEquals(1_100.0, shown(), 2.0)
+    }
+
+    /** Anyone in the convoy could send anything: a bug, an old app, or on purpose. It must never crash the others. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun nonsenseFromAnotherPhoneNeverCrashesOrBreaksTheMap() = runTest {
+        val random = kotlin.random.Random(11)
+        val odd = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -1e308, 1e308, -5.0, 0.0, 90.0, 180.0, 400.0)
+        val texts = listOf("", "|", "||", "⚠️ Stopped suddenly|NaN", "⚠️ Stopped suddenly|1e400", "x|-3", "a|POLICE|1e308", "a|HAZARD|500", "SEDAN:", ":::", "\u0000", "👩‍👩‍👧".repeat(400), "⚠️ Stopped suddenly|900")
+        val times = listOf(Long.MIN_VALUE, -1L, 0L, 1_000_000L, Long.MAX_VALUE)
+        val kinds = ConvoyMessage.KINDS.filter { it != ConvoyMessage.END } + listOf("", "future_kind")
+        val ids = listOf("", "a", "b", "me", "a,b|c", "x".repeat(5_000))
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val meet = SampleMeets.sundayRun(0)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me", leaderCarId = "a", maxGapSeconds = 90.0)
+        me.start(); runCurrent()
+        val motion = MapMotion()
+        val announcer = NoteAnnouncer()
+        repeat(4_000) { i ->
+            now += random.nextLong(0, 3_000)
+            fun number(sane: Double) = if (random.nextInt(3) == 0) odd.random(random) else sane
+            if (random.nextBoolean()) {
+                val at = meet.route.pointAt(random.nextDouble() * meet.route.lengthMeters)
+                backend.publish("c", PositionUpdate(ids.random(random), texts.random(random), LatLng(number(at.lat), number(at.lng)), number(60.0), if (random.nextBoolean()) now else times.random(random)))
+            } else {
+                backend.send("c", ConvoyMessage(texts.random(random), texts.random(random), if (random.nextBoolean()) now else times.random(random), kinds.random(random), ids.random(random)))
+            }
+            if (i % 5 == 0) me.updateMyPosition(meet.route.pointAt(i * 4.0), 50.0)
+            if (i % 9 == 0) me.refresh()
+            runCurrent()
+            val s = me.state.value
+            announcer.fresh(s, now)
+            listOf(s.statusTitle, s.statusDetail, s.leaderPrompt, s.myPrompt, s.orderLine, s.driveNotes, s.mapLabels, s.bendLines, s.routeMarkers, s.convoyLine).toString()
+            assertTrue(s.cars.all { it.metersAlongRoute in 0.0..meet.route.lengthMeters && it.speedKmh.isFinite() }, "after $i")
+            val frame = motion.frame(s, now)
+            assertTrue(frame.meters.values.all { it.isFinite() } && frame.camera!!.let { it.zoom.isFinite() && it.center.lat.isFinite() }, "after $i")
+        }
+        assertFalse(me.state.value.isEnded)
+    }
 }
