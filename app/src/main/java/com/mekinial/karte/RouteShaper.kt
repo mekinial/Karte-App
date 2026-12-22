@@ -118,7 +118,8 @@ fun RouteShaper(
         }
         val shown = RouteShaping.line(draft, line)
 
-        ShapingMap(
+        // A map keeps the style it was made with: when the phone goes dark (or light) it's made again.
+        androidx.compose.runtime.key(isSystemInDarkTheme()) { ShapingMap(
             start = start,
             stops = stops,
             finish = finish,
@@ -132,14 +133,15 @@ fun RouteShaper(
             },
             onTapPoint = { i -> problem = null; onVia(via.filterIndexed { j, _ -> j != i }) },
             modifier = Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(16.dp)),
-        )
+        ) }
 
         Text(RouteShaping.summary(draft, line, fetching), style = MaterialTheme.typography.bodyMedium)
         listOfNotNull(RouteShaping.startWarning(draft), problem).forEach {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Wraps, so no button is squeezed into two lines.
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (loaded == null) {
                 OutlinedButton(onClick = { onVia(via.dropLast(1)) }, enabled = via.isNotEmpty()) { Text("Undo point") }
                 if (via.isNotEmpty()) TextButton(onClick = { onVia(emptyList()); problem = null }) { Text("Fastest way") }

@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +59,11 @@ private val previews = LruCache<String, Bitmap>(24)
  */
 private var snapshotsWork: Boolean? = null
 
+/** The margins round a route in its picture, in dp: room for a pin at the top and half of one at the sides. */
+private const val PIN_DP = 42f
+private const val SIDE_DP = 26f
+private const val EDGE_DP = 10f
+
 /**
  * A map of a meet's route (the same quiet style as the convoy map), with markers for the meeting
  * point, stops and finish. Drawn once as a still picture in the background; until it's
@@ -71,17 +77,17 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
         val w = with(density) { maxWidth.roundToPx() }
         val h = with(density) { height.roundToPx() }
-        val key = "${meet.id}|${meet.path.size}|${meet.stops.size}|$dark|$w|$h"
-        var picture by remember(key) { mutableStateOf(previews.get(key)) }
-        var live by remember(key) { mutableStateOf(snapshotsWork == false) }
-        DisposableEffect(key, live) {
+        val pictureKey = "${meet.id}|${meet.path.size}|${meet.stops.size}|$dark|$w|$h"
+        var picture by remember(pictureKey) { mutableStateOf(previews.get(pictureKey)) }
+        var live by remember(pictureKey) { mutableStateOf(snapshotsWork == false) }
+        DisposableEffect(pictureKey, live) {
             var snapshotter: MapSnapshotter? = null
             if (!live && picture == null && w > 0 && h > 0) {
                 val pixelRatio = density.density
                 val options = MapSnapshotter.Options((w / pixelRatio).toInt(), (h / pixelRatio).toInt())
                     .withPixelRatio(pixelRatio)
                     .withStyleBuilder(previewStyle(meet, dark, pixelRatio))
-                    .withRegion(previewBounds(meet))
+                    .withRegion(previewBounds(meet, w / pixelRatio, h / pixelRatio))
                     .withLogo(false)
                 snapshotter = MapSnapshotter(context, options).also { s ->
                     s.start({ snap ->
@@ -90,7 +96,7 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
                             live = true
                         } else {
                             snapshotsWork = true
-                            previews.put(key, snap.bitmap)
+                            previews.put(pictureKey, snap.bitmap)
                             picture = snap.bitmap
                         }
                     }, { /* no network: the sketch stays */ })
@@ -101,7 +107,7 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
         val shown = picture
         when {
             shown != null -> Image(shown.asImageBitmap(), contentDescription = "Map of the route", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-            live -> LiveRouteMap(meet, dark, Modifier.matchParentSize())
+            live -> key(dark) { LiveRouteMap(meet, dark, Modifier.matchParentSize()) } // a map keeps its style: day or night is a new one
             else -> RouteSketch(meet, Modifier.matchParentSize())
         }
     }
@@ -149,14 +155,22 @@ private fun previewStyle(meet: Meet, dark: Boolean, pixelRatio: Float): Style.Bu
     return style
 }
 
-/** The route with a margin round it, and a little more at the top for the markers' pins. */
-private fun previewBounds(meet: Meet, padded: Boolean = true): LatLngBounds {
+private fun routeBounds(meet: Meet): LatLngBounds {
+    val points = meet.route.points
+    return LatLngBounds.from(points.maxOf { it.lat }, points.maxOf { it.lng }, points.minOf { it.lat }, points.minOf { it.lng })
+}
+
+/**
+ * The route with a margin round it, on a picture [width] by [height] dp: more at the top, where the
+ * pins stand above their places.
+ */
+private fun previewBounds(meet: Meet, width: Float, height: Float): LatLngBounds {
     val lats = meet.route.points.map { it.lat }
     val lngs = meet.route.points.map { it.lng }
-    val padLat = (lats.max() - lats.min()).coerceAtLeast(0.002) * 0.18
-    val padLng = (lngs.max() - lngs.min()).coerceAtLeast(0.002) * 0.12
-    if (!padded) return LatLngBounds.from(lats.max(), lngs.max(), lats.min(), lngs.min())
-    return LatLngBounds.from(lats.max() + padLat * 1.8, lngs.max() + padLng, lats.min() - padLat, lngs.min() - padLng)
+    // Degrees per dp once the route fills what the margins leave.
+    val latPerDp = (lats.max() - lats.min()).coerceAtLeast(0.002) / (height - PIN_DP - EDGE_DP).coerceAtLeast(20f)
+    val lngPerDp = (lngs.max() - lngs.min()).coerceAtLeast(0.002) / (width - 2 * SIDE_DP).coerceAtLeast(20f)
+    return LatLngBounds.from(lats.max() + PIN_DP * latPerDp, lngs.max() + SIDE_DP * lngPerDp, lats.min() - EDGE_DP * latPerDp, lngs.min() - SIDE_DP * lngPerDp)
 }
 
 /** True when a still picture came back see-through, apart from the credits drawn in its corner. */
@@ -196,7 +210,7 @@ private fun LiveRouteMap(meet: Meet, dark: Boolean, modifier: Modifier) {
                     style.layers.filter { it is SymbolLayer && !it.id.startsWith("preview-") }
                         .forEach { it.setProperties(PropertyFactory.visibility(Property.NONE)) }
                     val px = { dp: Int -> (dp * density).toInt() }
-                    val fit = { map.moveCamera(CameraUpdateFactory.newLatLngBounds(previewBounds(meet, padded = false), px(28), px(48), px(28), px(14))) }
+                    val fit = { map.moveCamera(CameraUpdateFactory.newLatLngBounds(routeBounds(meet), px(28), px(48), px(28), px(14))) }
                     // Fit the route once the map knows its size (a list lays it out after it is made).
                     if (width > 0 && height > 0) fit()
                     addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) fit() }

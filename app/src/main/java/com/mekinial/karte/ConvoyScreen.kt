@@ -185,7 +185,6 @@ fun ConvoyScreen(onBack: () -> Unit) {
                 when {
                     state.isEnded -> {
                         state.trip?.let { TripCard(it); RecapShare(state) }
-                        Text("Your location is no longer shared with this convoy.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Back to meets") }
                     }
                     state.isGathering -> {

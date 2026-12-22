@@ -154,9 +154,6 @@ struct ConvoyView: View {
                     TripCard(trip: trip)
                     RecapShare(state: state)
                 }
-                Text("Your location is no longer shared with this convoy.")
-                    .font(.subheadline)
-                    .foregroundStyle(Brand.quietText)
                 Button { router.path = [] } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)

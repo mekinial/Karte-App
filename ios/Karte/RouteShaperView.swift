@@ -55,17 +55,10 @@ struct RouteShaperView: View {
                 ForEach([RouteShaping.shared.startWarning(draft: draft), problem].compactMap { $0 }, id: \.self) {
                     Text($0).font(.subheadline).foregroundStyle(.red)
                 }
-                HStack(spacing: 8) {
-                    if loaded == nil {
-                        Button("Undo point") { via = Array(via.dropLast()) }
-                            .disabled(via.isEmpty)
-                        if !via.isEmpty {
-                            Button("Fastest way") { via = []; problem = nil }
-                        }
-                        Button("Load GPX file") { picking = true }
-                    } else {
-                        Button("Remove loaded route") { loaded = nil }
-                    }
+                // One row, or one under the other where the words don't fit (a small phone, large text).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { routeButtons }
+                    VStack(alignment: .leading, spacing: 8) { routeButtons }
                 }
                 .buttonStyle(.bordered)
                 .font(.subheadline)
@@ -82,6 +75,20 @@ struct RouteShaperView: View {
             Text(RouteShaping.shared.PICK_PLACES_FIRST)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var routeButtons: some View {
+        if loaded == nil {
+            Button("Undo point") { via = Array(via.dropLast()) }
+                .disabled(via.isEmpty)
+            if !via.isEmpty {
+                Button("Fastest way") { via = []; problem = nil }
+            }
+            Button("Load GPX file") { picking = true }
+        } else {
+            Button("Remove loaded route") { loaded = nil }
         }
     }
 
