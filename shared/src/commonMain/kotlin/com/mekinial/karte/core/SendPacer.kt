@@ -67,13 +67,14 @@ class SendPacer {
 
         /**
          * How often the phone's GPS needs a fix (ms). The GPS is the biggest battery cost, so it
-         * slows down while gathering or stopped, and stays quick on the road for turn-by-turn.
+         * slows down while gathering or stopped. On the road it's every second: with one every two, up to
+         * a third of real emergency stops aren't seen as sudden (see [SuddenStopDetector]).
          */
         fun gpsIntervalMs(state: ConvoyState, speedKmh: Double): Long = when {
             state.isEnded -> 10_000L
             state.isGathering -> 5_000L
             speedKmh < STOPPED_KMH -> 5_000L
-            else -> 2_000L
+            else -> 1_000L
         }
     }
 }

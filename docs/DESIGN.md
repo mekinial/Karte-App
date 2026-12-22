@@ -118,8 +118,8 @@ Made for people who drive for fun:
 - **A sudden stop.** When a car brakes very hard to a near standstill, its own phone sends that at
   once (not with its next position), and the cars behind get a red note ("⚠️ Aisha stopped
   suddenly, 800 m ahead"), three buzzes, and a pop-up on the car screen that replaces any other.
-  It takes about 2–4 s: one GPS fix and the network. Rules (`SuddenStopDetector`): the car was
-  doing 50 km/h or more, is now under 10 km/h, and lost the speed at 4 m/s² (about 0.4 g) or more,
+  It takes about 2–3 s: one GPS fix and the network. Rules (`SuddenStopDetector`): the car was
+  doing 50 km/h or more, is now under 10 km/h, and lost the speed at 3.5 m/s² (0.36 g) or more as the GPS reads it,
   compared with any GPS speed in the last 8 s. Braking hard for a corner or a hairpin doesn't end
   under 10 km/h, so spirited driving doesn't set it off; an ordinary stop at lights is about half
   that braking. It shows whatever your own speed, up to 2 minutes ahead at your speed (at least
@@ -229,7 +229,7 @@ Notes:
     for everyone), 10 min after every car has arrived. A failed organiser End keeps being retried.
   - While in a convoy the sign-in is refreshed before it runs out, since Android stops the library's
     own refresh in the background and the server cuts the channel off when the token expires.
-- **GPS rate:** the phone asks for a fix every 2 s on the road (turn-by-turn needs it) and every
+- **GPS rate:** the phone asks for a fix every second on the road (with one every 2 s, emergency stops were missed) and every
   5 s, coarser, while gathering or stopped.
 - **No signal:** cars stay where they were last seen, and a grey note under the status banner says
   so. Quick calls made offline wait and go out in order when the signal is back. The note also

@@ -64,8 +64,8 @@ object SuddenStops {
 
 /**
  * Spots a sudden stop from this phone's GPS speeds: the car was doing [FROM_KMH] or more, is now
- * under [STOPPED_KMH], and lost the speed at [DECEL_MS2] or more (about 0.4 g, firm emergency
- * braking; a normal stop at lights is half that).
+ * under [STOPPED_KMH], and lost the speed at [DECEL_MS2] or more. An emergency stop is 7 or so, and
+ * reads as less because GPS speeds lag; firm braking for a red light is under 3.
  *
  * Braking hard for a corner, even a hairpin, doesn't end under [STOPPED_KMH], so spirited driving
  * doesn't set it off. GPS speeds are averages over a second or two, which blurs a hard stop, so
@@ -92,7 +92,7 @@ class SuddenStopDetector {
     companion object {
         const val FROM_KMH = 50.0
         const val STOPPED_KMH = 10.0
-        const val DECEL_MS2 = 4.0
+        const val DECEL_MS2 = 3.5
         const val WINDOW_MS = 8_000L
         const val REARM_KMH = 30.0
     }
