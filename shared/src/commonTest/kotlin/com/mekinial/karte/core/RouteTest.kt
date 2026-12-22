@@ -2,6 +2,7 @@ package com.mekinial.karte.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class RouteTest {
     private val route = Route(listOf(LatLng(0.0, 0.0), LatLng(0.0, 1.0), LatLng(1.0, 1.0)))
@@ -44,5 +45,28 @@ class RouteTest {
         assertEquals("1 of 2 at Destination", state.statusDetail)
         val all = state.copy(cars = state.cars.map { it.copy(metersAlongRoute = end) })
         assertEquals("Everyone's arrived", all.statusTitle)
+    }
+
+    @Test
+    fun aStopOnTheWayBackStaysAheadUntilYouComeBack() {
+        // Out east for about 11 km and back on the same road.
+        val out = (0..10).map { LatLng(1.30, 103.70 + it * 0.01) }
+        val route = Route(out + out.reversed().drop(1))
+        val far = Place("Lookout", LatLng(1.3002, 103.80))
+        val fuel = Place("Fuel", LatLng(1.3003, 103.74)) // passed on the way out, stopped at on the way back
+        val along = route.alongInOrder(listOf(far.location, fuel.location))
+        assertEquals(11_130.0, along[0], 60.0)
+        assertEquals(17_800.0, along[1], 100.0)
+        fun at(meters: Double) = ConvoyState(route, listOf(Car("me", "Me", meters, 60.0)), 600.0, myCarId = "me", stops = listOf(far, fuel), destinationName = "Home", phase = ConvoyPhase.DRIVING)
+        assertEquals(listOf("Lookout", "Fuel"), at(6_000.0).stopsAhead.map { it.name })
+        assertEquals(listOf("Fuel", "Home"), at(12_000.0).navigationPoints.map { it.name })
+        assertEquals("Home", at(18_500.0).nextTargetName)
+    }
+
+    @Test
+    fun aStopListedOutOfOrderIsStillPutWhereItIs() {
+        val route = Route((0..10).map { LatLng(1.30, 103.70 + it * 0.01) })
+        val along = route.alongInOrder(listOf(LatLng(1.30, 103.78), LatLng(1.30, 103.72)))
+        assertTrue(along[0] > 8_000 && along[1] < 3_000, "$along")
     }
 }

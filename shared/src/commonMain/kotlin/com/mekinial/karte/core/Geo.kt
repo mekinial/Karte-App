@@ -152,6 +152,22 @@ class Route(val points: List<LatLng>) {
         return closest(position) { true }
     }
 
+    /**
+     * How far along the route each of [places] is, given in the order they're driven. On a road driven
+     * both ways, a place is on the way back when the one before it is already past there; a place that
+     * plainly isn't after the one before it is put where it's closest.
+     */
+    fun alongInOrder(places: List<LatLng>): List<Double> {
+        var from = 0.0
+        return places.map { place ->
+            val anywhere = project(place)
+            val after = if (anywhere.metersAlong >= from) anywhere else closest(place) { it >= from }
+            val at = if (after.metersOffRoute <= anywhere.metersOffRoute + SAME_ROAD_METERS) after else anywhere
+            from = at.metersAlong
+            from
+        }
+    }
+
     private inline fun closest(position: LatLng, keep: (Double) -> Boolean): RoutePosition {
         var best = RoutePosition(0.0, Double.MAX_VALUE)
         for (i in 0 until points.size - 1) {
@@ -175,6 +191,11 @@ class Route(val points: List<LatLng>) {
             }
         }
         return best
+    }
+
+    private companion object {
+        /** The two sides of a road, and a car park beside it, are closer together than this. */
+        const val SAME_ROAD_METERS = 60.0
     }
 }
 

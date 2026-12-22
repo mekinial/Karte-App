@@ -507,7 +507,7 @@ data class ConvoyState(
     /** Stops still ahead of you, in route order. */
     val stopsAhead: List<Place>
         get() = stops
-            .map { it to route.project(it.location).metersAlong }
+            .zip(route.alongInOrder(stops.map { it.location }))
             .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
             .sortedBy { it.second }
             .map { it.first }
@@ -541,9 +541,9 @@ data class ConvoyState(
     val navigationPoints: List<NavPoint>
         get() {
             if (isGathering) return listOf(NavPoint(route.points.first(), passThrough = false, name = meetingPointName))
-            val ahead = stops.map { NavPoint(it.location, false, it.name) } + via.map { NavPoint(it, true) }
+            val ahead = stops.map { NavPoint(it.location, false, it.name) }.zip(route.alongInOrder(stops.map { it.location })) +
+                via.map { NavPoint(it, true) }.zip(route.alongInOrder(via))
             return ahead
-                .map { it to route.project(it.location).metersAlong }
                 .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
                 .sortedBy { it.second }
                 .map { it.first } + NavPoint(destination, passThrough = false, name = destinationName)
