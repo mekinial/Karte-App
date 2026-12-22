@@ -1,6 +1,8 @@
 package com.mekinial.karte.core
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.log2
 import kotlin.math.max
@@ -53,6 +55,7 @@ class MapMotion {
     private var easedAt = 0L
     private var easedSpeed: Double? = null
     private var speedAt = 0L
+    private var shownRoute: Pair<Route, Camera>? = null
 
     /** Takes in a new convoy state. Calling it again with the same state changes nothing. */
     fun update(state: ConvoyState, nowMs: Long) {
@@ -125,7 +128,7 @@ class MapMotion {
     }
 
     private fun convoyCamera(state: ConvoyState, meters: Map<String, Double>, nowMs: Long): Camera? {
-        if (meters.isEmpty()) return null
+        if (meters.isEmpty()) return ease(wholeRoute(state.route), nowMs, CENTER_SECONDS)
         // Halfway between the front and back car, zoomed out to fit both, so a car cut off stays in view.
         val front = meters.values.max()
         val back = meters.values.min()
@@ -141,6 +144,20 @@ class MapMotion {
             heading = if (gathering) null else bearingDegrees(at, state.route.pointAt(middle + 120)),
         )
         return ease(target, nowMs, CENTER_SECONDS)
+    }
+
+    /** No cars to follow yet (joining, or a car screen before the drive): the whole route, from straight above. */
+    private fun wholeRoute(route: Route): Camera = shownRoute?.takeIf { it.first === route }?.second ?: run {
+        val south = route.points.minOf { it.lat }
+        val north = route.points.maxOf { it.lat }
+        val west = route.points.minOf { it.lng }
+        val east = route.points.maxOf { it.lng }
+        val center = LatLng((south + north) / 2, (west + east) / 2)
+        val span = max(distanceMeters(LatLng(south, center.lng), LatLng(north, center.lng)), distanceMeters(LatLng(center.lat, west), LatLng(center.lat, east)))
+        // At zoom 0 the world, 40,075 km round, is 512 points wide; the route gets about 260 of them, which fits a car screen.
+        val fits = log2(40_075_000 * cos(center.lat * PI / 180) / 512 * 260 / max(1.0, span))
+        val zoom = if (span < 1) 10.5 else fits.coerceIn(2.0, 15.0)
+        Camera(center, zoom, pitch = 0.0, heading = null).also { shownRoute = route to it }
     }
 
     /**

@@ -52,6 +52,9 @@ object ConvoySession {
     /** True while the convoy you started for [meetId] is running: its page then offers a way back instead of a restart. */
     fun isRunning(meetId: String): Boolean = runningMeetId == meetId && !_state.value.isEnded
 
+    /** False until a convoy (live or practice) has been started since the app opened. */
+    internal val wasStarted: Boolean get() = runningMeetId != null
+
     /** True while a convoy you started is running, so the meet list can offer a way back to it. */
     fun isAnyRunning(): Boolean = runningMeetId != null && !_state.value.isEnded
 

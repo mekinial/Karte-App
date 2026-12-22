@@ -48,6 +48,10 @@ place in the convoy, and the next turn while Karte's directions are on. When onl
 changed the card redraws at most every 5 seconds (2 with directions). CarPlay doesn't show the next
 turn yet.
 
+With no convoy started, the car shows "No convoy running" and the route of your next meet, with
+directions to its meeting point (`CarIdle`). Without a next meet it offers a practice drive. The
+practice convoy never shows by itself: made-up warnings have no place in a real car.
+
 `ConvoyNavScreenTest` runs the Android Auto screen without a car. In a debug build
 `CarMapPreviewActivity` draws the car's map to a picture. Neither replaces a look in a real car.
 

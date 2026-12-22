@@ -26,6 +26,7 @@ import com.mekinial.karte.R
 import com.mekinial.karte.TurnByTurn
 import com.mekinial.karte.core.CarAlert
 import com.mekinial.karte.core.CarAlerts
+import com.mekinial.karte.core.CarIdle
 import com.mekinial.karte.core.ConvoySession
 import com.mekinial.karte.core.ConvoyState
 import com.mekinial.karte.core.GapStatus
@@ -40,9 +41,11 @@ class ConvoyNavScreen(
     carContext: CarContext,
     private val convoy: StateFlow<ConvoyState> = ConvoySession.state,
     private val directions: StateFlow<TurnByTurn.Guidance> = TurnByTurn.guidance,
+    /** What the car shows for the phone's convoy: with none started, your next meet instead. */
+    private val onCar: (ConvoyState) -> ConvoyState = CarIdle::onCar,
 ) : Screen(carContext) {
     private val surface = CarMapSurface(carContext, dark = carContext.isDarkMode)
-    private var state: ConvoyState = convoy.value
+    private var state: ConvoyState = onCar(convoy.value)
     private var guide = directions.value
     private val alerts = CarAlerts()
     // The card as last drawn, and when.
@@ -65,9 +68,10 @@ class ConvoyNavScreen(
                     }
                 }
                 convoy.collect {
-                    state = it
-                    surface.show(it) // the map updates every tick
-                    alerts.next(it, SystemClock.elapsedRealtime())?.let(::show)
+                    val shown = onCar(it)
+                    state = shown
+                    surface.show(shown) // the map updates every tick
+                    alerts.next(shown, SystemClock.elapsedRealtime())?.let(::show)
                     refreshCard()
                 }
             }
@@ -100,7 +104,7 @@ class ConvoyNavScreen(
     private fun cardKey(): String {
         val split = state.status as? GapStatus.Spread
         return listOf(
-            state.phase, state.amLeader, state.checkedInIds.size, state.arrived.size,
+            state.phase, state.idleNote, state.amLeader, state.checkedInIds.size, state.arrived.size,
             split?.cutOff?.size, split?.widest?.behind?.id, guide.active, guide.instruction,
         ).joinToString(":")
     }
@@ -155,12 +159,19 @@ class ConvoyNavScreen(
             }
             .build()
 
+        val practice = Action.Builder()
+            .setTitle(CarIdle.PRACTICE)
+            .setOnClickListener { CarIdle.startPractice() }
+            .build()
+
         val (title, text) = card()
         val info = MessageInfo.Builder(title).setText(text).build()
 
         // The buttons follow the convoy: waiting at the meeting point, driving, or ended.
         val actions = ActionStrip.Builder()
         when {
+            // No convoy yet: directions to your next meet, or a practice drive to see how it works.
+            state.isIdle -> actions.addAction(if (state.hasNextMeet) openMaps else practice)
             state.isEnded -> actions.addAction(openMaps)
             state.isGathering -> {
                 if (state.amLeader) actions.addAction(setOff) else actions.addAction(runningLate)

@@ -16,7 +16,9 @@ import android.os.Looper
 import android.util.Log
 import android.widget.ImageView
 import androidx.car.app.SurfaceContainer
+import com.mekinial.karte.core.CarIdle
 import com.mekinial.karte.core.ConvoySession
+import com.mekinial.karte.core.MeetStore
 import com.mekinial.karte.core.ConvoyState
 import java.io.File
 
@@ -31,6 +33,7 @@ import java.io.File
  *
  * day: the day map, as when the car asks for light mode. radar: the fallback the car shows if the map can't start.
  * zoom: presses the zoom-in (or, negative, zoom-out) button that many times after 6 seconds.
+ * idle: no convoy started, so the car shows your next meet, or nothing but the map (see CarIdle).
  * lost: the second car has had no signal for 3 minutes (drawn faded, "seen 3 min ago").
  */
 class CarMapPreviewActivity : Activity() {
@@ -67,9 +70,12 @@ class CarMapPreviewActivity : Activity() {
         val radar = intent.getBooleanExtra("radar", false)
         val zoom = intent.getIntExtra("zoom", 0)
         val lost = intent.getBooleanExtra("lost", false)
-        val name = "car-map-800x480" + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + (if (lost) "-lost" else "") + ".png"
+        val idle = intent.getBooleanExtra("idle", false)
+        if (idle) MeetStore.load(System.currentTimeMillis())
+        val name = "car-map-800x480" + (if (idle) "-idle" else "") + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + (if (lost) "-lost" else "") + ".png"
         fun current(): ConvoyState {
             val s = ConvoySession.current()
+            if (idle) return CarIdle.onCar(s)
             val quiet = s.carsInOrder.getOrNull(1)?.id ?: return s
             return if (lost) s.copy(signalLostIds = s.signalLostIds + quiet, lastSeenMinutes = mapOf(quiet to 3)) else s
         }

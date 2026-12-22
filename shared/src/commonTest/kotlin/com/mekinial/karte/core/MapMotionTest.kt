@@ -3,6 +3,7 @@ package com.mekinial.karte.core
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MapMotionTest {
@@ -75,5 +76,16 @@ class MapMotionTest {
             val p = route.pointAt(at)
             assertTrue(abs(route.project(p).metersAlong - at) < 1.0, "at $at m")
         }
+    }
+
+    @Test
+    fun withNoCarsYetTheWholeRouteShows() {
+        val meet = SampleMeets.sundayRun(0)
+        val camera = assertNotNull(MapMotion().frame(CarIdle.stateFor(meet), 0).camera)
+        val route = meet.route.points
+        assertTrue(camera.center.lat in route.minOf { it.lat }..route.maxOf { it.lat })
+        assertTrue(camera.zoom in 9.0..12.0, "about 18 km across: ${camera.zoom}")
+        // No meet either: Singapore, not the whole world.
+        assertEquals(10.5, assertNotNull(MapMotion().frame(CarIdle.stateFor(null), 0).camera).zoom)
     }
 }

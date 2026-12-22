@@ -127,6 +127,8 @@ data class ConvoyState(
     val cameras: List<SpeedCamera> = emptyList(),
     /** What other drivers said in the last few seconds (see [ConvoyCall]), oldest first. */
     val calls: List<ConvoyCall> = emptyList(),
+    /** Set only on a car screen while no convoy has been started: what it says instead (see [CarIdle]). */
+    val idleNote: String? = null,
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: GapStatus =
@@ -139,6 +141,10 @@ data class ConvoyState(
                 maxGapSeconds,
             )
         }
+
+    /** On a car screen with no convoy started; [hasNextMeet] when it shows your next meet. */
+    val isIdle: Boolean get() = idleNote != null
+    val hasNextMeet: Boolean get() = isIdle && route.lengthMeters > 0
 
     val isGathering: Boolean get() = phase == ConvoyPhase.GATHERING
     val isEnded: Boolean get() = phase == ConvoyPhase.ENDED
@@ -183,7 +189,7 @@ data class ConvoyState(
     val headCount: String get() = "${checkedInIds.size} of ${cars.size} here"
 
     val statusTitle: String
-        get() = when (phase) {
+        get() = if (idleNote != null) CarIdle.TITLE else when (phase) {
             ConvoyPhase.GATHERING -> "Gathering at $meetingPointName"
             ConvoyPhase.ENDED -> if (trip?.everyoneArrived == true) "Everyone made it" else "Convoy ended"
             ConvoyPhase.DRIVING -> when (val s = status) {
@@ -193,7 +199,7 @@ data class ConvoyState(
         }
 
     val statusDetail: String
-        get() = when (phase) {
+        get() = idleNote ?: when (phase) {
             ConvoyPhase.GATHERING -> headCount
             ConvoyPhase.ENDED -> "Location sharing is off"
             ConvoyPhase.DRIVING -> when (val s = status) {
@@ -418,7 +424,7 @@ data class ConvoyState(
 
     /** The meeting point, each stop and the finish, for markers on the map. */
     val routeMarkers: List<RouteMarker>
-        get() = routeMarkersFor(Place(meetingPointName, route.start), stops, Place(destinationName, destination))
+        get() = if (isIdle && !hasNextMeet) emptyList() else routeMarkersFor(Place(meetingPointName, route.start), stops, Place(destinationName, destination))
 
     /** Route markers plus a pin for each road report, for the live convoy map. */
     val mapMarkers: List<RouteMarker>

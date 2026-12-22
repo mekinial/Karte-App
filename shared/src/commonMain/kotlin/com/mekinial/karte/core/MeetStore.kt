@@ -122,6 +122,15 @@ object MeetStore {
         }
     }
 
+    /**
+     * For the car screen, which can start the app without its phone screen: loads your meets, and
+     * connects if this phone has been signed in before (a new account waits for the phone's screen).
+     */
+    fun startFromCar(nowEpochMs: Long) {
+        load(nowEpochMs)
+        if (savedUserId.value != null) connect()
+    }
+
     /** Forgets the name, car and meets kept from when you were last online (another account, or your data was deleted). */
     private fun forgetSaved() {
         SavedMeets.forget()

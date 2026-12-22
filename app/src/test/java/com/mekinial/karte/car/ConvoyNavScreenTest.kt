@@ -12,6 +12,7 @@ import androidx.car.app.testing.TestCarContext
 import androidx.lifecycle.Lifecycle
 import com.mekinial.karte.TurnByTurn
 import com.mekinial.karte.core.Car
+import com.mekinial.karte.core.CarIdle
 import com.mekinial.karte.core.ConvoyCall
 import com.mekinial.karte.core.ConvoyPhase
 import com.mekinial.karte.core.ConvoyState
@@ -48,6 +49,7 @@ class ConvoyNavScreenTest {
 
     private val convoy = MutableStateFlow(together)
     private val directions = MutableStateFlow(TurnByTurn.Guidance())
+    private var onCar: (ConvoyState) -> ConvoyState = { it }
     private val looper = shadowOf(Looper.getMainLooper())
     private lateinit var car: TestCarContext
     private lateinit var controller: ScreenController
@@ -57,7 +59,7 @@ class ConvoyNavScreenTest {
         // The car says how much it can show when it connects; the test library leaves that out.
         CarContext::class.java.getDeclaredMethod("updateHandshakeInfo", HandshakeInfo::class.java)
             .apply { isAccessible = true }.invoke(car, HandshakeInfo("test", level))
-        controller = ScreenController(ConvoyNavScreen(car, convoy, directions)).moveToState(Lifecycle.State.RESUMED)
+        controller = ScreenController(ConvoyNavScreen(car, convoy, directions, onCar)).moveToState(Lifecycle.State.RESUMED)
         pass(1)
     }
 
@@ -126,5 +128,22 @@ class ConvoyNavScreenTest {
         open(5)
         show(busy)
         assertTrue(toasts.isEmpty())
+    }
+
+    @Test
+    fun withNoConvoyStartedTheCarNeverShowsThePracticeOne() {
+        onCar = CarIdle::onCar
+        for (level in listOf(1, 5)) {
+            convoy.value = together
+            open(level)
+            show(moved(1500.0).copy(suddenStops = listOf(SuddenStop("a", "Aisha (leader)", 7300.0, 1))))
+            // Nothing on the card changes, so the car is never asked to redraw it: build it as the car first does.
+            assertTrue(templates.isEmpty())
+            val first = controller.screen.onGetTemplate() as NavigationTemplate
+            val info = first.navigationInfo as MessageInfo
+            assertEquals("No convoy running | Open a meet on your phone and tap Start convoy.", "${info.title} | ${info.text}")
+            assertTrue(toasts.isEmpty())
+            assertEquals(listOf("Practice"), first.actionStrip!!.actions.map { it.title.toString() })
+        }
     }
 }
