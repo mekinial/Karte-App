@@ -102,7 +102,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             TextButton(onClick = onCancel, modifier = Modifier.padding(top = 8.dp)) { Text("Cancel") }
             Text("New meet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
-            OutlinedTextField(title, { title = it.take(80) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(title, { title = it.take(80) }, label = { Text("Name") }, singleLine = true, isError = tried && title.isBlank(), modifier = Modifier.fillMaxWidth())
 
             // The same cards as the meet page: when, where, then the details.
             SectionCard {
@@ -117,9 +117,9 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             }
             SectionCard {
                 SectionLabel("Route")
-                PlacePicker("Meet at", start) { start = it }
+                PlacePicker("Meet at", start, missing = tried && start == null) { start = it }
                 PlacePicker("Stop on the way (optional)", stop, optional = true) { stop = it }
-                PlacePicker("Finish", finish, finish = true) { finish = it }
+                PlacePicker("Finish", finish, finish = true, missing = tried && finish == null) { finish = it }
                 RouteShaper(start, listOfNotNull(stop), finish, via, { via = it }, loaded, { loaded = it })
             }
             SectionCard {
@@ -147,9 +147,9 @@ private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: (
     }
 }
 
-@Composable
 /** One place on the route, with the same dot as the meet page's route list. Tap to choose. */
-private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false, finish: Boolean = false, onPick: (Place?) -> Unit) {
+@Composable
+private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false, finish: Boolean = false, missing: Boolean = false, onPick: (Place?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
         Box {
@@ -157,7 +157,9 @@ private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false
                 onClick = { open = true },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                // Still to be chosen after Create meet was tapped: outlined in red, as the Name field.
+                border = if (missing) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.error)
+                else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {

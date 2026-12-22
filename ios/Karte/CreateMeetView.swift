@@ -36,14 +36,15 @@ struct CreateMeetView: View {
         Form {
             Section {
                 TextField("Name", text: $title)
+                    .listRowBackground(missing(title.trimmingCharacters(in: .whitespaces).isEmpty))
             }
             Section("When") {
                 DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
             }
             Section("Route") {
-                placePicker("Meet at", $start, optional: false)
+                placePicker("Meet at", $start, optional: false).listRowBackground(missing(start == nil))
                 placePicker("Stop on the way (optional)", $stop, optional: true)
-                placePicker("Finish", $finish, optional: false)
+                placePicker("Finish", $finish, optional: false).listRowBackground(missing(finish == nil))
                 RouteShaperView(start: start, stops: stop.map { [$0] } ?? [], finish: finish, via: $via, loaded: $loaded)
             }
             Section("Cars and notes") {
@@ -87,6 +88,11 @@ struct CreateMeetView: View {
             .background(.bar)
         }
         .navigationTitle("New meet")
+    }
+
+    /// Tints a row red when it still needs filling in after Create meet was tapped.
+    private func missing(_ isMissing: Bool) -> Color? {
+        tried && isMissing ? Brand.redText.opacity(0.14) : nil
     }
 
     private func placePicker(_ label: String, _ selection: Binding<Place?>, optional: Bool) -> some View {

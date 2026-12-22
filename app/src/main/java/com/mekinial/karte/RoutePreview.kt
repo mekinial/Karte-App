@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
 import android.view.MotionEvent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,11 +22,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.mekinial.karte.core.Meet
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLngBounds
@@ -40,6 +46,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import kotlin.math.cos
 
 /** Pictures already drawn, so scrolling back up the list doesn't draw them again. */
 private val previews = LruCache<String, Bitmap>(24)
@@ -53,8 +60,8 @@ private var snapshotsWork: Boolean? = null
 
 /**
  * A map of a meet's route (the same quiet style as the convoy map), with markers for the meeting
- * point, stops and finish. Drawn once as a still picture in the background; a plain tinted box
- * shows until it's ready. Taps go through to whatever holds it (the meet card opens the meet).
+ * point, stops and finish. Drawn once as a still picture in the background; until it's
+ * ready (or while there's no network) the route is sketched without the map. Taps go through to whatever holds it (the meet card opens the meet).
  */
 @Composable
 fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
@@ -86,7 +93,7 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
                             previews.put(key, snap.bitmap)
                             picture = snap.bitmap
                         }
-                    }, { /* no network: the tinted box stays */ })
+                    }, { /* no network: the sketch stays */ })
                 }
             }
             onDispose { snapshotter?.cancel() }
@@ -95,8 +102,35 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
         when {
             shown != null -> Image(shown.asImageBitmap(), contentDescription = "Map of the route", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             live -> LiveRouteMap(meet, dark, Modifier.matchParentSize())
-            else -> Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceVariant))
+            else -> RouteSketch(meet, Modifier.matchParentSize())
         }
+    }
+}
+
+/** The shape of the route on a plain background, for while its map isn't there. */
+@Composable
+private fun RouteSketch(meet: Meet, modifier: Modifier) {
+    val points = meet.route.points
+    val line = MaterialTheme.colorScheme.primary
+    Canvas(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+        val minLat = points.minOf { it.lat }
+        val maxLat = points.maxOf { it.lat }
+        val minLng = points.minOf { it.lng }
+        // A degree of longitude is shorter than one of latitude, except at the equator.
+        val narrow = cos(Math.toRadians((minLat + maxLat) / 2))
+        val w = (points.maxOf { it.lng } - minLng) * narrow
+        val h = maxLat - minLat
+        val pad = 24.dp.toPx()
+        val scale = minOf((size.width - 2 * pad) / w.coerceAtLeast(1e-6), (size.height - 2 * pad) / h.coerceAtLeast(1e-6))
+        val left = (size.width - w * scale) / 2
+        val top = (size.height - h * scale) / 2
+        val path = Path()
+        points.forEachIndexed { i, p ->
+            val x = (left + (p.lng - minLng) * narrow * scale).toFloat()
+            val y = (top + (maxLat - p.lat) * scale).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, line, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

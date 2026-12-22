@@ -42,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
@@ -81,7 +83,8 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreate,
-                icon = { Text("+", style = MaterialTheme.typography.headlineSmall) },
+                // The button only reads its icon aloud, so the icon carries the words for TalkBack.
+                icon = { Text("+", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clearAndSetSemantics { contentDescription = "New meet" }) },
                 text = { Text("New meet") },
             )
         },

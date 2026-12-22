@@ -552,12 +552,13 @@ private struct TripCard: View {
 private struct ReportChoices: View {
     let columns: Int
     let onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private let kinds = [ReportKind.police, ReportKind.hazard, ReportKind.accident, ReportKind.roadworks]
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize >= .xxLarge ? 2 : columns), spacing: 6) {
                 ForEach(kinds, id: \.name) { kind in
                     QuickCallButton(icon: kind.emoji, title: kind.label) {
                         ConvoySession.shared.report(kind: kind)

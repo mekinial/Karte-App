@@ -200,10 +200,11 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         )
                     }
                     else -> {
+                        val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
                         // In-app turn-by-turn first (its controls are on the directions card), with Report
                         // beside it; the four report choices take the row's place while they're open.
                         if (reporting) {
-                            ReportChoices(columns = if (landscape) 2 else 4) { reporting = false }
+                            ReportChoices(columns = if (landscape || bigText) 2 else 4) { reporting = false }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!guide.active) {
@@ -222,14 +223,16 @@ fun ConvoyScreen(onBack: () -> Unit) {
                             }
                         }
                         // Quick calls: one tap, big targets, the same order as on the car screen.
-                        // In the narrower side panel (landscape) Pulled over gets its own row so no word is cut off.
-                        if (landscape) {
+                        // In the narrower side panel (landscape), or with large text, Pulled over gets its own row so no word is cut off.
+                        // While a report is chosen in large text they make way, so the map stays in view.
+                        val showCalls = !(reporting && bigText)
+                        if (showCalls && (landscape || bigText)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
                                 QuickCall("☕", "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
                             }
                             QuickCall("🅿️", "Pulled over", Modifier.fillMaxWidth()) { ConvoySession.sendQuickCall("Pulled over") }
-                        } else {
+                        } else if (showCalls) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
                                 QuickCall("☕", "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
