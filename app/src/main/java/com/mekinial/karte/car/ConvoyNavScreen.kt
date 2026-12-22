@@ -11,6 +11,7 @@ import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.Alert
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.CarText
 import androidx.car.app.model.Template
@@ -105,7 +106,7 @@ class ConvoyNavScreen(
     private fun cardKey(): String {
         val split = state.status as? GapStatus.Spread
         return listOf(
-            state.phase, state.idleNote, state.amLeader, state.checkedInIds.size, state.arrived.size,
+            state.phase, state.reconnecting, state.idleNote, state.amLeader, state.checkedInIds.size, state.arrived.size,
             split?.cutOff?.size, split?.widest?.behind?.id, guide.active, guide.instruction,
         ).joinToString(":")
     }
@@ -187,12 +188,25 @@ class ConvoyNavScreen(
         val template = NavigationTemplate.Builder()
             .setNavigationInfo(info)
             .setActionStrip(actions.build())
+        cardColor()?.let(template::setBackgroundColor)
         // The map's own buttons, on cars that have them (car API level 2): pan, zoom, and back to the convoy.
         if (carContext.carAppApiLevel >= CarAppApiLevels.LEVEL_2) {
             template.setMapActionStrip(mapActions())
             template.setPanModeListener { panning -> if (!panning) surface.recenter() }
         }
         return template.build()
+    }
+
+    /**
+     * The phone's colours: blue while gathering, green together, red when someone is cut off, else the
+     * car's own grey. The words say the same, so nothing rests on the colour; the car picks the shade,
+     * and may leave it out.
+     */
+    private fun cardColor(): CarColor? = when {
+        state.isIdle || state.isEnded || state.reconnecting -> null
+        state.isGathering -> CarColor.BLUE
+        state.isTogether -> CarColor.GREEN
+        else -> CarColor.RED
     }
 
     /** The car's setting for night or day changed (many cars switch with their headlights). */

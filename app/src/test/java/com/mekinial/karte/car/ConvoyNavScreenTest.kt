@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.HandshakeInfo
+import androidx.car.app.model.CarColor
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.testing.ScreenController
@@ -160,6 +161,25 @@ class ConvoyNavScreenTest {
             assertTrue(buttons().toString(), "Running late" !in buttons())
             show(waiting.copy(leaderCarId = "me"))
             assertEquals(listOf("Set off", "In 5 min"), buttons().take(2))
+        }
+    }
+
+    @Test
+    fun theCardHasThePhonesColours() {
+        fun colour() = templates.last().backgroundColor
+        for (level in listOf(1, 5)) {
+            convoy.value = together.copy(phase = ConvoyPhase.ENDED)
+            open(level)
+            show(together.copy(phase = ConvoyPhase.GATHERING))
+            assertEquals(CarColor.BLUE, colour())
+            show(together)
+            assertEquals(CarColor.GREEN, colour())
+            show(moved(1500.0))
+            assertEquals(CarColor.RED, colour())
+            show(moved(1500.0).copy(connectionLost = true))
+            assertEquals(null, colour())
+            show(together.copy(phase = ConvoyPhase.ENDED))
+            assertEquals(null, colour())
         }
     }
 }

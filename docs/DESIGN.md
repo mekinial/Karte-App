@@ -49,8 +49,8 @@ on the phones and both car screens.
 
 Both use the same queue (`CarAlerts`): the phone's notes, each once, one pop-up at a time. Those that
 are over before their turn are dropped; only a sudden stop doesn't wait. Android Auto shows a proper
-alert on cars that support it (car API level 5) and a short message on older ones; its card shows your
-place in the convoy, and the next turn while Karte's directions are on. When only a distance has
+alert on cars that support it (car API level 5) and a short message on older ones; its card has the
+phone's colours (blue gathering, green together, red cut off) and shows your place in the convoy, and the next turn while Karte's directions are on. When only a distance has
 changed the card redraws at most every 5 seconds (2 with directions). CarPlay doesn't show the next
 turn yet.
 
