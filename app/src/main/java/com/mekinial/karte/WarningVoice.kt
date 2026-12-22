@@ -38,7 +38,13 @@ object WarningVoice {
     private var noVoice = false
     /** Said once the voice has started up, if that doesn't take too long to still be news. */
     private var waiting: List<Pair<String, Long>> = emptyList()
-    private var speaking = 0
+    /** The sentences still being said, and by when they should be done. */
+    private val speaking = mutableSetOf<String>()
+    private var doneBy = 0L
+    private var readySince = 0L
+
+    /** The voice engine can die mid-sentence and never say it's done: the music comes back up anyway. */
+    private val giveUp = Runnable(::release)
 
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -87,10 +93,23 @@ object WarningVoice {
         }
         // Refused during a phone call: the note on the screen (and its buzz) has to do.
         if (audio?.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-        if (interrupt) speaking = 0
-        speaking++
+        val now = SystemClock.elapsedRealtime()
+        if (interrupt) speaking.clear()
+        if (speaking.isEmpty()) doneBy = now
+        val id = "warning-${SystemClock.elapsedRealtimeNanos()}"
+        speaking += id
+        doneBy = maxOf(doneBy, now) + 1_500L + text.length * 100L // slower than anyone reads aloud
+        handler.removeCallbacks(giveUp)
+        handler.postDelayed(giveUp, doneBy - now + 2_000L)
         val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        if (voice.speak(text, mode, Bundle.EMPTY, "warning-${SystemClock.elapsedRealtimeNanos()}") != TextToSpeech.SUCCESS) finished()
+        if (voice.speak(text, mode, Bundle.EMPTY, id) == TextToSpeech.SUCCESS) return
+        finished(id)
+        // It worked before, so the engine was stopped or updated: start it again and say it then.
+        if (now - readySince > STALE_MS) {
+            shutDown()
+            waiting = listOf(text to now)
+            startEngine(context)
+        }
     }
 
     private fun startEngine(context: Context) {
@@ -109,26 +128,28 @@ object WarningVoice {
         voice.language = Locale.getDefault().takeIf { it.language == "en" } ?: Locale.UK
         voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) = Unit
-            override fun onDone(id: String?) { handler.post(::finished) }
+            override fun onDone(id: String?) { handler.post { finished(id) } }
 
             @Deprecated("Called only by old engines")
-            override fun onError(id: String?) { handler.post(::finished) }
-            override fun onError(id: String?, code: Int) { handler.post(::finished) }
+            override fun onError(id: String?) { handler.post { finished(id) } }
+            override fun onError(id: String?, code: Int) { handler.post { finished(id) } }
         })
         ready = true
         val now = SystemClock.elapsedRealtime()
+        readySince = now
         waiting.filter { now - it.second < STALE_MS }.forEach { say(context, it.first, interrupt = false) }
         waiting = emptyList()
     }
 
     /** One sentence done: the music comes back up after the last. */
-    private fun finished() {
-        speaking--
-        if (speaking <= 0) release()
+    private fun finished(id: String?) {
+        // One an urgent warning cut off isn't in the list any more, so it can't bring the music up over it.
+        if (speaking.remove(id) && speaking.isEmpty()) release()
     }
 
     private fun release() {
-        speaking = 0
+        speaking.clear()
+        handler.removeCallbacks(giveUp)
         audio?.abandonAudioFocusRequest(focus)
     }
 

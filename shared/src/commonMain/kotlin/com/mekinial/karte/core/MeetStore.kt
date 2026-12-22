@@ -147,6 +147,7 @@ object MeetStore {
                     renameMeInPractice(profile.name)
                     _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
                     refreshNow()
+                    launch { replaceSavedCopies() }
                     launch { checkOrganiser(c) } // a child of connectJob: an account switch cancels it
                     listenForChanges(c)
                 }
@@ -219,6 +220,8 @@ object MeetStore {
                 listening = null
                 c.deleteMyAccount()
                 connecting.value = false // so Retry signs in again as a new guest
+                accountChanges.update { it + 1 }
+                renameMeInPractice(ConvoySimulator.ME)
                 _meets.update { list -> list.filter { it.demo } }
                 forgetLinks()
                 forgetSaved()
@@ -252,6 +255,8 @@ object MeetStore {
         connectJob = null
         listening?.cancelAndJoin()
         listening = null
+        accountChanges.update { it + 1 }
+        renameMeInPractice(ConvoySimulator.ME)
         _meets.update { list -> list.filter { it.demo } }
         forgetLinks()
         forgetSaved()
@@ -334,8 +339,12 @@ object MeetStore {
 
     private val savingIds = MutableStateFlow<Set<String>>(emptySet())
 
+    /** Counts deletions and account switches, so a list that was still loading then is thrown away. */
+    private val accountChanges = MutableStateFlow(0)
+
     private suspend fun refreshNow() {
         val c = cloud ?: return
+        val asOf = accountChanges.value
         if (!_account.value.online) return
         try {
             // Invites only add a label, so the list still loads if they can't be read.
@@ -347,6 +356,7 @@ object MeetStore {
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
+                if (accountChanges.value != asOf) return@update list
                 // Tokens read here, not earlier, so a new invite link made meanwhile isn't swapped back for the old one.
                 val tokens = linkTokens.value
                 val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
@@ -355,7 +365,7 @@ object MeetStore {
                 val linked = linkedMeets.value.values.filter { l -> fromBackend.none { it.id == l.id } }
                 (fromBackend + linked + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
             }
-            if (account != null) keepCopy(c, account, listed)
+            if (account != null && accountChanges.value == asOf) keepCopy(account, listed, asOf)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Only "no connection" (a retry after a dropped live channel, say) is left unsaid: the list catches up by itself.
@@ -364,12 +374,22 @@ object MeetStore {
         }
     }
 
+    /** Online but the list didn't load (a weak signal, say): tried again until the saved copies are real meets again. */
+    private suspend fun replaceSavedCopies() {
+        var wait = FIRST_RETRY_MS
+        while (_meets.value.any { it.savedCopy }) {
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(MAX_RETRY_MS)
+            refreshNow()
+        }
+    }
+
     /** Keeps your name, car and next meets on this phone for when there's no signal ([SavedMeets]). */
-    private fun keepCopy(c: Cloud, account: String, listed: List<Meet>) {
+    private fun keepCopy(account: String, listed: List<Meet>, asOf: Int) {
         SavedMeets.save(account, _account.value.me, listed, Clock.System.now().toEpochMilliseconds())
         savedUserId.value = account
-        // Deleted or switched while this list was loading: it isn't this phone's to keep.
-        if (c.userId != account || !_account.value.online) forgetSaved()
+        // Deleted or switched just now: it isn't this phone's to keep.
+        if (accountChanges.value != asOf) forgetSaved()
     }
 
     /** Fetches the invite-link token of each meet you organise that doesn't have one yet. One failure doesn't stop the rest. */

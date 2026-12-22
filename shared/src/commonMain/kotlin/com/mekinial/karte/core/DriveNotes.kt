@@ -73,7 +73,7 @@ internal object DriveNotes {
                 add(DriveNote(DriveNoteKind.CALL, it.line, "call-${it.carId}-${it.atEpochMs}", if (it.from.isEmpty()) "${it.text}." else "${shortName(it.from)}: ${it.text}."))
             }
         }
-        val split = s.myPrompt?.let { DriveNote(DriveNoteKind.SPLIT, it, "split", spokenSplit(s)) }
+        val split = s.myPrompt?.let { DriveNote(DriveNoteKind.SPLIT, it, splitKey(s), spokenSplit(s)) }
         val road = listOfNotNull(
             s.reportAhead?.let {
                 it.metersAhead to DriveNote(
@@ -90,6 +90,10 @@ internal object DriveNotes {
         road.filter { it.first > NEAR_METERS }.forEach { add(it.second) }
         s.connectionNote?.let { add(DriveNote(DriveNoteKind.OFFLINE, it, "offline", null)) }
     }
+
+    /** Falling behind yourself is news even while the leader or the others are already being told about a split. */
+    private fun splitKey(s: ConvoyState): String =
+        if ((s.status as? GapStatus.Spread)?.cutOff.orEmpty().any { it.id == s.myCarId }) "split-me" else "split-lead"
 
     fun shortName(name: String): String = name.removeSuffix(" (leader)")
 
@@ -129,20 +133,23 @@ internal object DriveNotes {
 /**
  * Picks out the notes that are new, so each is announced once: by the voice on the phones, and as a
  * pop-up on the car screens. A note that goes and soon comes back (a gap right at the limit, a car
- * creeping in a queue) isn't announced again until it has been gone for a while.
+ * creeping in a queue) isn't announced again at once: only if it's there again, or still, once it has
+ * been quiet for a while.
  */
 class NoteAnnouncer {
-    /** The notes showing at the last call, and when each one that went away was last there. */
-    private var showing = emptySet<String>()
+    /** The announced notes still showing, and when each one that went away did. */
+    private var announced = emptySet<String>()
     private val goneAt = HashMap<String, Long>()
 
     /** The notes in [state] not announced yet, most urgent first. [now] is this phone's clock. */
     fun fresh(state: ConvoyState, now: Long): List<DriveNote> = fresh(state.driveNotes, now)
 
     internal fun fresh(notes: List<DriveNote>, now: Long): List<DriveNote> {
-        val new = notes.filter { n -> n.key !in showing && goneAt[n.key]?.let { now - it > quietMs(n.kind) } ?: true }
-        showing.forEach { goneAt[it] = now }
-        showing = notes.mapTo(HashSet()) { it.key }
+        val present = notes.mapTo(HashSet()) { it.key }
+        (announced - present).forEach { goneAt[it] = now }
+        // One held back stays out of [announced], so it's asked about again next time.
+        val new = notes.filter { n -> n.key !in announced && goneAt[n.key]?.let { now - it > quietMs(n.kind) } ?: true }
+        announced = announced.filterTo(HashSet()) { it in present } + new.map { it.key }
         // Long gone: forgotten, so a day of driving doesn't pile up.
         goneAt.entries.removeAll { now - it.value > FORGET_MS }
         return new
@@ -191,7 +198,8 @@ object WhereYouStand {
         }
         state.myPositionFromGps -> null
         live && denied -> "Location is off, so the others can't see where you are."
-        live -> "Waiting for GPS…"
+        live && waiting -> "Waiting for GPS…"
+        live -> "You're too far from the route for the others to see you."
         denied -> "Practice drive: location is off, so your car drives itself."
         waiting -> "Practice drive: waiting for GPS, so your car drives itself."
         else -> "Practice drive: your car drives itself."

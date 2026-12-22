@@ -64,7 +64,7 @@ class DriveNotesTest {
         val announcer = NoteAnnouncer()
         val split = convoy(car("a", 7700.0), car("me", 7000.0))
         val together = convoy(car("a", 7500.0), car("me", 7000.0))
-        assertEquals(listOf("split"), announcer.fresh(split, 0).map { it.key })
+        assertEquals(listOf("split-me"), announcer.fresh(split, 0).map { it.key })
         assertTrue(announcer.fresh(together, 10_000).isEmpty())
         assertTrue(announcer.fresh(split, 20_000).isEmpty())
         assertTrue(announcer.fresh(together, 30_000).isEmpty())
@@ -126,9 +126,40 @@ class DriveNotesTest {
         now += ConvoyCall.SHOW_MS
         me.refresh(); runCurrent()
         assertTrue(me.state.value.calls.isEmpty())
+        // Sent 15 minutes ago, with no signal until now: in the list, but not announced as if it just happened.
+        backend.send("c", ConvoyMessage("Dev", "Need a stop", now - 15 * 60_000L, carId = "dev"))
+        runCurrent()
+        assertTrue(me.state.value.calls.isEmpty())
+        assertTrue("Dev: Need a stop" in me.state.value.messages)
         assertTrue(me.state.value.messages.contains("Dev: Need fuel"), "it stays in the list")
         me.end(); advanceUntilIdle()
         assertFalse(me.state.value.messages.contains("Dev: Need fuel"), "old news once the drive is over")
+    }
+}
+
+class HeldBackNotesTest {
+    private fun note(key: String, kind: DriveNoteKind = DriveNoteKind.SPLIT) = DriveNote(kind, key, key, key)
+
+    @Test
+    fun aNoteThatComesBackAndStaysIsAnnouncedOnceTheQuietIsOver() {
+        val announcer = NoteAnnouncer()
+        val split = listOf(note("split-me"))
+        assertEquals(1, announcer.fresh(split, 0).size)
+        assertTrue(announcer.fresh(emptyList(), 30_000).isEmpty())
+        assertTrue(announcer.fresh(split, 50_000).isEmpty(), "back too soon")
+        assertTrue(announcer.fresh(split, 80_000).isEmpty(), "still too soon")
+        assertEquals(1, announcer.fresh(split, 95_000).size, "still split a minute later: worth saying")
+        assertTrue(announcer.fresh(split, 300_000).isEmpty(), "but only once")
+    }
+
+    @Test
+    fun aSlowCarThatBreaksDownLaterIsAnnouncedAgain() {
+        val announcer = NoteAnnouncer()
+        val ben = listOf(note("slow-ben", DriveNoteKind.SLOW_CAR))
+        assertEquals(1, announcer.fresh(ben, 0).size)
+        announcer.fresh(emptyList(), 60_000)
+        assertTrue(announcer.fresh(ben, 180_000).isEmpty())
+        assertEquals(1, announcer.fresh(ben, 245_000).size)
     }
 }
 

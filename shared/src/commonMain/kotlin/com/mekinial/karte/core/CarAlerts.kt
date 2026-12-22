@@ -35,7 +35,7 @@ class CarAlerts {
         val notes = state.driveNotes.filter { it.kind != DriveNoteKind.OFFLINE } // nothing to do about it while driving
         // A split you can't do anything about: the car says who fell behind, as its map is easy to miss.
         val othersSplit = !state.isEnded && !state.isTogether && notes.none { it.kind == DriveNoteKind.SPLIT }
-        return if (othersSplit) notes + DriveNote(DriveNoteKind.SPLIT, state.statusDetail, "split", null) else notes
+        return if (othersSplit) notes + DriveNote(DriveNoteKind.SPLIT, state.statusDetail, "split-others", null) else notes
     }
 
     private fun title(note: DriveNote, state: ConvoyState): String = when (note.kind) {

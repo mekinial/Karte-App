@@ -63,4 +63,13 @@ class CarAlertsTest {
         assertNull(CarAlerts().next(split.copy(phase = ConvoyPhase.ENDED), 0))
         assertNull(CarAlerts().next(together, 0))
     }
+
+    @Test
+    fun yourOwnSplitPopsUpEvenWhileAnotherCarsIsShowing() {
+        val alerts = CarAlerts()
+        val others = convoy(car("a", 9000.0, "Aisha (leader)"), car("me", 8800.0), car("d", 7000.0, "Dev"))
+        assertNotNull(alerts.next(others, 0))
+        val mine = convoy(car("a", 9000.0, "Aisha (leader)"), car("me", 7200.0), car("d", 5000.0, "Dev"))
+        assertEquals(mine.myPrompt, alerts.next(mine, 60_000)?.text)
+    }
 }

@@ -609,7 +609,8 @@ class LiveConvoy(
                 // What was said on the road is old news now; only how it ended stays.
                 ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false, messages = withNote.messages.take(1), calls = emptyList())
                 // Your own calls aren't shown back to you: the button already said "Sent".
-                else -> if ((m.carId.isNotEmpty() && m.carId == myCarId) || s.isEnded) withNote
+                // One that waited for signal on the sender's phone is old news: listed, but not announced.
+                else -> if ((m.carId.isNotEmpty() && m.carId == myCarId) || s.isEnded || clock() - m.atEpochMs > LATE_CALL_MS) withNote
                 else withNote.copy(calls = ConvoyCall.add(s.calls, ConvoyCall(m.carId, m.from, m.text, clock())))
             }
         }
@@ -683,5 +684,7 @@ class LiveConvoy(
         const val MAX_SHARE_OFF_ROUTE_METERS = 20_000.0
         /** How long positions from a car that left are dropped (ones still on the way when it left). */
         const val LEFT_IGNORE_MS = 30_000L
+        /** Longer than two phones' clocks are likely to differ. */
+        const val LATE_CALL_MS = 3 * 60_000L
     }
 }
