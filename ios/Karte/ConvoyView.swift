@@ -93,7 +93,7 @@ struct ConvoyView: View {
             if !state.isEnded {
                 // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
                 Button(EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive).button, role: .destructive) { askEnd = true }
-                    .foregroundStyle(Brand.cutOff)
+                    .foregroundStyle(Brand.redText)
                     .frame(minHeight: 44)
             }
         }

@@ -130,13 +130,13 @@ fun ConvoyScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FloatingPill(onClick = onBack) { Text("‹ Meets", fontWeight = FontWeight.SemiBold) }
+                FloatingPill(onClick = onBack) { Text("‹ Meets", Modifier.semantics { contentDescription = "Back to meets" }, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.weight(1f))
                 if (!state.isEnded) {
                     // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
                     val ending = EndConvoyText.forState(state, practice = !ConvoySession.isLive)
                     FloatingPill(onClick = { askEnd = true }) {
-                        Text(ending.button, color = signals.cutOff, fontWeight = FontWeight.SemiBold)
+                        Text(ending.button, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     }
                     if (askEnd) EndConvoyDialog(ending, onDismiss = { askEnd = false }) {
                         askEnd = false
@@ -283,7 +283,7 @@ private fun EndConvoyDialog(wording: EndConvoyText.Wording, onDismiss: () -> Uni
             TextButton(
                 onClick = onConfirm,
                 modifier = Modifier.heightIn(min = 48.dp),
-                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = signals.cutOff),
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(wording.confirm, fontWeight = FontWeight.SemiBold) }
         },
     )
@@ -307,7 +307,7 @@ private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: (
             onClick()
             sentAt = System.currentTimeMillis()
         },
-        modifier = modifier.height(64.dp),
+        modifier = modifier.heightIn(min = 64.dp),
         contentPadding = PaddingValues(horizontal = 4.dp),
         colors = if (sent) androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = signals.together, contentColor = Color.White)
         else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
@@ -526,8 +526,8 @@ internal fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit, lead: String = "O
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
-        TextButton(onClick = onWaze, modifier = Modifier.height(44.dp)) { Text("Waze ↗") }
-        TextButton(onClick = onMaps, modifier = Modifier.height(44.dp)) { Text("Google Maps ↗") }
+        TextButton(onClick = onWaze, modifier = Modifier.heightIn(min = 48.dp)) { Text("Waze ↗") }
+        TextButton(onClick = onMaps, modifier = Modifier.heightIn(min = 48.dp)) { Text("Google Maps ↗") }
     }
 }
 
@@ -590,7 +590,7 @@ private fun RecapShare(state: ConvoyState) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Trip recap", style = MaterialTheme.typography.titleMedium)
             Text("A picture of the drive to post or send to the group.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.height(48.dp)) { Text("Share recap") }
+            FilledTonalButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share recap") }
         }
     }
 }

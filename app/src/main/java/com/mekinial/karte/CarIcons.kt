@@ -34,7 +34,10 @@ internal object CarIcons {
      * off, out of signal), so the map still says at a glance who has fallen behind. A car that's
      * simply with the group gets no ring, so a bunched convoy doesn't turn into a pile of circles.
      */
-    fun mapIcon(look: CarLook, ring: Int?, density: Float): Bitmap {
+    /** How a ring is drawn, so its meaning doesn't rest on its colour: thick for cut off, dashed for no signal or not here yet. */
+    enum class RingStyle { PLAIN, THICK, DASHED }
+
+    fun mapIcon(look: CarLook, ring: Int?, density: Float, style: RingStyle = RingStyle.PLAIN): Bitmap {
         val s = (ICON_DP * density).toInt()
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -44,9 +47,10 @@ internal object CarIcons {
             p.color = withAlpha(ring, 0.26f)
             c.drawCircle(mid, mid, 25 * density, p)
             p.style = Paint.Style.STROKE
-            p.strokeWidth = 2.5f * density
             p.color = ring
-            c.drawCircle(mid, mid, 24 * density, p)
+            p.strokeWidth = (if (style == RingStyle.THICK) 5f else 2.5f) * density
+            if (style == RingStyle.DASHED) p.pathEffect = android.graphics.DashPathEffect(floatArrayOf(7 * density, 5.57f * density), 0f)
+            c.drawCircle(mid, mid, (if (style == RingStyle.THICK) 22.75f else 24f) * density, p)
         }
         drawCar(c, look, mid, mid, density)
         return bmp

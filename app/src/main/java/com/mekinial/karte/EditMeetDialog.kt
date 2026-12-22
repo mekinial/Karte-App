@@ -51,7 +51,7 @@ fun EditMeetDialog(meet: Meet, onDone: () -> Unit) {
                     OutlinedButton(onClick = { startsAt += HOUR_MS / 4 }) { Text("+15 min") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Most cars")
+                    Text("Car limit")
                     OutlinedButton(onClick = { maxCars-- }) { Text("–") }
                     Text("$maxCars")
                     OutlinedButton(onClick = { maxCars++ }) { Text("+") }

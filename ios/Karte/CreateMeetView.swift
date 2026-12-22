@@ -48,7 +48,7 @@ struct CreateMeetView: View {
             }
             Section("Cars and notes") {
                 Stepper(
-                    "Most cars: \(maxCars)",
+                    "Car limit: \(maxCars)",
                     value: $maxCars,
                     in: Int(MeetDraft.companion.MIN_CARS)...Int(MeetDraft.companion.MAX_CARS)
                 )
@@ -62,7 +62,7 @@ struct CreateMeetView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 if tried {
-                    ForEach(problems, id: \.self) { Text($0).font(.subheadline).foregroundStyle(Brand.cutOff) }
+                    ForEach(problems, id: \.self) { Text($0).font(.subheadline).foregroundStyle(Brand.redText) }
                 }
                 Button {
                     tried = true

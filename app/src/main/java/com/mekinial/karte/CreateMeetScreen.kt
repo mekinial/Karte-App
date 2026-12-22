@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
@@ -87,7 +89,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
                             tried = true
                             MeetStore.create(draft, MeetStore.myName(), MeetStore.myCar(), System.currentTimeMillis())?.let { onCreated(it.id) }
                         },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) { Text("Create meet", style = MaterialTheme.typography.titleMedium) }
                 }
             }
@@ -123,7 +125,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             SectionCard {
                 SectionLabel("Cars and notes")
                 Stepper(
-                    "Most cars",
+                    "Car limit",
                     "$maxCars",
                     onMinus = { maxCars = (maxCars - 1).coerceAtLeast(MeetDraft.MIN_CARS) },
                     onPlus = { maxCars = (maxCars + 1).coerceAtMost(MeetDraft.MAX_CARS) },
@@ -139,9 +141,9 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
 private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = onMinus) { Text("–") }
+        OutlinedButton(onClick = onMinus, modifier = Modifier.semantics { contentDescription = "$label, less" }) { Text("–") }
         Text(value, style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = onPlus) { Text("+") }
+        OutlinedButton(onClick = onPlus, modifier = Modifier.semantics { contentDescription = "$label, more" }) { Text("+") }
     }
 }
 
@@ -161,7 +163,7 @@ private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(if (optional) 10.dp else 14.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (finish) signals.cutOff.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary),
+                            .background(if (finish) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary),
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.width(if (optional) 16.dp else 14.dp))
                     Column(Modifier.weight(1f)) {

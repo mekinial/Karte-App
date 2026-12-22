@@ -34,7 +34,7 @@ class ConvoyFlowTest {
     @Test
     fun aParkedCarAheadDoesNotMakeTheTimeGapEndless() {
         val gap = Gap(car("a", 300.0, kmh = 0.0), car("b", 0.0), 300.0)
-        assertEquals("300 m (about 18 s)", formatGap(gap)) // at the speed of the car behind
+        assertEquals("300 m (about 20 s)", formatGap(gap)) // at the speed of the car behind
         val bothStopped = Gap(car("a", 300.0, kmh = 0.0), car("b", 0.0, kmh = 0.0), 300.0)
         assertEquals(54.0, bothStopped.seconds, 0.1) // timed at the 20 km/h floor
         assertEquals("300 m", formatGap(bothStopped)) // no time shown: it would mean nothing

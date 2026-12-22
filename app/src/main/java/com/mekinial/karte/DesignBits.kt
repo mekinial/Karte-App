@@ -96,7 +96,7 @@ fun RouteTimeline(start: String, stops: List<String>, finish: String) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(20.dp).fillMaxHeight()) {
                     Box(
                         Modifier.size(if (first || last) 14.dp else 10.dp).clip(CircleShape)
-                            .background(if (last) signals.cutOff.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary),
+                            .background(if (last) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary),
                     )
                     if (!last) Box(Modifier.width(3.dp).weight(1f).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)))
                 }

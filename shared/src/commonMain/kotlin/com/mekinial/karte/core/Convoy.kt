@@ -213,7 +213,7 @@ data class ConvoyState(
     /** What the leader should do right now, or null when nothing is needed (or the leader is the one behind). */
     val leaderPrompt: String?
         get() = (status as? GapStatus.Spread)?.takeIf { s -> s.cutOff.none { it.id == leaderCarId } }?.let { s ->
-            "Slow down or pull over: ${cars(s.cutOff.size)} fell behind, ${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back"
+            "Slow down or pull over: ${cars(s.cutOff.size)} fell behind, ${s.widest.behind.driver} is ${roughDistance(s.widest.meters)} back"
         }
 
     /**
@@ -228,7 +228,7 @@ data class ConvoyState(
             if (mine != null) {
                 // The car to catch is the one in front of the break, which may be well ahead of the widest gap.
                 val ahead = s.firstBreak.ahead
-                return "You're ${formatDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${ahead.driver}. Catch up safely"
+                return "You're ${roughDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${ahead.driver}. Catch up safely"
             }
             return if (amLeader) leaderPrompt else null
         }
@@ -254,8 +254,7 @@ data class ConvoyState(
             fun away(other: Car, word: String): String {
                 val meters = kotlin.math.abs(other.metersAlongRoute - me.metersAlongRoute)
                 val name = DriveNotes.shortName(other.driver)
-                // To the nearest 50 m, so it doesn't change with every metre.
-                return if (meters < 50) "$name just $word" else "$name ${TurnByTurnText.distance((meters / 50).roundToInt() * 50.0)} $word"
+                return if (meters < 50) "$name just $word" else "$name ${roughDistance(meters)} $word"
             }
             return listOfNotNull(
                 "${ordinal(at + 1)} of ${order.size}",
@@ -595,13 +594,16 @@ internal fun ordinal(n: Int): String = "$n" + when {
     else -> "th"
 }
 
-/** "1.3 km (about 1 min)", or only the distance when both cars are crawling or stopped. */
+/** "1.3 km (about 1 min)", "750 m (about 40 s)", or only the distance when both cars are crawling or stopped. */
 fun formatGap(gap: Gap): String {
-    if (!gap.hasTime) return formatDistance(gap.meters)
-    val s = gap.seconds
-    val time = if (s < 60) "${s.roundToInt()} s" else "${(s / 60).roundToInt()} min"
-    return "${formatDistance(gap.meters)} (about $time)"
+    if (!gap.hasTime) return roughDistance(gap.meters)
+    val tens = (gap.seconds / 10).roundToInt().coerceAtLeast(1) * 10
+    val time = if (tens < 60) "$tens s" else "${(gap.seconds / 60).roundToInt().coerceAtLeast(1)} min"
+    return "${roughDistance(gap.meters)} (about $time)"
 }
+
+/** To the nearest 50 m under a km, so a gap on the screen doesn't change with every metre: "750 m", "1.3 km". */
+internal fun roughDistance(meters: Double): String = TurnByTurnText.distance((meters / 50).roundToInt() * 50.0)
 
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"

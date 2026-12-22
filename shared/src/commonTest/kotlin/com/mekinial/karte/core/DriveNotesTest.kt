@@ -144,7 +144,7 @@ class WhereYouStandTest {
     fun aRealConvoyNeverSaysYourCarDrivesItself() {
         assertEquals("Waiting for GPS…", note(driving, waiting = true))
         assertEquals("Location is off, so the others can't see where you are.", note(driving, denied = true))
-        assertEquals("Practice drive: you're away from the route, so your car drives itself.", note(driving, live = false))
+        assertEquals("Practice drive: your car drives itself.", note(driving, live = false))
     }
 
     @Test

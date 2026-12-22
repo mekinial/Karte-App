@@ -17,7 +17,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.random.Random
 
 internal val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -727,15 +735,16 @@ internal fun sharedMeetId(random: Random = Random.Default): String =
 
 /** Demo meets around Singapore, on real road routes (see [SampleRoutes]). */
 object SampleMeets {
-    private const val HOUR_MS = 60L * 60 * 1000
-    private const val DAY_MS = 24L * 60 * 60 * 1000
 
     /** The road shape of the demo route, Marina Bay to Woodlands, along real roads. */
     val sundayRunPath: List<LatLng> get() = SampleRoutes.sundayRun
 
-    // 23:00 UTC is 7 am in Singapore, where the demo meets are.
-    private fun dayAt(nowEpochMs: Long, daysAhead: Int, hourSgt: Int): Long =
-        (nowEpochMs / DAY_MS + daysAhead) * DAY_MS + ((hourSgt - 8 + 24) % 24) * HOUR_MS
+    /** [hour] o'clock on this phone's own clock, [daysAhead] days from today. */
+    private fun dayAt(nowEpochMs: Long, daysAhead: Int, hour: Int): Long {
+        val zone = TimeZone.currentSystemDefault()
+        val today = Instant.fromEpochMilliseconds(nowEpochMs).toLocalDateTime(zone).date
+        return LocalDateTime(today.plus(daysAhead, DateTimeUnit.DAY), LocalTime(hour, 0)).toInstant(zone).toEpochMilliseconds()
+    }
 
     fun create(nowEpochMs: Long): List<Meet> = listOf(
         sundayRun(dayAt(nowEpochMs, 2, 7)),

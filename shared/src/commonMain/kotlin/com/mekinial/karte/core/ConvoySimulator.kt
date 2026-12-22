@@ -85,11 +85,8 @@ object ConvoySimulator {
             if (!s.isGathering) return@update s
             val missing = s.cars.size - s.checkedInIds.size
             val note = if (missing == 0) "Everyone's here, setting off" else "Setting off without ${cars(missing)}"
-            val without = settingOffWithout(s.cars.filter { it.id !in s.checkedInIds && it.id != s.myCarId }.map { it.driver })
-            departed(s).copy(
-                messages = (listOf(note) + s.messages).take(5),
-                calls = if (without != null) ConvoyCall.add(s.calls, ConvoyCall("", "", without, now())) else s.calls,
-            )
+            // No "Setting off without Dev" call here, as in a live convoy: practice cars all drive along anyway.
+            departed(s).copy(messages = (listOf(note) + s.messages).take(5))
         }
     }
 

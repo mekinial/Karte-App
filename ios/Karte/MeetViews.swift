@@ -142,7 +142,7 @@ private struct AccountRow: View {
                 Text(account.me.car.isEmpty ? "no car set" : account.me.car)
                     .font(.caption).foregroundStyle(.secondary)
                 if let status {
-                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Color.red)
+                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Brand.redText)
                 }
             }
             Spacer()
@@ -421,7 +421,7 @@ struct MeetDetailView: View {
         } else {
             Button(action: action) { Text(title).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30) }
                 .buttonStyle(.bordered)
-                .tint(Brand.together)
+                .tint(Brand.green)
         }
     }
 
@@ -429,7 +429,7 @@ struct MeetDetailView: View {
     private func answerColor(_ status: RsvpStatus) -> Color {
         switch status {
         case .going: return Brand.together
-        case .maybe: return Brand.spread
+        case .maybe: return Brand.maybe
         default: return Brand.ended
         }
     }
@@ -461,7 +461,7 @@ private struct MeetRow: View {
                         if mine == .going { Pill(text: "You're going", fill: Brand.togetherPill, ink: .white) }
                         if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
                         if meet.isFull {
-                            Pill(text: "Full", fill: Brand.cutOff.opacity(0.15), ink: Brand.cutOff)
+                            Pill(text: "Full")
                         } else {
                             Pill(text: "\(meet.going.count)/\(meet.maxCars) cars")
                         }

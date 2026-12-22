@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         saved == "create" -> PhoneScreen.CreateMeet
         saved == "past" -> PhoneScreen.PastDrives
         // After the app was closed the convoy isn't running any more, so show the list instead.
-        saved == "convoy" -> if (ConvoySession.isLive) PhoneScreen.Convoy else PhoneScreen.Meets
+        saved == "convoy" -> if (ConvoySession.isLive || ConvoySession.isAnyRunning()) PhoneScreen.Convoy else PhoneScreen.Meets
         saved?.startsWith("meet:") == true -> PhoneScreen.MeetDetail(saved.removePrefix("meet:"))
         else -> PhoneScreen.Meets
     }

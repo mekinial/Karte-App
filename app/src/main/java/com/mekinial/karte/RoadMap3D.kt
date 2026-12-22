@@ -755,7 +755,12 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
     /** The image name for a car shape on its status ring, drawing it the first time it's needed. */
     private fun shape(style: Style, look: CarLook, ring: String?): String {
         val name = "car-${look.encode()}-${ring.orEmpty()}"
-        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, ring?.let { android.graphics.Color.parseColor(it) }, density))
+        val ringStyle = when (ring) {
+            MapColors.CUT_OFF -> CarIcons.RingStyle.THICK
+            MapColors.QUIET -> CarIcons.RingStyle.DASHED
+            else -> CarIcons.RingStyle.PLAIN
+        }
+        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, ring?.let { android.graphics.Color.parseColor(it) }, density, ringStyle))
         return name
     }
 

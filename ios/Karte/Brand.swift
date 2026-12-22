@@ -12,12 +12,16 @@ enum Brand {
     static let onGreen = dynamic(light: 0xFFFFFF, dark: 0x00391A)
     static let greenSoft = dynamic(light: 0xCFF0D9, dark: 0x0F5A2B)
     static let onGreenSoft = dynamic(light: 0x00391A, dark: 0xCFF0D9)
-    static let together = dynamic(light: 0x1E7A3C, dark: 0x1F8F48)
-    /// Behind small white text ("You're going"): 5.4:1 in both modes. The night "together" green
-    /// gives white only 4.1:1, too little for a small label. Matches Android's togetherPill.
+    /// Each of these gives the white text on it at least 4.5:1, day and night.
+    static let together = dynamic(light: 0x1E7A3C, dark: 0x1C8442)
+    /// Behind small white text ("You're going"): 5.4:1 in both modes. Matches Android's togetherPill.
     static let togetherPill = dynamic(light: 0x1E7A3C, dark: 0x1E7A3C)
-    static let gathering = dynamic(light: 0x2F6FD6, dark: 0x3B7BE0)
+    static let gathering = dynamic(light: 0x2F6FD6, dark: 0x2F6FD6)
     static let spread = dynamic(light: 0xB86E00, dark: 0xC77D0A)
+    /// Behind the white "✓ Maybe" (5.5:1).
+    static let maybe = dynamic(light: 0x9A5B00, dark: 0x9A5B00)
+    /// Red words ("End convoy", what's wrong): brighter at night, to read on dark. Matches Android's error colour.
+    static let redText = dynamic(light: 0xC62828, dark: 0xFF8A80)
     static let cutOff = dynamic(light: 0xC62828, dark: 0xD23C3C)
     static let ended = dynamic(light: 0x5F6368, dark: 0x4A4F55)
     static let warningSurface = dynamic(light: 0xFFF1D6, dark: 0x3A2C0F)
@@ -118,7 +122,7 @@ struct RouteTimeline: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(spacing: 0) {
                         Circle()
-                            .fill(last ? Brand.cutOff : Brand.green)
+                            .fill(last ? Color.primary : Brand.green)
                             .frame(width: first || last ? 14 : 10, height: first || last ? 14 : 10)
                             .frame(width: 16)
                         if !last {

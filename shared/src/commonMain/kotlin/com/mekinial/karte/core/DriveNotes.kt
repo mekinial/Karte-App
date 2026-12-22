@@ -193,6 +193,6 @@ object WhereYouStand {
         live -> "Waiting for GPS…"
         denied -> "Practice drive: location is off, so your car drives itself."
         waiting -> "Practice drive: waiting for GPS, so your car drives itself."
-        else -> "Practice drive: you're away from the route, so your car drives itself."
+        else -> "Practice drive: your car drives itself."
     }
 }
