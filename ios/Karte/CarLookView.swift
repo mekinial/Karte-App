@@ -92,6 +92,8 @@ struct CarLookSection: View {
     let car: String
     @Binding var pickedBody: CarBody?
     @Binding var pickedPaint: CarPaint?
+    /// Grows with large text, so "Hatchback" isn't cut in two.
+    @ScaledMetric(relativeTo: .caption2) private var boxWidth: CGFloat = 76
 
     private var look: CarLook { MyCarLook.shared.resolve(car: car, body: pickedBody, paint: pickedPaint) }
 
@@ -108,7 +110,8 @@ struct CarLookSection: View {
                                 CarTopView(look: CarLook(body: b, paint: look.paint))
                                 Text(b.label).font(.caption2).multilineTextAlignment(.center).lineLimit(2)
                             }
-                            .frame(width: 76, height: 84)
+                            .frame(width: boxWidth)
+                            .frame(minHeight: 84)
                             .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground)))
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
                         }
