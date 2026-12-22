@@ -560,7 +560,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
-                PropertyFactory.symbolSortKey(Expression.get("rank")),
+                PropertyFactory.symbolSortKey(Expression.get("top")),
             ),
         )
         // You, watching with directions: a navigation arrow lying on the road, turned the way you drive.
@@ -747,6 +747,8 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
             addNumberProperty("fade", if (state.isFaded(car.id)) DrivingMap.LOST_CAR_OPACITY else 1.0)
             // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
             addNumberProperty("rank", if (mine) 0 else if (label.isNotBlank()) 1 else 2)
+            // Which car is drawn over the others when they're close together: yours, then one cut off.
+            addNumberProperty("top", if (mine) 2 else if (color == MapColors.CUT_OFF) 1 else 0)
         }
     }
 

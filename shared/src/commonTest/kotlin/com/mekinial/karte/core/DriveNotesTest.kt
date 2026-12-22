@@ -54,7 +54,9 @@ class DriveNotesTest {
         fun at(meters: Double) = convoy(car("me", meters), me = "me").copy(cameras = listOf(SpeedCamera(route.pointAt(8000.0), 8000.0, 90)))
         assertEquals(1, announcer.fresh(at(7300.0), 0).size)
         assertTrue(announcer.fresh(at(7400.0), 5_000).isEmpty())
-        assertTrue(announcer.fresh(at(8100.0), 40_000).isEmpty())
+        // Still the same one after a long time standing still with nothing new to hear.
+        assertTrue(announcer.fresh(at(7500.0), 900_000).isEmpty())
+        assertTrue(announcer.fresh(at(8100.0), 940_000).isEmpty())
     }
 
     @Test
@@ -127,5 +129,27 @@ class DriveNotesTest {
         assertTrue(me.state.value.messages.contains("Dev: Need fuel"), "it stays in the list")
         me.end(); advanceUntilIdle()
         assertFalse(me.state.value.messages.contains("Dev: Need fuel"), "old news once the drive is over")
+    }
+}
+
+class WhereYouStandTest {
+    private val route = Route(listOf(LatLng(1.30, 103.60), LatLng(1.30, 103.90)))
+    private val driving = ConvoyState(route, listOf(Car("me", "Kai", 500.0, 60.0)), 600.0, myCarId = "me")
+    private fun note(s: ConvoyState, denied: Boolean = false, waiting: Boolean = false, live: Boolean = true) = WhereYouStand.note(s, denied, waiting, live)
+
+    @Test
+    fun nothingIsSaidWhenYourRealPositionShows() = assertNull(note(driving.copy(myPositionFromGps = true)))
+
+    @Test
+    fun aRealConvoyNeverSaysYourCarDrivesItself() {
+        assertEquals("Waiting for GPS…", note(driving, waiting = true))
+        assertEquals("Location is off, so the others can't see where you are.", note(driving, denied = true))
+        assertEquals("Practice drive: you're away from the route, so your car drives itself.", note(driving, live = false))
+    }
+
+    @Test
+    fun watchersAreToldHowToJoin() {
+        assertTrue(note(driving.copy(myCarId = null))!!.startsWith("You're watching this convoy."))
+        assertEquals("Convoy ended.", note(driving.copy(phase = ConvoyPhase.ENDED)))
     }
 }

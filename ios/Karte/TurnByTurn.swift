@@ -123,8 +123,8 @@ final class TurnByTurn: ObservableObject {
                 if directions.session == mine { directions.stop() }
             }
         }
-        // Directions are spoken over music or a podcast, which dips while they talk, instead of stopping it.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        // Spoken over music or a podcast, which dips meanwhile, instead of stopping it.
+        PhoneVoice.shared.prepare()
         // Someone only watching a convoy may never have been asked for location.
         if CLLocationManager().authorizationStatus == .notDetermined { MyLocation.shared.askPermission() }
         task = Task { @MainActor in
@@ -288,7 +288,8 @@ private final class RerouteWhenLost: FerrostarCoreDelegate {
 
 /// Speaks each instruction with one name per road (see TurnByTurnText.clean in the shared code).
 private final class CleanSpeech: SpeechSynthesizer {
-    private let synth = AVSpeechSynthesizer()
+    // The same voice as the driving warnings, so the two take turns instead of talking over each other.
+    private var synth: AVSpeechSynthesizer { PhoneVoice.shared.synth }
 
     var isSpeaking: Bool { synth.isSpeaking }
 

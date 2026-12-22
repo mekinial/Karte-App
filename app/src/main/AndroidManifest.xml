@@ -17,6 +17,13 @@
     <!-- Meet reminders are alarms on the phone; they are set again after it restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- To speak directions and warnings: on Android 11 and later an app only sees the phone's voice if it asks. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- No backups: the stored sign-in works like a password, so it must never reach a cloud backup
          or another phone. allowBackup covers Android 11 and earlier (and cloud backups on 12+);
          dataExtractionRules also stops device-to-device transfers on Android 12+. -->

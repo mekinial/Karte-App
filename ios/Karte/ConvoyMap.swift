@@ -200,7 +200,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         shapes.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
         shapes.iconAllowsOverlap = NSExpression(forConstantValue: true)
         shapes.iconIgnoresPlacement = NSExpression(forConstantValue: true)
-        shapes.symbolSortKey = NSExpression(forKeyPath: "rank")
+        shapes.symbolSortKey = NSExpression(forKeyPath: "top")
         style.addLayer(shapes)
 
         // You, watching with directions: a navigation arrow lying on the road, turned the way you drive.
@@ -223,7 +223,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         badges.iconScale = MapInk.carScale()
         badges.iconAllowsOverlap = NSExpression(forConstantValue: true)
         badges.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
-        badges.symbolSortKey = NSExpression(forKeyPath: "rank")
+        badges.symbolSortKey = NSExpression(forKeyPath: "top")
         style.addLayer(badges)
 
         // The names (lead, last, you…): under the car, or above or beside it when that's taken, and
@@ -352,6 +352,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             "name": label,
             // Which label keeps its place when they crowd: yours first, then lead / last, then the rest.
             "rank": mine ? 0 : (label.isEmpty ? 2 : 1),
+            // Which car is drawn over the others when they're close together: yours, then one cut off.
+            "top": mine ? 2 : (color == MapInk.cutOff ? 1 : 0),
             "fade": state.isFaded(carId: car.id) ? DrivingMap.shared.LOST_CAR_OPACITY : 1.0,
         ]
         if let look = state.looks[car.id] {

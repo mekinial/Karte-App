@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         org.maplibre.android.MapLibre.getInstance(this)
         MeetStore.load(System.currentTimeMillis())
         MeetStore.connect() // signs in as a guest the first time, then loads shared meets
+        WarningVoice.start(this) // says the driving warnings of whatever convoy runs
         // Keeps this phone's meet reminders in step with your answers.
         lifecycleScope.launch { MeetStore.meets.collect { MeetReminders.sync(applicationContext) } }
         if (savedInstanceState == null) {

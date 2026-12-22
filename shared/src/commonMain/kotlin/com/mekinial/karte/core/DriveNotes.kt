@@ -132,15 +132,18 @@ internal object DriveNotes {
  * creeping in a queue) isn't announced again until it has been gone for a while.
  */
 class NoteAnnouncer {
-    private val seenAt = HashMap<String, Long>()
+    /** The notes showing at the last call, and when each one that went away was last there. */
+    private var showing = emptySet<String>()
+    private val goneAt = HashMap<String, Long>()
 
     /** The notes in [state] not announced yet, most urgent first. [now] is this phone's clock. */
     fun fresh(state: ConvoyState, now: Long): List<DriveNote> {
         val notes = state.driveNotes
-        val new = notes.filter { n -> seenAt[n.key]?.let { now - it > quietMs(n.kind) } ?: true }
-        notes.forEach { seenAt[it.key] = now }
+        val new = notes.filter { n -> n.key !in showing && goneAt[n.key]?.let { now - it > quietMs(n.kind) } ?: true }
+        showing.forEach { goneAt[it] = now }
+        showing = notes.mapTo(HashSet()) { it.key }
         // Long gone: forgotten, so a day of driving doesn't pile up.
-        seenAt.entries.removeAll { now - it.value > FORGET_MS }
+        goneAt.entries.removeAll { now - it.value > FORGET_MS }
         return new
     }
 
@@ -167,5 +170,29 @@ object SpokenWarnings {
 
     fun set(on: Boolean) {
         runCatching { settings.putBoolean(KEY, on) }
+    }
+}
+
+/** The line under "12.3 km to Woodlands", the same on both phones: only what a driver needs to know. */
+object WhereYouStand {
+    /**
+     * [denied]: Karte may not use the location. [waiting]: no GPS position yet. [live]: a real convoy,
+     * not a practice one. Null when there's nothing to say: your real position is on the map.
+     */
+    fun note(state: ConvoyState, denied: Boolean, waiting: Boolean, live: Boolean): String? = when {
+        state.isEnded -> "Convoy ended."
+        state.myCarId == null || state.myCar == null -> "You're watching this convoy. To drive along, open the meet and tap Going."
+        state.isGathering -> when {
+            state.myCarId in state.checkedInIds -> "You're checked in at ${state.meetingPointName}."
+            denied && live -> "Location is off, so you can't be checked in. Anyone can tap Set off now when you're all here."
+            denied -> "Location is off, so you'll be checked in automatically in the practice convoy."
+            else -> "You'll be checked in when you reach ${state.meetingPointName}."
+        }
+        state.myPositionFromGps -> null
+        live && denied -> "Location is off, so the others can't see where you are."
+        live -> "Waiting for GPS…"
+        denied -> "Practice drive: location is off, so your car drives itself."
+        waiting -> "Practice drive: waiting for GPS, so your car drives itself."
+        else -> "Practice drive: you're away from the route, so your car drives itself."
     }
 }

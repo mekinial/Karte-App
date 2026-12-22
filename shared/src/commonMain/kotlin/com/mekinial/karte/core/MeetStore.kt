@@ -116,6 +116,7 @@ object MeetStore {
                     _account.update { it.copy(needsProfile = true, notice = null) }
                     connecting.value = false // Retry works if saving the name then fails
                 } else {
+                    renameMeInPractice(profile.name)
                     _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
                     refreshNow()
                     launch { checkOrganiser(c) } // a child of connectJob: an account switch cancels it
@@ -135,9 +136,29 @@ object MeetStore {
         }
     }
 
+    /**
+     * Practice meets know you by name only, so when your name changes your answers and the practice
+     * meets you made follow it. Otherwise you'd be "watching only" in a convoy you said yes to, with
+     * your own car on the map as a stranger.
+     */
+    private fun renameMeInPractice(newName: String) {
+        val old = myName()
+        if (old == newName) return
+        _meets.update { list ->
+            list.map { m ->
+                if (!m.demo || m.rsvps.any { it.driver == newName } || m.organiser == newName) return@map m
+                m.copy(
+                    organiser = if (m.organiser == old) newName else m.organiser,
+                    rsvps = m.rsvps.map { if (it.driver == old) it.copy(driver = newName) else it },
+                )
+            }
+        }
+    }
+
     /** Saves the name and car other drivers see, and goes online. */
     fun saveProfile(name: String, car: String) {
         val profile = Profile(name.trim().ifEmpty { ConvoySimulator.ME }, car.trim())
+        renameMeInPractice(profile.name)
         _account.update { it.copy(me = profile) }
         val c = cloud ?: return
         sharedScope.launch {
