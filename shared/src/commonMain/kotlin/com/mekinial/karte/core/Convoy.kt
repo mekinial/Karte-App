@@ -15,7 +15,7 @@ data class Car(
     val offRoute: LatLng? = null,
     /**
      * Metres a second at which [metersAlongRoute] is already being carried on between the car's own
-     * positions (see [LiveConvoy]); null when it only changes with a new position.
+     * positions (see [LiveConvoy]), negative when it's driving back; null when it only changes with a new position.
      */
     val pace: Double? = null,
 ) {

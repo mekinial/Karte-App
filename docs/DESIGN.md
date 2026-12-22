@@ -210,7 +210,7 @@ Notes:
 - **Every car where it should be by now:** the others' positions are up to several seconds old and yours
   is fresh, about 100 m apart at 80 km/h. So each car carries on at its last speed for up to 8 s
   (`LiveConvoy.byNow`); without it your place in the convoy was wrong a fifth of the time. A car driving
-  back along the route isn't carried on. The map takes such a car's pace from its speed (`Car.pace`).
+  back along the route is carried on that way. The map takes such a car's pace from its speed (`Car.pace`).
 - **A split has a margin:** it starts at 600 m (or 90 s) and is over at three quarters of that
   (`GapDetector.REJOIN`), so a car hovering around the limit doesn't flick the banner red and green.
   A split is remembered by the cars in front of it and behind it, not by one car.

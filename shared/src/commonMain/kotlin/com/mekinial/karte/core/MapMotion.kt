@@ -76,7 +76,7 @@ class MapMotion {
             // Another car's update: this one's position hasn't changed, so leave its motion alone.
             if (m == t.reported && car.speedKmh == t.reportedSpeed) {
                 // Unless the convoy was carrying it on and no longer is: nothing's been heard for too long.
-                if (car.pace != null && t.pace > 0 && nowMs - t.reportedAt >= HELD_MS) {
+                if (car.pace != null && t.pace != 0.0 && nowMs - t.reportedAt >= HELD_MS) {
                     t.baseMeters = drawn(t, nowMs, state)
                     t.targetMeters = t.baseMeters
                     t.baseAt = nowMs
@@ -100,7 +100,11 @@ class MapMotion {
             t.baseAt = nowMs
             t.pace = pace * slowing
             // Drawn too far (it braked): it rolls back gently instead of jumping back.
-            t.blend = if (t.baseMeters > m + t.pace * BLEND_SECONDS) max(BLEND_BACK_SECONDS, (t.baseMeters - m) / BACK_METERS_PER_SECOND) else BLEND_SECONDS
+            t.blend = when {
+                t.baseMeters <= m + t.pace * BLEND_SECONDS -> BLEND_SECONDS
+                t.pace < 0 -> BLEND_BACK_SECONDS // really driving back: keep up with it
+                else -> max(BLEND_BACK_SECONDS, (t.baseMeters - m) / BACK_METERS_PER_SECOND)
+            }
             t.targetMeters = m + t.pace * t.blend
             t.reported = m
             t.reportedSpeed = car.speedKmh

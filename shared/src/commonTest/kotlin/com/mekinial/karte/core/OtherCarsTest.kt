@@ -76,22 +76,39 @@ class OtherCarsTest {
         assertTrue(varied.all { it in 5.0..40.0 }, "from ${varied.min()} to ${varied.max()}")
     }
 
+    /** Going back for someone: a minute up the road, then two back, your own car (a fix a second) or another's (every 4 s). */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aCarDrivingBackIsNotCarriedTheWrongWay() = runTest {
-        var now = 1_000_000L
-        val backend = InMemoryConvoyBackend()
-        val road = (0..200).map { LatLng(1.30 + 0.001 * it, 103.7) }
-        val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
-        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
-        me.start(); runCurrent()
-        for ((i, at) in listOf(3_000.0, 2_940.0, 2_880.0).withIndex()) {
-            now = 1_000_000L + i * 4_000L
-            backend.publish("c", PositionUpdate("a", "Aisha", meet.route.pointAt(at), 54.0, now)); runCurrent()
+    fun aCarDrivingBackIsDrawnWhereItIs() = runTest {
+        for (kmh in listOf(12.0, 50.0, 70.0, 100.0)) for (mine in listOf(true, false)) {
+            var now = 1_000_000L
+            val backend = InMemoryConvoyBackend()
+            val road = (0..400).map { LatLng(1.30 + 0.001 * it, 103.7) }
+            val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
+            val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+            me.start(); runCurrent()
+            val motion = MapMotion()
+            val random = kotlin.random.Random(3)
+            val every = if (mine) 1 else 4
+            for (t in 0..180) {
+                val at = 10_000 + kmh / 3.6 * (if (t <= 60) t else 120 - t)
+                now = 1_000_000L + t * 1_000L
+                if (t % every == 0) {
+                    val fix = meet.route.pointAt(at + random.nextDouble(-1.0, 1.0))
+                    if (mine) me.updateMyPosition(fix, kmh) else backend.publish("c", PositionUpdate("a", "Aisha", fix, kmh, now))
+                }
+                me.refresh() // as your own fixes do, once a second
+                runCurrent()
+                val s = me.state.value
+                val id = if (mine) "me" else "a"
+                val drawn = motion.frame(s, now).meters.getValue(id)
+                val shown = s.cars.first { it.id == id }.metersAlongRoute
+                // Turning round takes a few seconds to show; after that it follows closely.
+                val off = if (t in 60..80) 12.0 * kmh / 3.6 else 6 + kmh / 3.6 * 0.6
+                if (t > 10) assertTrue(kotlin.math.abs(drawn - at) < off, "$kmh km/h, mine: $mine, after $t s drawn ${drawn - at} m off")
+                if (t > 80) assertTrue(kotlin.math.abs(shown - at) < 6, "$kmh km/h, mine: $mine, after $t s placed ${shown - at} m off")
+            }
         }
-        now += 4_000
-        me.refresh()
-        assertEquals(2_880.0, me.state.value.cars.first { it.id == "a" }.metersAlongRoute, 2.0)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
