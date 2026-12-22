@@ -11,8 +11,8 @@ import kotlin.math.min
 /**
  * Smooth movement for the convoy maps (phone and car screens).
  *
- * Positions arrive about once a second, or whenever a driver's phone sends one, so drawing each as
- * it comes makes the cars hop and pause. Instead each car is drawn moving all the time: between
+ * Another driver's position arrives every few seconds (see [SendPacer]), so drawing each as it
+ * comes makes the cars hop and pause. Instead each car is drawn moving all the time: between
  * updates it carries on at its recent pace, and when a new position arrives it is eased onto it
  * over [BLEND_SECONDS] rather than jumping. The camera follows the smoothed cars on every frame,
  * with gentle easing on zoom, tilt and turning, so the whole picture glides instead of pulsing.
@@ -32,6 +32,7 @@ class MapMotion {
         var reported: Double, // the last position the convoy gave
         var reportedSpeed: Double,
         var reportedAt: Long,
+        var coast: Double = COAST_SECONDS, // how long it carries on after the blend
     )
 
     /** Where the map looks: [heading] null means keep the map's own turn (while gathering). */
@@ -77,7 +78,7 @@ class MapMotion {
             // Its pace from the last two positions (true even when the practice drive runs fast),
             // or from its speed when there's only one.
             val pace = when {
-                car.speedKmh < 1.0 && m == t.reported -> 0.0
+                car.speedKmh < 1.0 -> 0.0 // it has stopped: it isn't carried on past there
                 seconds in 0.2..10.0 -> ((m - t.reported) / seconds).coerceAtLeast(0.0)
                 else -> car.speedKmh / 3.6
             }
@@ -88,6 +89,8 @@ class MapMotion {
             t.reported = m
             t.reportedSpeed = car.speedKmh
             t.reportedAt = nowMs
+            // Long enough to reach the next position, if it comes about as soon as this one did.
+            t.coast = (seconds * 1.5 - BLEND_SECONDS).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
         }
     }
 
@@ -210,7 +213,7 @@ class MapMotion {
             t.baseMeters + (t.targetMeters - t.baseMeters) * (s / BLEND_SECONDS)
         } else {
             // Carries on at its pace for a little while; a car that goes quiet stops rather than drifting on.
-            t.targetMeters + t.pace * min(s - BLEND_SECONDS, COAST_SECONDS)
+            t.targetMeters + t.pace * min(s - BLEND_SECONDS, t.coast)
         }
         return m.coerceIn(0.0, state.route.lengthMeters)
     }
@@ -219,8 +222,9 @@ class MapMotion {
         /** How long a car takes to ease onto a new position. */
         const val BLEND_SECONDS = 1.0
 
-        /** How long a car carries on past its last position when no new one comes. */
+        /** How long a car carries on past its last position when no new one comes: at least, and at most. */
         const val COAST_SECONDS = 2.0
+        const val MAX_COAST_SECONDS = 8.0
 
         /** A car that moved further than this at once is put straight there. */
         const val JUMP_METERS = 1500.0

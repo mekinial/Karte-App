@@ -299,7 +299,7 @@ class LiveConvoy(
         // fixes. A car that was moving and went quiet is in a tunnel (or lost GPS): it must show as
         // "no signal", not as a car stopped at the tunnel entrance that warns everyone behind.
         if (me != null && fix != null && !_state.value.isEnded && mySpeedKmh < HEARTBEAT_MAX_KMH && pacer.heartbeatDue(now)) {
-            pacer.sent(now, fix.first)
+            pacer.sent(now, fix.first, 0.0)
             val update = PositionUpdate(me, myName, fix.first, 0.0, now)
             onPosition(update)
             scope.launch { setConnected(runCatching { backend.publish(convoyId, update) }.isSuccess) }
@@ -352,7 +352,7 @@ class LiveConvoy(
         val suddenStop = !s.isGathering && stopDetector.update(now, speedKmh)
         if (suddenStop) _state.value.myCar?.let { send(SuddenStops.encode(it.metersAlongRoute), ConvoyMessage.STOP) }
         if (suddenStop || pacer.shouldSend(now, position, speedKmh, s)) {
-            pacer.sent(now, position)
+            pacer.sent(now, position, speedKmh)
             scope.launch {
                 val ok = runCatching { backend.publish(convoyId, update) }.isSuccess
                 setConnected(ok)

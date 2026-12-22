@@ -32,6 +32,37 @@ class MapMotionTest {
     }
 
     @Test
+    fun anotherDriversCarNeverStandsStillBetweenItsPositions() {
+        // A phone sends every 4 s when the convoy is together, or 6 when its next fix comes just too early.
+        val motion = MapMotion()
+        val sends = listOf(0, 4, 8, 14, 18, 24, 28, 32, 38, 42)
+        val drawn = (0..42 * 60).map { frame ->
+            val at = sends.last { it * 60 <= frame }
+            motion.frame(state(Car("a", "Aisha", 1000 + 20.0 * at, 72.0)), frame * 1000L / 60).meters.getValue("a")
+        }
+        val steps = drawn.zipWithNext { a, b -> b - a }.drop(8 * 60)
+        assertTrue(steps.all { it > 0.2 && it < 0.5 }, "steps from ${steps.min()} to ${steps.max()}")
+    }
+
+    @Test
+    fun aCarThatHasStoppedIsNotDrawnPastWhereItStopped() {
+        val motion = MapMotion()
+        for (at in listOf(0, 4, 8)) motion.frame(state(Car("a", "Aisha", 1000 + 14.0 * at, 50.0)), at * 1000L)
+        val stopped = state(Car("a", "Aisha", 1130.0, 0.0))
+        val drawn = (12_000L..30_000L step 100).map { motion.frame(stopped, it).meters.getValue("a") }
+        assertEquals(1130.0, drawn.last(), 0.1)
+        assertTrue(drawn.drop(10).all { it in 1129.9..1130.1 }, "up to ${drawn.max()}")
+    }
+
+    @Test
+    fun aCarThatGoesQuietStopsRatherThanDrivingOn() {
+        val motion = MapMotion()
+        for (at in listOf(0, 4, 8)) motion.frame(state(Car("a", "Aisha", 1000 + 20.0 * at, 72.0)), at * 1000L)
+        val last = state(Car("a", "Aisha", 1160.0, 72.0))
+        assertTrue(motion.frame(last, 60_000).meters.getValue("a") <= 1160 + 20 * 6.1)
+    }
+
+    @Test
     fun carsStayCloseToWhereTheyReallyAre() {
         val drawn = drive(MapMotion(), 10)
         val truth = (0..600).map { 1000 + 20.0 * it / 60 }

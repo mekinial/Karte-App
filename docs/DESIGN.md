@@ -201,7 +201,9 @@ Notes:
   while gathering, and a 20 s heartbeat when parked (a parked phone gets no new GPS fixes, so
   without it the others would see "signal lost"). Only a car that was under 10 km/h when its fixes
   stopped gets the heartbeat: one that was moving is in a tunnel, so it shows as "no signal", not as
-  a car stopped at the tunnel entrance warning everyone behind. Moving 150 m always sends at once.
+  a car stopped at the tunnel entrance warning everyone behind. Moving 150 m always sends at once,
+  and so does stopping, within 4 s. In a convoy of more than 10 cars everyone sends a little less often
+  (20 cars: every 6.7 s), because the backend cuts off a convoy that sends too much.
   Your own car still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
 - **Real-road checks** (`ReliabilityTest`):
   - Fixes rougher than 75 m or older than 15 s are dropped (`GpsFix`), and the speed is the GPS's

@@ -51,6 +51,35 @@ class BatteryAndSignalTest {
     }
 
     @Test
+    fun aBigConvoyStaysUnderWhatTheBackendAllows() {
+        fun convoy(n: Int, apart: Double) = state(cars = List(n) { Car("c$it", "C$it", 20_000.0 - it * apart, 60.0) })
+        assertEquals(SendPacer.URGENT_MS, SendPacer.intervalMs(convoy(10, 1_000.0), 60.0))
+        assertEquals(SendPacer.NORMAL_MS, SendPacer.intervalMs(convoy(15, 50.0), 60.0))
+        for (n in 2..24) for (apart in listOf(50.0, 800.0)) {
+            val perSecond = n * n * 1_000.0 / SendPacer.intervalMs(convoy(n, apart), 90.0)
+            assertTrue(perSecond <= 65, "$n cars, $apart m apart: $perSecond messages a second")
+        }
+        // Also at expressway speed, where 150 m goes by in 6 seconds.
+        val pacer = SendPacer()
+        pacer.sent(0, at(0.0), 90.0)
+        assertFalse(pacer.shouldSend(6_000, at(160.0), 90.0, convoy(20, 50.0)))
+        assertTrue(pacer.shouldSend(7_000, at(180.0), 90.0, convoy(20, 50.0)))
+    }
+
+    @Test
+    fun theOthersHearWithinSecondsThatYouStopped() {
+        val together = state(cars = listOf(Car("a", "A", 1000.0, 60.0), Car("b", "B", 900.0, 60.0)))
+        val pacer = SendPacer()
+        pacer.sent(0, at(0.0), 50.0)
+        assertFalse(pacer.shouldSend(2_000, at(20.0), 0.0, together))
+        assertTrue(pacer.shouldSend(4_000, at(20.0), 0.0, together))
+        pacer.sent(4_000, at(20.0), 0.0)
+        // Now they know: only the heartbeat, until you drive on.
+        assertFalse(pacer.shouldSend(14_000, at(20.0), 0.0, together))
+        assertTrue(pacer.shouldSend(14_000, at(25.0), 15.0, together))
+    }
+
+    @Test
     fun aLongDriveSendsAboutAQuarterOfTheFixes() = runTest {
         var now = 0L
         val backend = FlakyBackend()
