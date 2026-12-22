@@ -39,6 +39,12 @@ A driver has a second or two to look, so the driving screen says as little as it
 - **Large text**: above about 1.25× the report choices go two by two and the quick calls make way for
   them, so the map stays in view.
 
+## One call at the meeting point
+
+Whoever leads can say "Leaving in 5 min", which also gives the time on the clock, as it is still in the
+list minutes later. Everyone else can say "Running late" until they're checked in (`GatherCall`). It is
+on the phones and both car screens.
+
 ## Car screens (Android Auto and CarPlay)
 
 Both use the same queue (`CarAlerts`): the phone's notes, each once, one pop-up at a time. Those that

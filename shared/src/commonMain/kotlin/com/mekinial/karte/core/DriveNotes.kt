@@ -27,6 +27,7 @@ data class ConvoyCall(val carId: String, val from: String, val text: String, val
                 "fuel" in t -> "⛽"
                 "need a stop" in t || "need a break" in t -> "☕"
                 "pulled over" in t -> "🅿️"
+                "leaving in" in t || "running late" in t -> GatherCall.EMOJI
                 else -> ""
             }
         }

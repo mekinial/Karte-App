@@ -104,7 +104,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// The buttons follow the convoy: waiting at the meeting point, driving, or ended.
     private func updateButtons(_ state: ConvoyState) {
         guard let mapTemplate else { return }
-        let key = state.isIdle ? (state.hasNextMeet ? "next-meet" : "idle") : state.isEnded ? "ended" : state.isGathering ? (state.amLeader ? "gather-lead" : "gather") : "drive"
+        let key = state.isIdle ? (state.hasNextMeet ? "next-meet" : "idle") : state.isEnded ? "ended" : state.isGathering ? (state.amLeader ? "gather-lead" : GatherCall.shared.label(state: state) == nil ? "gather-here" : "gather") : "drive"
         guard key != shownButtons else { return }
         shownButtons = key
         let maps = CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() }
@@ -115,13 +115,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         case "ended", "next-meet":
             mapTemplate.leadingNavigationBarButtons = []
             mapTemplate.trailingNavigationBarButtons = [maps]
-        case "gather-lead":
-            mapTemplate.leadingNavigationBarButtons = [CPBarButton(title: "Set off") { _ in ConvoySession.shared.setOff() }]
-            mapTemplate.trailingNavigationBarButtons = [maps]
-        case "gather":
-            mapTemplate.leadingNavigationBarButtons = [CPBarButton(title: "Running late") { _ in
-                ConvoySession.shared.sendQuickCall(text: "Running late, go without me if you need to")
-            }]
+        case "gather-lead", "gather", "gather-here":
+            var buttons: [CPBarButton] = []
+            if state.amLeader { buttons.append(CPBarButton(title: "Set off") { _ in ConvoySession.shared.setOff() }) }
+            if let label = GatherCall.shared.shortLabel(state: state) {
+                buttons.append(CPBarButton(title: label) { _ in GatherCall.shared.send() })
+            }
+            mapTemplate.leadingNavigationBarButtons = buttons
             mapTemplate.trailingNavigationBarButtons = [maps]
         default:
             mapTemplate.leadingNavigationBarButtons = [

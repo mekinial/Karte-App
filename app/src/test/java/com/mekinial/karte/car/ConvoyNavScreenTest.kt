@@ -146,4 +146,20 @@ class ConvoyNavScreenTest {
             assertEquals(listOf("Practice"), first.actionStrip!!.actions.map { it.title.toString() })
         }
     }
+
+    @Test
+    fun theButtonsAtTheMeetingPoint() {
+        fun buttons() = templates.last().actionStrip!!.actions.map { it.title.toString() }
+        val waiting = together.copy(phase = ConvoyPhase.GATHERING)
+        for (level in listOf(1, 5)) {
+            convoy.value = together
+            open(level)
+            show(waiting)
+            assertEquals("Running late", buttons().first())
+            show(waiting.copy(checkedInIds = setOf("me")))
+            assertTrue(buttons().toString(), "Running late" !in buttons())
+            show(waiting.copy(leaderCarId = "me"))
+            assertEquals(listOf("Set off", "In 5 min"), buttons().take(2))
+        }
+    }
 }

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mekinial.karte.core.ConvoySession
+import com.mekinial.karte.core.GatherCall
 import com.mekinial.karte.core.ConvoyState
 import com.mekinial.karte.core.DriveNote
 import com.mekinial.karte.core.DriveNoteKind
@@ -193,6 +194,9 @@ fun ConvoyScreen(onBack: () -> Unit) {
                             if (!guide.active) {
                                 OutlinedButton(onClick = navigate, modifier = Modifier.heightIn(min = 52.dp)) { Text("Directions") }
                             }
+                        }
+                        GatherCall.label(state)?.let { label ->
+                            QuickCall(GatherCall.EMOJI, label, Modifier.fillMaxWidth()) { GatherCall.send() }
                         }
                         OtherApps(
                             onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
@@ -526,11 +530,12 @@ private fun CardPill(text: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit, lead: String = "Or open in") {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // With large text Google Maps moves to the next line whole, instead of leaving its arrow behind.
+    androidx.compose.foundation.layout.FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
         Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
-        TextButton(onClick = onWaze, modifier = Modifier.heightIn(min = 48.dp)) { Text("Waze ↗") }
-        TextButton(onClick = onMaps, modifier = Modifier.heightIn(min = 48.dp)) { Text("Google Maps ↗") }
+        TextButton(onClick = onWaze, modifier = Modifier.heightIn(min = 48.dp)) { Text("Waze ↗", maxLines = 1) }
+        TextButton(onClick = onMaps, modifier = Modifier.heightIn(min = 48.dp)) { Text("Google Maps ↗", maxLines = 1) }
     }
 }
 

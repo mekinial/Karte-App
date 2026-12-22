@@ -30,6 +30,7 @@ import com.mekinial.karte.core.CarIdle
 import com.mekinial.karte.core.ConvoySession
 import com.mekinial.karte.core.ConvoyState
 import com.mekinial.karte.core.GapStatus
+import com.mekinial.karte.core.GatherCall
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -151,13 +152,15 @@ class ConvoyNavScreen(
             .setOnClickListener { ConvoySession.setOff() }
             .build()
 
-        val runningLate = Action.Builder()
-            .setTitle("Running late")
-            .setOnClickListener {
-                ConvoySession.sendQuickCall("Running late, go without me if you need to")
-                CarToast.makeText(carContext, "Told the convoy you're running late", CarToast.LENGTH_SHORT).show()
-            }
-            .build()
+        val gatherCall = GatherCall.shortLabel(state)?.let {
+            Action.Builder()
+                .setTitle(it)
+                .setOnClickListener {
+                    CarToast.makeText(carContext, GatherCall.told(state), CarToast.LENGTH_SHORT).show()
+                    GatherCall.send()
+                }
+                .build()
+        }
 
         val practice = Action.Builder()
             .setTitle(CarIdle.PRACTICE)
@@ -174,7 +177,8 @@ class ConvoyNavScreen(
             state.isIdle -> actions.addAction(if (state.hasNextMeet) openMaps else practice)
             state.isEnded -> actions.addAction(openMaps)
             state.isGathering -> {
-                if (state.amLeader) actions.addAction(setOff) else actions.addAction(runningLate)
+                if (state.amLeader) actions.addAction(setOff)
+                gatherCall?.let(actions::addAction)
                 actions.addAction(openMaps)
             }
             else -> actions.addAction(fuel).addAction(pulledOver).addAction(openMaps)

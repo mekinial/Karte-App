@@ -169,6 +169,9 @@ struct ConvoyView: View {
                     }
                 }
                 .controlSize(.large)
+                if let label = GatherCall.shared.label(state: state) {
+                    QuickCallButton(icon: GatherCall.shared.EMOJI, title: label) { GatherCall.shared.send() }
+                }
                 otherApps(waze: NavigationHandoff.waze(to: state.route.start)) {
                     openURL(NavigationHandoff.googleMapsWeb(to: state.route.start))
                 }
