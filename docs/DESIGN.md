@@ -5,6 +5,9 @@
 - **Colours have fixed meanings** on every screen, phone and car:
   green = together / go, amber = watch the gap / maybe, red = someone's cut off, blue = you
   (and gathering), grey = ended or no signal. Amber is never used for plain selection.
+- **Never colour alone**: about 1 in 12 men can't tell red from green, so a car's ring is also thick
+  when it's cut off and dashed when it has no signal or hasn't arrived. White text on a colour has at
+  least 4.5:1 contrast.
 - **Dark mode follows the phone**. Many meets happen at night, so the dark theme ("asphalt" greys)
   is a first-class look, not an afterthought, and the map switches to a dark style too.
 - Colours live in one place per platform: `app/.../Theme.kt` (Android) and `ios/Karte/Brand.swift`
@@ -15,6 +18,45 @@
 - **Meet page order**: your answer (Going / Maybe / Can't, Add to calendar), then the route, then who's going. The QR code is one tap away (Show QR code), not taking up the page. Under it the organiser has a quiet "Make a new invite link", behind a confirm dialog, for a link shared too widely.
 - **Convoy screen = sat-nav**: full-screen 3D map, status floating on top, controls in a bottom panel. Sideways (landscape, as in many car mounts) the controls move to a panel down the left and the quick calls go two by two, so the map keeps the full height.
 - **Sideways and dark**: both phones work sideways; lists and forms keep a readable width (640 dp at most on Android). Dark mode follows the phone, including a switch while the app is open.
+
+## While driving: one thing at a time
+
+A driver has a second or two to look, so the driving screen says as little as it can.
+
+- **One note.** Everything worth saying goes into one list, most urgent first (`DriveNotes` in shared):
+  a sudden stop, a car stopped ahead, what another driver just said, a report or camera within 1 km,
+  "catch up" or "slow down", then reports and cameras further off. The phone shows the first, with
+  "+2 more" to open the rest. What a driver says ("Need fuel") shows for 20 seconds.
+- **Spoken warnings.** Each new note is also said aloud ("Aisha stopped suddenly, 800 metres ahead"),
+  over your music, which gets quieter meanwhile. On unless you turn off "Spoken warnings"; the choice is kept.
+  One that goes and soon comes back isn't said again: a minute for a split, three for the rest
+  (`NoteAnnouncer`).
+- **Your place.** With everyone together the banner reads "3rd of 6 · Aisha 300 m ahead · Dev 1.2 km
+  behind". Cars out of signal aren't counted.
+- **Steady numbers.** Gaps are rounded to 50 m and 10 seconds. The time uses the faster of the two
+  cars, so slowing for a light doesn't turn a small gap into a big one, and there's no time when both
+  are crawling.
+- **Large text**: above about 1.25× the report choices go two by two and the quick calls make way for
+  them, so the map stays in view.
+
+## Car screens (Android Auto and CarPlay)
+
+Both use the same queue (`CarAlerts`): the phone's notes, each once, one pop-up at a time. Those that
+are over before their turn are dropped; only a sudden stop doesn't wait. Android Auto shows a proper
+alert on cars that support it (car API level 5) and a short message on older ones; its card shows your
+place in the convoy, and the next turn while Karte's directions are on. When only a distance has
+changed the card redraws at most every 5 seconds (2 with directions). CarPlay doesn't show the next
+turn yet.
+
+`ConvoyNavScreenTest` runs the Android Auto screen without a car. In a debug build
+`CarMapPreviewActivity` draws the car's map to a picture. Neither replaces a look in a real car.
+
+## With no signal
+
+The phone keeps your name, car and next ten meets from when it was last online (`SavedMeets`), so a
+basement car park doesn't hide where to meet. They're marked as saved, and answering or starting the
+convoy waits for a connection. A real meet is never turned into a simulated convoy. A route is drawn
+as a plain line until its map picture can load.
 
 ## Logo
 
@@ -87,7 +129,10 @@ Open Data (shown on the map; sources include SRTM, GMTED, ETOPO1 and others).
 
 Notes:
 - Android uses MapLibre's **Vulkan** build. The OpenGL build crashed in the Android emulator's
-  graphics driver; Vulkan works there and on nearly all phones from Android 8 up.
+  graphics driver; Vulkan works there and on nearly all phones from Android 8 up. Keep it at 13.3 or
+  later: with 11.8 the app crashed a few seconds after a map left the screen, whenever Android cleaned
+  up memory. After changing the version, open and leave the maps, then force a clean-up
+  (`adb shell run-as com.mekinial.karte kill -10 <pid>`): the app must stay alive.
 - OpenFreeMap needs no key, but before launch check its terms for the number of drivers expected,
   or host the same tiles yourself (it is open source). Keep the map credits visible: the app moves
   them above the bottom panel.
