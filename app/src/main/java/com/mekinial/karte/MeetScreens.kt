@@ -160,7 +160,18 @@ private fun InterruptedConvoyCard(title: String, onOpen: () -> Unit, onDismiss: 
                 "Karte was closed during \"$title\". Open it and tap Start convoy to rejoin.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            // Many phones close apps in the background to save battery, however visible their notification.
+            val context = LocalContext.current
+            val saver = remember { BatterySaver.mayClose(context) }
+            if (saver) {
+                Text(
+                    "Didn't close it yourself? Your phone may have, to save battery. Tap Battery settings, then Battery, and ${BatterySaver.CHOICE}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (saver) TextButton(onClick = { BatterySaver.openSettings(context) }) { Text("Battery settings") }
                 TextButton(onClick = onDismiss) { Text("Dismiss") }
                 TextButton(onClick = onOpen) { Text("Open", fontWeight = FontWeight.Bold) }
             }

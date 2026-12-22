@@ -189,13 +189,13 @@ class LocationShareService : Service() {
 
     private fun notices(): Flow<Pair<LocationUse, LocationNotice.Text>> =
         combine(ConvoySession.state, TurnByTurn.guidance) { state, guide ->
-            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button) }
+            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button, LocationNotice.convoyNow(state)) }
         }.filterNotNull().distinctUntilChanged()
 
     private fun currentNotice(): Pair<LocationUse, LocationNotice.Text>? {
         val guide = TurnByTurn.guidance.value
         return LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)
-            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button) }
+            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button, LocationNotice.convoyNow(s)) }
     }
 
     @SuppressLint("MissingPermission") // started only once permission is granted
@@ -231,6 +231,7 @@ class LocationShareService : Service() {
         .setContentTitle(notice.second.title)
         .setContentText(notice.second.text)
         .setOngoing(true)
+        .setOnlyAlertOnce(true)
         .setContentIntent(
             PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_CONVOY),
