@@ -48,6 +48,10 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -66,6 +70,9 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.car.app.testing)
     implementation(libs.ferrostar.core)
     implementation(libs.okhttp)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

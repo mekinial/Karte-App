@@ -11,12 +11,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var mapTemplate: CPMapTemplate?
     private var map: CarPlayMapViewController?
     private var watcher: Watcher?
-    private var wasTogether = true
     private var shownButtons = ""
-    // The slow car last told about, so each one pops up once.
-    private var toldSlowCar: String?
-    // The sudden stop last told about.
-    private var toldStop: SuddenStop?
+    /// Picks which warning pops up, and when: shared with Android Auto.
+    private var alerts = CarAlerts()
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -55,69 +52,40 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         mapTemplate = nil
         scene = nil
         shownButtons = ""
+        alerts = CarAlerts()
     }
 
     private func apply(_ state: ConvoyState) {
         map?.update(state)
         updateButtons(state)
-        // Alert once when the convoy splits, not on every update.
-        if wasTogether && !state.isTogether {
-            presentSplitAlert(state)
+        if let alert = alerts.next(state: state, now: Int64(ProcessInfo.processInfo.systemUptime * 1000)) {
+            present(alert)
         }
-        wasTogether = state.isTogether
-        let stop = state.suddenStopAhead
-        if let stop, stop.stop != toldStop {
-            presentStopAlert(stop)
-        }
-        toldStop = stop?.stop
-        let slow = state.slowAhead
-        if let slow, slow.car.id != toldSlowCar, stop == nil {
-            presentSlowAlert(slow)
-        }
-        toldSlowCar = slow?.car.id
     }
 
-    /// A car that stopped suddenly ahead: the most urgent thing on the road, so it replaces any alert showing.
-    private func presentStopAlert(_ stop: SuddenStopAhead) {
+    /// One warning at a time: a new one takes the place of any still showing.
+    private func present(_ alert: CarAlert) {
         guard let mapTemplate else { return }
         if mapTemplate.currentNavigationAlert != nil {
-            mapTemplate.dismissNavigationAlert(animated: false) { [weak self] _ in self?.showStopAlert(stop) }
+            mapTemplate.dismissNavigationAlert(animated: false) { [weak self] _ in self?.show(alert) }
         } else {
-            showStopAlert(stop)
+            show(alert)
         }
     }
 
-    private func showStopAlert(_ stop: SuddenStopAhead) {
+    private func show(_ alert: CarAlert) {
         guard let mapTemplate else { return }
         let ok = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in
             self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
         }
-        let alert = CPNavigationAlert(
-            titleVariants: ["Car stopped suddenly"],
-            subtitleVariants: [stop.text],
+        mapTemplate.present(navigationAlert: CPNavigationAlert(
+            titleVariants: [alert.title],
+            subtitleVariants: [alert.text],
             image: nil,
             primaryAction: ok,
             secondaryAction: nil,
-            duration: 12
-        )
-        mapTemplate.present(navigationAlert: alert, animated: true)
-    }
-
-    /// A convoy car stopped or crawling ahead, for a few seconds. Not over the split alert, which asks for an answer.
-    private func presentSlowAlert(_ slow: SlowAhead) {
-        guard let mapTemplate, mapTemplate.currentNavigationAlert == nil else { return }
-        let ok = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in
-            self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
-        }
-        let alert = CPNavigationAlert(
-            titleVariants: ["Slow car ahead"],
-            subtitleVariants: [slow.text],
-            image: nil,
-            primaryAction: ok,
-            secondaryAction: nil,
-            duration: 8
-        )
-        mapTemplate.present(navigationAlert: alert, animated: true)
+            duration: TimeInterval(alert.seconds)
+        ), animated: true)
     }
 
     /// The buttons follow the convoy: waiting at the meeting point, driving, or ended.
@@ -148,23 +116,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 maps,
             ]
         }
-    }
-
-    private func presentSplitAlert(_ state: ConvoyState) {
-        guard let mapTemplate else { return }
-        let ok = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in
-            self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
-        }
-        let alert = CPNavigationAlert(
-            titleVariants: [state.statusTitle],
-            // You are told what to do (wait, or catch up); otherwise who fell behind.
-            subtitleVariants: [state.myPrompt ?? state.statusDetail],
-            image: nil,
-            primaryAction: ok,
-            secondaryAction: nil,
-            duration: 10
-        )
-        mapTemplate.present(navigationAlert: alert, animated: true)
     }
 
     /// Hands directions to Waze or Google Maps. CarPlay shows one navigation app at a time,

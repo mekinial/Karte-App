@@ -137,8 +137,9 @@ class NoteAnnouncer {
     private val goneAt = HashMap<String, Long>()
 
     /** The notes in [state] not announced yet, most urgent first. [now] is this phone's clock. */
-    fun fresh(state: ConvoyState, now: Long): List<DriveNote> {
-        val notes = state.driveNotes
+    fun fresh(state: ConvoyState, now: Long): List<DriveNote> = fresh(state.driveNotes, now)
+
+    internal fun fresh(notes: List<DriveNote>, now: Long): List<DriveNote> {
         val new = notes.filter { n -> n.key !in showing && goneAt[n.key]?.let { now - it > quietMs(n.kind) } ?: true }
         showing.forEach { goneAt[it] = now }
         showing = notes.mapTo(HashSet()) { it.key }

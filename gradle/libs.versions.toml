@@ -25,6 +25,7 @@ ktor = "3.4.3"
 kotlinxDatetime = "0.8.0"
 kotlinxSerialization = "1.11.0"
 junit = "4.13.2"
+robolectric = "4.16"
 
 [libraries]
 ferrostar-core = { group = "com.stadiamaps.ferrostar", name = "core", version.ref = "ferrostar" }
@@ -44,6 +45,9 @@ kotlinx-coroutines-android ={ group = "org.jetbrains.kotlinx", name = "kotlinx-c
 # Vulkan build: the OpenGL build crashed in the emulator; Vulkan runs on Android 8+ phones with Vulkan 1.0 (nearly all).
 maplibre-android = { group = "org.maplibre.gl", name = "android-sdk-vulkan", version.ref = "maplibre" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+# Runs the Android Auto screen in tests, with no car or phone.
+androidx-car-app-testing = { group = "androidx.car.app", name = "app-testing", version.ref = "carApp" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 supabase-bom = { group = "io.github.jan-tennert.supabase", name = "bom", version.ref = "supabase" }
 supabase-auth = { group = "io.github.jan-tennert.supabase", name = "auth-kt" }
