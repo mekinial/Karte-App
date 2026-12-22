@@ -1,5 +1,6 @@
 package com.mekinial.karte
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -165,7 +166,7 @@ fun WelcomeScreen() {
         Button(
             onClick = { MeetStore.saveProfile(name.trim(), car.trim()) },
             enabled = name.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text("Let's go", style = MaterialTheme.typography.titleMedium) }
         var recovering by remember { mutableStateOf(false) }
         GetAccountBackButton { recovering = true }

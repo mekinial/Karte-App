@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
@@ -79,7 +83,8 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreate,
-                icon = { Text("+", style = MaterialTheme.typography.headlineSmall) },
+                // The button only reads its icon aloud, so the icon carries the words for TalkBack.
+                icon = { Text("+", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clearAndSetSemantics { contentDescription = "New meet" }) },
                 text = { Text("New meet") },
             )
         },
@@ -155,7 +160,18 @@ private fun InterruptedConvoyCard(title: String, onOpen: () -> Unit, onDismiss: 
                 "Karte was closed during \"$title\". Open it and tap Start convoy to rejoin.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            // Many phones close apps in the background to save battery, however visible their notification.
+            val context = LocalContext.current
+            val saver = remember { BatterySaver.mayClose(context) }
+            if (saver) {
+                Text(
+                    "Didn't close it yourself? Your phone may have, to save battery. Tap Battery settings, then Battery, and ${BatterySaver.CHOICE}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (saver) TextButton(onClick = { BatterySaver.openSettings(context) }) { Text("Battery settings") }
                 TextButton(onClick = onDismiss) { Text("Dismiss") }
                 TextButton(onClick = onOpen) { Text("Open", fontWeight = FontWeight.Bold) }
             }
@@ -235,9 +251,9 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     val running = !convoyState.isEnded && ConvoySession.isRunning(meet.id)
                     // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                     Button(
-                        enabled = meet.demo || mine == RsvpStatus.GOING,
+                        enabled = meet.demo || (mine == RsvpStatus.GOING && !meet.savedCopy),
                         onClick = { onStartConvoy(meet) },
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                     ) { Text(if (running) "Back to convoy" else "Start convoy", style = MaterialTheme.typography.titleMedium) }
                     // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
                     if (meet.demo || MeetStore.isMine(meet)) {
@@ -248,7 +264,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                                 context.startActivity(Intent.createChooser(send, "Invite drivers"))
                             },
-                            modifier = Modifier.height(52.dp),
+                            modifier = Modifier.heightIn(min = 52.dp),
                         ) { Text("Invite") }
                     }
                 }
@@ -277,16 +293,18 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 Pill("Practice meet: only on this phone, and its convoy is simulated", signals.warningSurface, signals.onWarningSurface)
             }
 
+            if (meet.savedCopy) Pill(MeetLinks.SAVED_COPY, signals.warningSurface, signals.onWarningSurface)
+
             SectionCard {
                 SectionLabel("Are you coming?")
                 val s = signals
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AnswerButton(
                         if (MeetStore.canIGo(meet)) "Going" else "Full", mine == RsvpStatus.GOING, s.together,
-                        enabled = MeetStore.canIGo(meet), modifier = Modifier.weight(1f),
+                        enabled = MeetStore.canIGo(meet) && !meet.savedCopy, modifier = Modifier.weight(1f),
                     ) { answer(RsvpStatus.GOING) }
-                    AnswerButton("Maybe", mine == RsvpStatus.MAYBE, s.spread, modifier = Modifier.weight(1f)) { answer(RsvpStatus.MAYBE) }
-                    AnswerButton("Can't", mine == RsvpStatus.NOT_GOING, s.ended, modifier = Modifier.weight(1f)) { answer(RsvpStatus.NOT_GOING) }
+                    AnswerButton("Maybe", mine == RsvpStatus.MAYBE, s.maybe, enabled = !meet.savedCopy, modifier = Modifier.weight(1f)) { answer(RsvpStatus.MAYBE) }
+                    AnswerButton("Can't", mine == RsvpStatus.NOT_GOING, s.ended, enabled = !meet.savedCopy, modifier = Modifier.weight(1f)) { answer(RsvpStatus.NOT_GOING) }
                 }
                 TextButton(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
@@ -359,7 +377,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             }
             // Beside the QR code: the organiser can swap a link that was shared too widely.
             NewInviteLinkButton(meet)
-            if (MeetStore.isMine(meet)) {
+            if (MeetStore.isMine(meet) && !meet.savedCopy) {
                 InvitePastDriversButton(meet)
                 var editing by remember { mutableStateOf(false) }
                 TextButton(onClick = { editing = true }) { Text("Edit time, cars or notes") }
@@ -410,14 +428,15 @@ private fun AnswerButton(
 ) {
     if (selected) {
         Button(
-            onClick = onClick, enabled = enabled, modifier = modifier.height(46.dp),
+            onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
         ) { Text("✓ $text", maxLines = 1) }
     } else {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.height(46.dp)) { Text(text, maxLines = 1) }
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) { Text(text, maxLines = 1) }
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
     val mine = MeetStore.myRsvp(meet)?.status
@@ -438,7 +457,8 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                // Wraps to a second line with large text.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                     InvitedPill(meet)
                     val s = signals
                     when (mine) {
@@ -446,7 +466,7 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
                         RsvpStatus.MAYBE -> Pill("Maybe", s.warningSurface, s.onWarningSurface)
                         else -> {}
                     }
-                    if (meet.isFull) Pill("Full", s.cutOff.copy(alpha = 0.15f), s.cutOff)
+                    if (meet.isFull) Pill("Full", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                     else Pill("${meet.going.size}/${meet.maxCars} cars", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                     if (meet.demo) Pill("Practice", Color.Transparent, MaterialTheme.colorScheme.onSurfaceVariant, outlined = true)
                 }

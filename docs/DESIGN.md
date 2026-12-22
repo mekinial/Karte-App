@@ -5,6 +5,9 @@
 - **Colours have fixed meanings** on every screen, phone and car:
   green = together / go, amber = watch the gap / maybe, red = someone's cut off, blue = you
   (and gathering), grey = ended or no signal. Amber is never used for plain selection.
+- **Never colour alone**: about 1 in 12 men can't tell red from green, so a car's ring is also thick
+  when it's cut off and dashed when it has no signal or hasn't arrived. White text on a colour has at
+  least 4.5:1 contrast.
 - **Dark mode follows the phone**. Many meets happen at night, so the dark theme ("asphalt" greys)
   is a first-class look, not an afterthought, and the map switches to a dark style too.
 - Colours live in one place per platform: `app/.../Theme.kt` (Android) and `ios/Karte/Brand.swift`
@@ -15,6 +18,57 @@
 - **Meet page order**: your answer (Going / Maybe / Can't, Add to calendar), then the route, then who's going. The QR code is one tap away (Show QR code), not taking up the page. Under it the organiser has a quiet "Make a new invite link", behind a confirm dialog, for a link shared too widely.
 - **Convoy screen = sat-nav**: full-screen 3D map, status floating on top, controls in a bottom panel. Sideways (landscape, as in many car mounts) the controls move to a panel down the left and the quick calls go two by two, so the map keeps the full height.
 - **Sideways and dark**: both phones work sideways; lists and forms keep a readable width (640 dp at most on Android). Dark mode follows the phone, including a switch while the app is open.
+
+## While driving: one thing at a time
+
+A driver has a second or two to look, so the driving screen says as little as it can.
+
+- **One note.** Everything worth saying goes into one list, most urgent first (`DriveNotes` in shared):
+  a sudden stop, a car stopped ahead, what another driver just said, a report or camera within 1 km,
+  "catch up" or "slow down", then reports and cameras further off. The phone shows the first, with
+  "+2 more" to open the rest. What a driver says ("Need fuel") shows for 20 seconds.
+- **Spoken warnings.** Each new note is also said aloud ("Aisha stopped suddenly, 800 metres ahead"),
+  over your music, which gets quieter meanwhile. On unless you turn off "Spoken warnings"; the choice is kept.
+  One that goes and soon comes back isn't said again: a minute for a split, three for the rest
+  (`NoteAnnouncer`).
+- **Your place.** With everyone together the banner reads "3rd of 6 · Aisha 300 m ahead · Dev 1.2 km
+  behind". Cars out of signal aren't counted.
+- **Steady numbers.** Gaps are rounded to 50 m and 10 seconds. The time uses the faster of the two
+  cars, so slowing for a light doesn't turn a small gap into a big one, and there's no time when both
+  are crawling.
+- **Large text**: above about 1.25× the report choices go two by two and the quick calls make way for
+  them, so the map stays in view.
+
+## One call at the meeting point
+
+Whoever leads can say "Leaving in 5 min", which also gives the time on the clock, as it is still in the
+list minutes later. Everyone else can say "Running late" until they're checked in (`GatherCall`). It is
+on the phones and both car screens.
+
+## Car screens (Android Auto and CarPlay)
+
+Both use the same queue (`CarAlerts`): the phone's notes, each once, one pop-up at a time. Those that
+are over before their turn are dropped; only a sudden stop doesn't wait. Android Auto shows a proper
+alert on cars that support it (car API level 5) and a short message on older ones; its card has the
+phone's colours (blue gathering, green together, red cut off) and shows your place in the convoy, and the next turn while Karte's directions are on. When only a distance has
+changed the card redraws at most every 5 seconds (2 with directions). CarPlay doesn't show the next
+turn yet.
+
+With no convoy started, the car shows "No convoy running" and the route of your next meet, with
+directions to its meeting point (`CarIdle`). Without a next meet it offers a practice drive. A
+finished convoy makes way after a minute. The practice convoy never shows, speaks or shares by itself:
+made-up warnings have no place in a real car. Both screens follow one source, `CarIdle.state`, which
+also listens to your meets, so an answer on the phone shows in the car at once.
+
+`ConvoyNavScreenTest` runs the Android Auto screen without a car. In a debug build
+`CarMapPreviewActivity` draws the car's map to a picture. Neither replaces a look in a real car.
+
+## With no signal
+
+The phone keeps your name, car and next ten meets from when it was last online (`SavedMeets`), so a
+basement car park doesn't hide where to meet. They're marked as saved, and answering or starting the
+convoy waits for a connection. A real meet is never turned into a simulated convoy. A route is drawn
+as a plain line until its map picture can load.
 
 ## Logo
 
@@ -64,8 +118,8 @@ Made for people who drive for fun:
 - **A sudden stop.** When a car brakes very hard to a near standstill, its own phone sends that at
   once (not with its next position), and the cars behind get a red note ("⚠️ Aisha stopped
   suddenly, 800 m ahead"), three buzzes, and a pop-up on the car screen that replaces any other.
-  It takes about 2–4 s: one GPS fix and the network. Rules (`SuddenStopDetector`): the car was
-  doing 50 km/h or more, is now under 10 km/h, and lost the speed at 4 m/s² (about 0.4 g) or more,
+  It takes about 2–3 s: one GPS fix and the network. Rules (`SuddenStopDetector`): the car was
+  doing 50 km/h or more, is now under 10 km/h, and lost the speed at 3.5 m/s² (0.36 g) or more as the GPS reads it,
   compared with any GPS speed in the last 8 s. Braking hard for a corner or a hairpin doesn't end
   under 10 km/h, so spirited driving doesn't set it off; an ordinary stop at lights is about half
   that braking. It shows whatever your own speed, up to 2 minutes ahead at your speed (at least
@@ -87,7 +141,10 @@ Open Data (shown on the map; sources include SRTM, GMTED, ETOPO1 and others).
 
 Notes:
 - Android uses MapLibre's **Vulkan** build. The OpenGL build crashed in the Android emulator's
-  graphics driver; Vulkan works there and on nearly all phones from Android 8 up.
+  graphics driver; Vulkan works there and on nearly all phones from Android 8 up. Keep it at 13.3 or
+  later: with 11.8 the app crashed a few seconds after a map left the screen, whenever Android cleaned
+  up memory. After changing the version, open and leave the maps, then force a clean-up
+  (`adb shell run-as com.mekinial.karte kill -10 <pid>`): the app must stay alive.
 - OpenFreeMap needs no key, but before launch check its terms for the number of drivers expected,
   or host the same tiles yourself (it is open source). Keep the map credits visible: the app moves
   them above the bottom panel.
@@ -135,6 +192,8 @@ Notes:
 - Valhalla also routes motorbikes (`motorcycle`) and bicycles (`bicycle`), if bike meets come later.
 - Directions run only while the convoy screen is open; they stop when you leave it or the convoy ends.
 - The directions card says what to do ("Turn left onto Raffles Avenue", from `TurnByTurnText.instruction`) and holds its own Mute and Exit buttons (Exit, not End, so it never reads like ending the convoy), so the bottom panel stays for the convoy: Waze / Google Maps, then the quick calls.
+- Directions started away from a road (a big car park) say "Go to the start of the route" with the
+  distance until you first reach it (`RouteStart`, shared). Only after that does leaving it mean "Off route".
 - While directions are on, the convoy banner below the card shows only its headline ("1 car cut off").
 
 ## Battery, data and weak signal
@@ -144,8 +203,22 @@ Notes:
   while gathering, and a 20 s heartbeat when parked (a parked phone gets no new GPS fixes, so
   without it the others would see "signal lost"). Only a car that was under 10 km/h when its fixes
   stopped gets the heartbeat: one that was moving is in a tunnel, so it shows as "no signal", not as
-  a car stopped at the tunnel entrance warning everyone behind. Moving 150 m always sends at once.
+  a car stopped at the tunnel entrance warning everyone behind. Moving 150 m always sends at once,
+  and so does stopping, within 4 s. In a convoy of more than 10 cars everyone sends a little less often
+  (20 cars: every 6.7 s), because the backend cuts off a convoy that sends too much.
   Your own car still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
+- **Every car where it should be by now:** the others' positions are up to several seconds old and yours
+  is fresh, about 100 m apart at 80 km/h. So each car carries on at its last speed for up to 8 s
+  (`LiveConvoy.byNow`); without it your place in the convoy was wrong a fifth of the time. A car driving
+  back along the route is carried on that way. The map takes such a car's pace from its speed (`Car.pace`).
+- **A split has a margin:** it starts at 600 m (or 90 s) and is over at three quarters of that
+  (`GapDetector.REJOIN`), so a car hovering around the limit doesn't flick the banner red and green.
+  A split is remembered by the cars in front of it and behind it, not by one car.
+- **Every fix counts while sharing:** neither phone filters fixes by distance on the road. With a 5 m
+  filter the last metres of braking were never seen, so a sudden stop could be missed and a car at a long
+  red light looked lost. A car standing still doesn't wander with the GPS (within 10 m).
+- **No signal** shows after 8 s and two failures without anything getting through, not for one lost position; a call
+  of yours that's waiting to go out shows at once.
 - **Real-road checks** (`ReliabilityTest`):
   - Fixes rougher than 75 m or older than 15 s are dropped (`GpsFix`), and the speed is the GPS's
     own, so a jump between tall buildings doesn't read as a burst of speed and then a sudden stop.
@@ -158,7 +231,7 @@ Notes:
     for everyone), 10 min after every car has arrived. A failed organiser End keeps being retried.
   - While in a convoy the sign-in is refreshed before it runs out, since Android stops the library's
     own refresh in the background and the server cuts the channel off when the token expires.
-- **GPS rate:** the phone asks for a fix every 2 s on the road (turn-by-turn needs it) and every
+- **GPS rate:** the phone asks for a fix every second on the road (with one every 2 s, emergency stops were missed) and every
   5 s, coarser, while gathering or stopped.
 - **No signal:** cars stay where they were last seen, and a grey note under the status banner says
   so. Quick calls made offline wait and go out in order when the signal is back. The note also
@@ -219,6 +292,15 @@ after 45 minutes or once every car is 300 m past. We don't use Waze's reports: t
 for them, and Waze's terms don't allow showing them in another app. (Pulled over's icon is now 🅿️ so
 it doesn't look like Hazard.) In a practice drive, the leader reports a hazard 1.5 km ahead of you.
 
+## Choosing places
+
+"Meet at", "Stop on the way" and "Finish" in New meet open a sheet: search by name anywhere in the
+world, with a few popular meeting places under it. `PlaceSearch` (shared) asks komoot's public Photon
+server (OpenStreetMap data, no key), once per tap on Search and never while typing, as it's meant for
+occasional use. Before launch, run your own Photon (open source) or use a hosted search; change
+`PlaceSearch.baseUrl`. Petrol stations, cafés and the like carry their street in their name ("Shell,
+Upper Thomson Road"), since the drivers coming see only the name.
+
 ## Scenic routes, for tour operators
 
 By default a meet's route is the fastest road through the meeting point, the stops and the finish.
@@ -258,4 +340,4 @@ One tap never ends a convoy from the phone screen. The organiser's button reads 
 (it stops the whole simulated drive, whoever taps it). The words live in `EndConvoyText`
 (shared). The Android notification's button follows the same role but doesn't ask: a notification
 can't ask without opening the app, and it is the way to stop sharing your location from anywhere.
-The car screens have no End button.
+The car screens have no End button, except in a practice drive.

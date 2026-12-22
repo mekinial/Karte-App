@@ -26,7 +26,7 @@ struct EditMeetView: View {
         NavigationStack {
             Form {
                 DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                Stepper("Most cars: \(maxCars)", value: $maxCars, in: 2...50)
+                Stepper("Car limit: \(maxCars)", value: $maxCars, in: 2...50)
                 Section("Notes for drivers") {
                     TextField("Notes", text: $notes, axis: .vertical)
                     // The same limit as Android and the backend.

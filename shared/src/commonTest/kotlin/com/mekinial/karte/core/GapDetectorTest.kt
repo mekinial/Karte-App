@@ -49,4 +49,27 @@ class GapDetectorTest {
         assertEquals("1.0 km", formatDistance(1000.0))
         assertEquals("12.3 km", formatDistance(12_340.0))
     }
+
+    @Test
+    fun aSplitIsOverOnlyOnceTheGapHasClearlyClosed() {
+        fun cars(gap: Double) = listOf(car("a", 5000.0), car("b", 5000.0 - gap), car("c", 5000.0 - gap - 480.0))
+        val split = assertIs<GapStatus.Spread>(GapDetector.check(cars(620.0), 600.0))
+        assertEquals(setOf("a|b,c"), split.breaks)
+        val closing = assertIs<GapStatus.Spread>(GapDetector.check(cars(470.0), 600.0, brokenBefore = split.breaks))
+        assertEquals("b", closing.firstBreak.behind.id)
+        // The other gap, just as wide, was never a split.
+        assertEquals(setOf("a|b,c"), closing.breaks)
+        assertEquals(GapStatus.Together, GapDetector.check(cars(440.0), 600.0, brokenBefore = closing.breaks))
+    }
+
+    @Test
+    fun carsSwappingPlacesDontEndASplitAndACarBetweenDoes() {
+        val split = assertIs<GapStatus.Spread>(GapDetector.check(listOf(car("a", 5000.0), car("b", 4390.0), car("c", 4385.0)), 600.0))
+        val swapped = listOf(car("a", 5000.0), car("b", 4405.0), car("c", 4410.0))
+        assertIs<GapStatus.Spread>(GapDetector.check(swapped, 600.0, brokenBefore = split.breaks))
+        // C was 1000 m behind A; now X, heard from again, turns out to be halfway.
+        val far = assertIs<GapStatus.Spread>(GapDetector.check(listOf(car("a", 5000.0), car("c", 4000.0)), 600.0))
+        val joined = listOf(car("a", 5000.0), car("x", 4500.0), car("c", 4000.0))
+        assertEquals(GapStatus.Together, GapDetector.check(joined, 600.0, brokenBefore = far.breaks))
+    }
 }

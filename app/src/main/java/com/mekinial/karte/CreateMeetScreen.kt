@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,13 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mekinial.karte.core.GpxRoute
-import com.mekinial.karte.core.KnownPlaces
 import com.mekinial.karte.core.LatLng
 import com.mekinial.karte.core.MeetDraft
 import com.mekinial.karte.core.StartTimes
@@ -87,7 +86,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
                             tried = true
                             MeetStore.create(draft, MeetStore.myName(), MeetStore.myCar(), System.currentTimeMillis())?.let { onCreated(it.id) }
                         },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) { Text("Create meet", style = MaterialTheme.typography.titleMedium) }
                 }
             }
@@ -100,7 +99,7 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             TextButton(onClick = onCancel, modifier = Modifier.padding(top = 8.dp)) { Text("Cancel") }
             Text("New meet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
-            OutlinedTextField(title, { title = it.take(80) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(title, { title = it.take(80) }, label = { Text("Name") }, singleLine = true, isError = tried && title.isBlank(), modifier = Modifier.fillMaxWidth())
 
             // The same cards as the meet page: when, where, then the details.
             SectionCard {
@@ -115,15 +114,15 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             }
             SectionCard {
                 SectionLabel("Route")
-                PlacePicker("Meet at", start) { start = it }
-                PlacePicker("Stop on the way (optional)", stop, optional = true) { stop = it }
-                PlacePicker("Finish", finish, finish = true) { finish = it }
+                PlacePicker("Meet at", start, near = finish?.location, missing = tried && start == null) { start = it }
+                PlacePicker("Stop on the way (optional)", stop, near = (start ?: finish)?.location, optional = true) { stop = it }
+                PlacePicker("Finish", finish, near = (stop ?: start)?.location, finish = true, missing = tried && finish == null) { finish = it }
                 RouteShaper(start, listOfNotNull(stop), finish, via, { via = it }, loaded, { loaded = it })
             }
             SectionCard {
                 SectionLabel("Cars and notes")
                 Stepper(
-                    "Most cars",
+                    "Car limit",
                     "$maxCars",
                     onMinus = { maxCars = (maxCars - 1).coerceAtLeast(MeetDraft.MIN_CARS) },
                     onPlus = { maxCars = (maxCars + 1).coerceAtMost(MeetDraft.MAX_CARS) },
@@ -139,15 +138,15 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
 private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = onMinus) { Text("–") }
+        OutlinedButton(onClick = onMinus, modifier = Modifier.semantics { contentDescription = "$label, less" }) { Text("–") }
         Text(value, style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = onPlus) { Text("+") }
+        OutlinedButton(onClick = onPlus, modifier = Modifier.semantics { contentDescription = "$label, more" }) { Text("+") }
     }
 }
 
-@Composable
 /** One place on the route, with the same dot as the meet page's route list. Tap to choose. */
-private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false, finish: Boolean = false, onPick: (Place?) -> Unit) {
+@Composable
+private fun PlacePicker(label: String, chosen: Place?, near: LatLng?, optional: Boolean = false, finish: Boolean = false, missing: Boolean = false, onPick: (Place?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
         Box {
@@ -155,13 +154,15 @@ private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false
                 onClick = { open = true },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                // Still to be chosen after Create meet was tapped: outlined in red, as the Name field.
+                border = if (missing) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.error)
+                else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(if (optional) 10.dp else 14.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (finish) signals.cutOff.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary),
+                            .background(if (finish) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary),
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.width(if (optional) 16.dp else 14.dp))
                     Column(Modifier.weight(1f)) {
@@ -175,12 +176,7 @@ private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false
                     Text(if (chosen == null) "Choose" else "Change", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                if (optional) DropdownMenuItem(text = { Text("No stop") }, onClick = { onPick(null); open = false })
-                KnownPlaces.all.forEach { place ->
-                    DropdownMenuItem(text = { Text(place.name) }, onClick = { onPick(place); open = false })
-                }
-            }
+            if (open) PlaceSheet(label.removeSuffix(" (optional)"), near, optional, onPick = { onPick(it); open = false }, onDismiss = { open = false })
         }
     }
 }

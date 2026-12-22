@@ -47,10 +47,19 @@ object ConvoySession {
      * Whether this phone should be sharing its location now: while joining a live convoy, and while
      * your car is in a convoy that hasn't ended. Both phones start and stop location sharing from this.
      */
-    fun wantsLocation(): Boolean = mode == Mode.CONNECTING || _state.value.let { it.myCarId != null && !it.isEnded }
+    fun wantsLocation(): Boolean = wasStarted() && (mode == Mode.CONNECTING || _state.value.let { it.myCarId != null && !it.isEnded })
 
     /** True while the convoy you started for [meetId] is running: its page then offers a way back instead of a restart. */
     fun isRunning(meetId: String): Boolean = runningMeetId == meetId && !_state.value.isEnded
+
+    /**
+     * False until a convoy (live or practice) has been started since the app opened. Until then the state
+     * is only the practice convoy standing by: nothing in it is worth a warning.
+     */
+    fun wasStarted(): Boolean = runningMeetId != null
+
+    /** True while a practice convoy you started is running. */
+    fun isPractice(): Boolean = isAnyRunning() && mode == Mode.DEMO
 
     /** True while a convoy you started is running, so the meet list can offer a way back to it. */
     fun isAnyRunning(): Boolean = runningMeetId != null && !_state.value.isEnded
@@ -90,6 +99,12 @@ object ConvoySession {
         attempt.value = mine
         leaveLive()
         fetchCameras(meet.route)
+        if (meet.savedCopy) {
+            // A real meet with no connection: never a simulated convoy of real drivers.
+            mode = Mode.DEMO
+            _state.value = placeholder(meet, ConvoyPhase.ENDED, "Couldn't join the live convoy: no connection")
+            return
+        }
         val cloud = MeetStore.cloud
         if (meet.demo || cloud == null || !MeetStore.account.value.online) {
             mode = Mode.DEMO
@@ -158,14 +173,15 @@ object ConvoySession {
     }
 
     /** Feeds a GPS fix to the convoy. Returns false when it isn't used (see [LiveConvoy.updateMyPosition]). */
-    fun updateMyPosition(position: LatLng): Boolean = updateMyFix(position, -1.0)
+    fun updateMyPosition(position: LatLng): Boolean = updateMyFix(position, -1.0, 0)
 
     /**
-     * Feeds a GPS fix with the speed the phone's GPS measured, in km/h (negative when it has none).
+     * Feeds a GPS fix with the speed the phone's GPS measured, in km/h (negative when it has none),
+     * [ageMs] ago.
      * Returns false when it isn't used (see [LiveConvoy.updateMyPosition]).
      */
-    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double): Boolean = when (mode) {
-        Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }) ?: false
+    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double, ageMs: Long): Boolean = when (mode) {
+        Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }, ageMs) ?: false
         Mode.CONNECTING -> false
         Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
     }

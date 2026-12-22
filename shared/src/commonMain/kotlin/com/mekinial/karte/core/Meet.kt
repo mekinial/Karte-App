@@ -34,6 +34,8 @@ data class Meet(
     val invitedBy: String? = null,
     /** The secret of this meet's invite link. Only its organiser has it (see [MeetLinks]). */
     val linkToken: String? = null,
+    /** As it was when you were last online (see [SavedMeets]): to look at, not to answer or start, until the real one loads. */
+    val savedCopy: Boolean = false,
 ) {
     val going: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.GOING }
     val maybe: List<Rsvp> get() = rsvps.filter { it.status == RsvpStatus.MAYBE }

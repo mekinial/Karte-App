@@ -126,7 +126,6 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
         holder = null
         frame?.let { f ->
             runCatching {
-                f.releaseSurface() // frees the map's render surface before the window goes (MapViewHost.kt)
                 f.mapView.onPause()
                 f.mapView.onStop()
                 f.mapView.onDestroy()

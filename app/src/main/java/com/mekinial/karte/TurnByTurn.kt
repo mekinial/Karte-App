@@ -11,6 +11,7 @@ import com.mekinial.karte.core.ConvoySession
 import com.mekinial.karte.core.LatLng
 import com.mekinial.karte.core.LocationNotice
 import com.mekinial.karte.core.NavPoint
+import com.mekinial.karte.core.RouteStart
 import com.mekinial.karte.core.TurnByTurnText
 import com.stadiamaps.ferrostar.core.AndroidTtsObserver
 import com.stadiamaps.ferrostar.core.CorrectiveAction
@@ -129,6 +130,7 @@ object TurnByTurn {
     private var endJob: Job? = null
     private var arrivedJob: Job? = null
     private var core: FerrostarCore? = null
+    private val start = RouteStart()
     private var location: SystemLocation? = null
     private var speech: AndroidTtsObserver? = null
 
@@ -156,7 +158,7 @@ object TurnByTurn {
             // a later part of the same route (a shortcut, or GPS jumping ahead) keeps it: the shared
             // public routing server is meant for light use.
             it.deviationHandler = RouteDeviationHandler { _, deviation, waypoints ->
-                if (deviation is DeviationKind.CompletelyOffRoute) CorrectiveAction.GetNewRoutes(waypoints) else CorrectiveAction.DoNothing
+                if (deviation is DeviationKind.CompletelyOffRoute && start.wantsNewRoute()) CorrectiveAction.GetNewRoutes(waypoints) else CorrectiveAction.DoNothing
             }
             core = it
         }
@@ -176,6 +178,7 @@ object TurnByTurn {
         arrivedJob?.cancel()
         arrivedJob = null
         val mine = ++session
+        start.begin()
         this.targets = targets
         _guidance.value = Guidance(active = true, loading = true, muted = _guidance.value.muted, to = to)
         LocationShareService.start(context)
@@ -287,9 +290,17 @@ object TurnByTurn {
 
         @SuppressLint("MissingPermission")
         fun updates(minDistanceM: Float): Flow<Location> = callbackFlow {
-            val listener = LocationListener {
-                last = it.toUserLocation()
-                trySend(it)
+            // An object, not a lambda: before Android 11 a lambda listener crashes when location is
+            // switched off mid-drive (see LocationShareService).
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    last = location.toUserLocation()
+                    trySend(location)
+                }
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+                @Deprecated("Called only before Android 10")
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
             }
             manager.getLastKnownLocation(bestProvider())?.let { listener.onLocationChanged(it) }
             manager.requestLocationUpdates(bestProvider(), 100L, minDistanceM, listener, Looper.getMainLooper())
@@ -329,14 +340,32 @@ object TurnByTurn {
                 // Off the route altogether: the old step's turn no longer applies (Ferrostar stops giving
                 // one), so say so until the new route comes.
                 val offRoute = (trip.deviation as? RouteDeviation.Deviation)?.kind is DeviationKind.CompletelyOffRoute
-                if (offRoute) Guidance(
+                val fix = location?.last?.let { LatLng(it.coordinates.lat, it.coordinates.lng) }
+                if (!offRoute && fix != null) start.onRoute(line, fix)
+                val toStart = if (offRoute && fix != null) start.metersToStart(line, fix) else null
+                val remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}"
+                val me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng)
+                val heading = snapped.courseOverGround?.degrees?.toDouble()
+                if (toStart != null) Guidance(
+                    active = true,
+                    instruction = TurnByTurnText.TO_START,
+                    arrow = "◎",
+                    distanceToTurn = TurnByTurnText.distance(toStart),
+                    remaining = remaining,
+                    line = line,
+                    me = me,
+                    heading = heading,
+                    muted = muted,
+                    to = to,
+                )
+                else if (offRoute) Guidance(
                     active = true,
                     instruction = TurnByTurnText.OFF_ROUTE,
                     arrow = "↺",
-                    remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}",
+                    remaining = remaining,
                     line = line,
-                    me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng),
-                    heading = snapped.courseOverGround?.degrees?.toDouble(),
+                    me = me,
+                    heading = heading,
                     rerouting = true,
                     muted = muted,
                     to = to,
@@ -347,10 +376,10 @@ object TurnByTurn {
                     then = visual?.secondaryContent?.text?.let(TurnByTurnText::clean)?.takeIf { it.isNotBlank() },
                     arrow = arrow(primary?.maneuverType, primary?.maneuverModifier),
                     distanceToTurn = TurnByTurnText.distance(trip.progress.distanceToNextManeuver),
-                    remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}",
+                    remaining = remaining,
                     line = line,
-                    me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng),
-                    heading = snapped.courseOverGround?.degrees?.toDouble(),
+                    me = me,
+                    heading = heading,
                     rerouting = state.isCalculatingNewRoute,
                     muted = muted,
                     to = to,
@@ -385,10 +414,9 @@ object TurnByTurn {
         }
     }
 
-    /** Speaks each instruction with one name per road (see [TurnByTurnText.clean]). */
     /**
-     * Speaks each instruction with one name per road, and lowers music or a podcast while it talks
-     * (instead of talking over it at full volume), as other sat-navs do.
+     * Speaks each instruction with one name per road (see [TurnByTurnText.clean]), and lowers music
+     * or a podcast while it talks (instead of talking over it at full volume), as other sat-navs do.
      */
     private class CleanSpeech(private val voice: AndroidTtsObserver, context: Context) : SpokenInstructionObserver {
         private val audio = context.getSystemService(android.media.AudioManager::class.java)

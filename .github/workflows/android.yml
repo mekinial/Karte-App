@@ -19,7 +19,7 @@ jobs:
       - name: Test and build
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :shared:testDebugUnitTest :app:assembleDebug
+          ./gradlew --no-daemon :shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
       # The run's log is only shown to people signed in to GitHub; annotations are public, so failures
       # can be read from the API (check-runs/<job id>/annotations) without signing in.
@@ -30,7 +30,7 @@ jobs:
           import glob, xml.etree.ElementTree as ET
           def esc(s): return s.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
           found = False
-          for path in glob.glob('shared/build/test-results/**/*.xml', recursive=True):
+          for path in glob.glob('*/build/test-results/**/*.xml', recursive=True):
               for case in ET.parse(path).getroot().iter('testcase'):
                   for bad in list(case.findall('failure')) + list(case.findall('error')):
                       found = True

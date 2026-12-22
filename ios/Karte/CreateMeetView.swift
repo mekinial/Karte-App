@@ -1,8 +1,7 @@
 import Shared
 import SwiftUI
 
-/// The organiser's form for a new meet. Places come from a fixed list until there is place search
-/// (MKLocalSearch would do it on iPhone at no cost).
+/// The organiser's form for a new meet. Places are searched for by name, or picked from a short list (PlaceSheet).
 struct CreateMeetView: View {
     @EnvironmentObject private var router: Router
     @State private var title = ""
@@ -36,19 +35,20 @@ struct CreateMeetView: View {
         Form {
             Section {
                 TextField("Name", text: $title)
+                    .listRowBackground(missing(title.trimmingCharacters(in: .whitespaces).isEmpty))
             }
             Section("When") {
                 DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
             }
             Section("Route") {
-                placePicker("Meet at", $start, optional: false)
-                placePicker("Stop on the way (optional)", $stop, optional: true)
-                placePicker("Finish", $finish, optional: false)
+                PlaceField(label: "Meet at", chosen: $start, near: finish?.location).listRowBackground(missing(start == nil))
+                PlaceField(label: "Stop on the way (optional)", chosen: $stop, near: (start ?? finish)?.location, optional: true)
+                PlaceField(label: "Finish", chosen: $finish, near: (stop ?? start)?.location).listRowBackground(missing(finish == nil))
                 RouteShaperView(start: start, stops: stop.map { [$0] } ?? [], finish: finish, via: $via, loaded: $loaded)
             }
             Section("Cars and notes") {
                 Stepper(
-                    "Most cars: \(maxCars)",
+                    "Car limit: \(maxCars)",
                     value: $maxCars,
                     in: Int(MeetDraft.companion.MIN_CARS)...Int(MeetDraft.companion.MAX_CARS)
                 )
@@ -62,7 +62,7 @@ struct CreateMeetView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 if tried {
-                    ForEach(problems, id: \.self) { Text($0).font(.subheadline).foregroundStyle(Brand.cutOff) }
+                    ForEach(problems, id: \.self) { Text($0).font(.subheadline).foregroundStyle(Brand.redText) }
                 }
                 Button {
                     tried = true
@@ -89,13 +89,9 @@ struct CreateMeetView: View {
         .navigationTitle("New meet")
     }
 
-    private func placePicker(_ label: String, _ selection: Binding<Place?>, optional: Bool) -> some View {
-        Picker(label, selection: selection) {
-            Text(optional ? "No stop" : "Choose").tag(Place?.none)
-            ForEach(KnownPlaces.shared.all, id: \.name) { place in
-                Text(place.name).tag(Optional(place))
-            }
-        }
+    /// Tints a row red when it still needs filling in after Create meet was tapped.
+    private func missing(_ isMissing: Bool) -> Color? {
+        tried && isMissing ? Brand.redText.opacity(0.14) : nil
     }
 
     private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

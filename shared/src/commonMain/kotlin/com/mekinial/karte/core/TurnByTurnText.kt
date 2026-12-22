@@ -7,6 +7,9 @@ object TurnByTurnText {
     /** Shown instead of the next turn once you've left the route: the old turn no longer applies. */
     const val OFF_ROUTE = "Off route"
 
+    /** Shown with the distance until you first reach the route, from a car park say (see [RouteStart]). */
+    const val TO_START = "Go to the start of the route"
+
     /** Under the instruction while you're off the route or a new route is loading. */
     const val FINDING_ROUTE = "Finding a new route…"
 

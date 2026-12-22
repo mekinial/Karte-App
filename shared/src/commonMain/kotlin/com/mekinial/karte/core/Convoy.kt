@@ -13,6 +13,11 @@ data class Car(
      * wrong turn); null on the route. The map draws it there; the gap check still uses [metersAlongRoute].
      */
     val offRoute: LatLng? = null,
+    /**
+     * Metres a second at which [metersAlongRoute] is already being carried on between the car's own
+     * positions (see [LiveConvoy]), negative when it's driving back; null when it only changes with a new position.
+     */
+    val pace: Double? = null,
 ) {
     /** The letter on the car's badge on the map. */
     val initial: String get() = driver.trim().firstOrNull()?.uppercase() ?: "?"
@@ -24,14 +29,18 @@ data class Car(
 }
 
 /**
- * The distance between two cars that follow each other on the route, and roughly how long
- * the car behind needs to cover it at the speed the car in front is driving.
+ * The distance between two cars that follow each other on the route, and roughly how long the car
+ * behind needs to cover it, at the faster of the two cars' speeds: one of them slowing down for a
+ * light doesn't make a gap that takes 25 s to close look like one of a minute and a half.
  */
 data class Gap(val ahead: Car, val behind: Car, val meters: Double) {
-    val seconds: Double get() = meters / (max(ahead.speedKmh, MIN_SPEED_KMH) / 3.6)
+    val seconds: Double get() = meters / (max(max(ahead.speedKmh, behind.speedKmh), MIN_SPEED_KMH) / 3.6)
+
+    /** False when both cars are crawling or stopped (lights, a queue): a time would say nothing then. */
+    val hasTime: Boolean get() = max(ahead.speedKmh, behind.speedKmh) >= MIN_SPEED_KMH
 
     companion object {
-        /** Stops a slow or parked car ahead from turning a short gap into a huge time. */
+        /** Stops two slow cars from turning a short gap into a huge time. */
         const val MIN_SPEED_KMH = 20.0
     }
 }
@@ -43,31 +52,41 @@ sealed interface GapStatus {
     /**
      * The convoy has split. [cutOff] are the cars behind the first gap that is too big,
      * [widest] is the biggest gap in the convoy, and [firstBreak] is the gap in front of [cutOff].
+     * [breaks] are all the gaps that are too big, each as the cars in front of it and those behind it.
      */
-    data class Spread(val widest: Gap, val cutOff: List<Car>, val firstBreak: Gap = widest) : GapStatus
+    data class Spread(val widest: Gap, val cutOff: List<Car>, val firstBreak: Gap = widest, val breaks: Set<String> = emptySet()) : GapStatus
 }
 
 object GapDetector {
     /**
      * A gap is too big when it is longer than [maxGapMeters], or, when [maxGapSeconds] is set,
      * when it would take longer than that to close (useful in town, where 600 m can be 2 minutes).
+     *
+     * A gap that was already too big (in [brokenBefore]: the same cars in front of it and behind it, in
+     * any order) has to close to [REJOIN] of that first. Positions arrive a few seconds apart, so a measured gap swings by 100 m or more on an
+     * expressway: with one limit, a car hovering around it would be split and together every second.
      */
-    fun check(cars: List<Car>, maxGapMeters: Double, maxGapSeconds: Double? = null): GapStatus {
+    fun check(cars: List<Car>, maxGapMeters: Double, maxGapSeconds: Double? = null, brokenBefore: Set<String> = emptySet()): GapStatus {
         if (cars.size < 2) return GapStatus.Together
         val ordered = cars.sortedByDescending { it.metersAlongRoute }
         val gaps = ordered.zipWithNext { ahead, behind ->
             Gap(ahead, behind, ahead.metersAlongRoute - behind.metersAlongRoute)
         }
-        val firstBreak = gaps.indexOfFirst {
-            it.meters > maxGapMeters || (maxGapSeconds != null && it.seconds > maxGapSeconds)
-        }
-        if (firstBreak < 0) return GapStatus.Together
+        fun Gap.isOver(part: Double) = meters > maxGapMeters * part || (maxGapSeconds != null && seconds > maxGapSeconds * part)
+        fun sides(i: Int): String = listOf(ordered.take(i + 1), ordered.drop(i + 1)).joinToString("|") { side -> side.map { it.id }.sorted().joinToString(",") }
+        val broken = gaps.indices.filter { gaps[it].isOver(1.0) || (brokenBefore.isNotEmpty() && gaps[it].isOver(REJOIN) && sides(it) in brokenBefore) }
+        if (broken.isEmpty()) return GapStatus.Together
+        val firstBreak = broken.first()
         return GapStatus.Spread(
             widest = gaps.maxBy { it.meters },
             cutOff = ordered.drop(firstBreak + 1),
             firstBreak = gaps[firstBreak],
+            breaks = broken.mapTo(HashSet()) { sides(it) },
         )
     }
+
+    /** A split is over once the gap is down to this part of the limit. */
+    const val REJOIN = 0.75
 }
 
 enum class ConvoyPhase {
@@ -97,6 +116,8 @@ data class ConvoyState(
     /** Also split the convoy when a gap takes longer than this to close. Null = distance only. */
     val maxGapSeconds: Double? = null,
     val phase: ConvoyPhase = ConvoyPhase.DRIVING,
+    /** The gaps that were already too big (see [GapDetector.check]). */
+    val brokenBefore: Set<String> = emptySet(),
     val meetingPointName: String = "Meeting point",
     /** Cars counted at the meeting point. */
     val checkedInIds: Set<String> = emptySet(),
@@ -121,6 +142,10 @@ data class ConvoyState(
     val suddenStops: List<SuddenStop> = emptyList(),
     /** Fixed speed cameras on the route, from OpenStreetMap (see [SpeedCameras]); empty until fetched. */
     val cameras: List<SpeedCamera> = emptyList(),
+    /** What other drivers said in the last few seconds (see [ConvoyCall]), oldest first. */
+    val calls: List<ConvoyCall> = emptyList(),
+    /** Set only on a car screen while no convoy has been started: what it says instead (see [CarIdle]). */
+    val idleNote: String? = null,
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: GapStatus =
@@ -131,8 +156,16 @@ data class ConvoyState(
                 cars.filter { it.metersAlongRoute < route.lengthMeters && it.id !in signalLostIds },
                 maxGapMeters,
                 maxGapSeconds,
+                brokenBefore,
             )
         }
+
+    /** For the next state's [brokenBefore]: which gaps are too big now. */
+    internal val brokenNow: Set<String> get() = (status as? GapStatus.Spread)?.breaks.orEmpty()
+
+    /** On a car screen with no convoy started; [hasNextMeet] when it shows your next meet. */
+    val isIdle: Boolean get() = idleNote != null
+    val hasNextMeet: Boolean get() = isIdle && route.lengthMeters > 0
 
     val isGathering: Boolean get() = phase == ConvoyPhase.GATHERING
     val isEnded: Boolean get() = phase == ConvoyPhase.ENDED
@@ -177,7 +210,7 @@ data class ConvoyState(
     val headCount: String get() = "${checkedInIds.size} of ${cars.size} here"
 
     val statusTitle: String
-        get() = when (phase) {
+        get() = if (idleNote != null) CarIdle.TITLE else when (phase) {
             ConvoyPhase.GATHERING -> "Gathering at $meetingPointName"
             ConvoyPhase.ENDED -> if (trip?.everyoneArrived == true) "Everyone made it" else "Convoy ended"
             ConvoyPhase.DRIVING -> when (val s = status) {
@@ -187,7 +220,7 @@ data class ConvoyState(
         }
 
     val statusDetail: String
-        get() = when (phase) {
+        get() = idleNote ?: when (phase) {
             ConvoyPhase.GATHERING -> headCount
             ConvoyPhase.ENDED -> "Location sharing is off"
             ConvoyPhase.DRIVING -> when (val s = status) {
@@ -196,17 +229,18 @@ data class ConvoyState(
                     arrived.isNotEmpty() -> "${arrived.size} of ${cars.size} at $destinationName"
                     signalLostIds.isNotEmpty() -> "${cars(signalLostIds.size)} lost signal"
                     cars.size <= 1 -> "${cars(cars.size)} on the road"
-                    else -> "${cars.size} cars, no big gaps"
+                    else -> orderLine ?: "${cars.size} cars, no big gaps"
                 }
                 is GapStatus.Spread ->
-                    "${s.widest.behind.driver} is ${formatGap(s.widest)} behind ${s.widest.ahead.driver}"
+                    if (s.widest.behind.id == myCarId) "You're ${formatGap(s.widest)} behind ${s.widest.ahead.driver}"
+                    else "${s.widest.behind.driver} is ${formatGap(s.widest)} behind ${if (s.widest.ahead.id == myCarId) "you" else s.widest.ahead.driver}"
             }
         }
 
     /** What the leader should do right now, or null when nothing is needed (or the leader is the one behind). */
     val leaderPrompt: String?
         get() = (status as? GapStatus.Spread)?.takeIf { s -> s.cutOff.none { it.id == leaderCarId } }?.let { s ->
-            "Slow down or pull over: ${cars(s.cutOff.size)} fell behind, ${s.widest.behind.driver} is ${formatDistance(s.widest.meters)} back"
+            "Slow down or pull over: ${cars(s.cutOff.size)} fell behind, ${s.widest.behind.driver} is ${roughDistance(s.widest.meters)} back"
         }
 
     /**
@@ -221,9 +255,40 @@ data class ConvoyState(
             if (mine != null) {
                 // The car to catch is the one in front of the break, which may be well ahead of the widest gap.
                 val ahead = s.firstBreak.ahead
-                return "You're ${formatDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${ahead.driver}. Catch up safely"
+                return "You're ${roughDistance(ahead.metersAlongRoute - mine.metersAlongRoute)} behind ${ahead.driver}. Catch up safely"
             }
             return if (amLeader) leaderPrompt else null
+        }
+
+    /**
+     * What to tell the driver now, most urgent first. The phones show the first, with a count of the
+     * rest, so the map isn't buried under a stack of banners.
+     */
+    val driveNotes: List<DriveNote> get() = DriveNotes.of(this)
+
+    /**
+     * Your place in the convoy and who is around you: "3rd of 6 · Aisha 300 m ahead · Dev 1.2 km
+     * behind". Null when you're only watching, or there's nobody to be ahead of or behind.
+     */
+    val orderLine: String?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || allArrived) return null
+            // Cars we can't place aren't counted: a guess about who is behind you is worse than none.
+            val order = carsInOrder.filter { it.id == myCarId || it.id !in signalLostIds }
+            val at = order.indexOfFirst { it.id == myCarId }
+            if (at < 0 || order.size < 2) return null
+            val me = order[at]
+            fun away(other: Car, word: String): String {
+                val meters = kotlin.math.abs(other.metersAlongRoute - me.metersAlongRoute)
+                val name = DriveNotes.shortName(other.driver)
+                // Close enough to see: a number that changes every second only draws the eye.
+                return if (meters < IN_SIGHT_METERS) "$name just $word" else "$name ${roughDistance(meters)} $word"
+            }
+            return listOfNotNull(
+                "${ordinal(at + 1)} of ${order.size}",
+                order.getOrNull(at - 1)?.let { away(it, "ahead") },
+                order.getOrNull(at + 1)?.let { away(it, "behind") },
+            ).joinToString(" · ")
         }
 
     val destination: LatLng get() = route.points.last()
@@ -381,7 +446,7 @@ data class ConvoyState(
 
     /** The meeting point, each stop and the finish, for markers on the map. */
     val routeMarkers: List<RouteMarker>
-        get() = routeMarkersFor(Place(meetingPointName, route.start), stops, Place(destinationName, destination))
+        get() = if (isIdle && !hasNextMeet) emptyList() else routeMarkersFor(Place(meetingPointName, route.start), stops, Place(destinationName, destination))
 
     /** Route markers plus a pin for each road report, for the live convoy map. */
     val mapMarkers: List<RouteMarker>
@@ -434,7 +499,8 @@ data class ConvoyState(
             return suddenStops
                 .filter { it.carId != me.id }
                 .map { stop ->
-                    val at = cars.firstOrNull { it.id == stop.carId }?.metersAlongRoute ?: stop.metersAlongRoute
+                    // The warning can overtake the car's next position: at its old speed it's still shown driving on.
+                    val at = cars.firstOrNull { it.id == stop.carId && it.speedKmh < SuddenStops.MOVING_AGAIN_KMH }?.metersAlongRoute ?: stop.metersAlongRoute
                     SuddenStopAhead(stop, at - me.metersAlongRoute)
                 }
                 .filter { it.metersAhead > 0 && it.metersAhead <= SlowTraffic.warnMeters(me.speedKmh) }
@@ -461,10 +527,22 @@ data class ConvoyState(
     private val referenceMeters: Double
         get() = (myCar ?: carsInOrder.firstOrNull())?.metersAlongRoute ?: 0.0
 
+    /**
+     * Every stop and pass-through point with how far along the route it is. Taken in the order the
+     * route was made through them, so on a road driven both ways each lands on the right leg.
+     */
+    private val placesAlong: List<Pair<NavPoint, Double>>
+        get() {
+            val points = (stops.map { NavPoint(it.location, false, it.name) } + via.map { NavPoint(it, true) }).toMutableList()
+            val ordered = ScenicRoutes.orderedPlaces(route.points.first(), stops.map { it.location }, via, destination).drop(1).dropLast(1)
+                .map { at -> points.first { it.location == at }.also { points.remove(it) } }
+            return ordered.zip(route.alongInOrder(ordered.map { it.location }))
+        }
+
     /** Stops still ahead of you, in route order. */
     val stopsAhead: List<Place>
-        get() = stops
-            .map { it to route.project(it.location).metersAlong }
+        get() = placesAlong
+            .mapNotNull { (point, along) -> stops.firstOrNull { !point.passThrough && it.location == point.location && it.name == point.name }?.let { it to along } }
             .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
             .sortedBy { it.second }
             .map { it.first }
@@ -498,9 +576,7 @@ data class ConvoyState(
     val navigationPoints: List<NavPoint>
         get() {
             if (isGathering) return listOf(NavPoint(route.points.first(), passThrough = false, name = meetingPointName))
-            val ahead = stops.map { NavPoint(it.location, false, it.name) } + via.map { NavPoint(it, true) }
-            return ahead
-                .map { it to route.project(it.location).metersAlong }
+            return placesAlong
                 .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
                 .sortedBy { it.second }
                 .map { it.first } + NavPoint(destination, passThrough = false, name = destinationName)
@@ -509,6 +585,9 @@ data class ConvoyState(
     companion object {
         /** A stop this far behind you counts as passed. */
         const val STOP_PASSED_METERS = 100.0
+
+        /** Closer than this, a car is "just ahead" or "just behind" you. */
+        const val IN_SIGHT_METERS = 100.0
 
         /** Cars closer than this to the car in front share one name label on the map. */
         const val BUNCH_METERS = 60.0
@@ -548,12 +627,25 @@ fun formatDistance(meters: Double): String {
     return "${tenths / 10}.${tenths % 10} km"
 }
 
-/** "1.3 km (about 1 min)". */
-fun formatGap(gap: Gap): String {
-    val s = gap.seconds
-    val time = if (s < 60) "${s.roundToInt()} s" else "${(s / 60).roundToInt()} min"
-    return "${formatDistance(gap.meters)} (about $time)"
+/** "1st", "2nd", "3rd", "11th". */
+internal fun ordinal(n: Int): String = "$n" + when {
+    n % 100 in 11..13 -> "th"
+    n % 10 == 1 -> "st"
+    n % 10 == 2 -> "nd"
+    n % 10 == 3 -> "rd"
+    else -> "th"
 }
+
+/** "1.3 km (about 1 min)", "750 m (about 40 s)", or only the distance when both cars are crawling or stopped. */
+fun formatGap(gap: Gap): String {
+    if (!gap.hasTime) return roughDistance(gap.meters)
+    val tens = (gap.seconds / 10).roundToInt().coerceAtLeast(1) * 10
+    val time = if (tens < 60) "$tens s" else "${(gap.seconds / 60).roundToInt().coerceAtLeast(1)} min"
+    return "${roughDistance(gap.meters)} (about $time)"
+}
+
+/** To the nearest 50 m under a km, so a gap on the screen doesn't change with every metre: "750 m", "1.3 km". */
+internal fun roughDistance(meters: Double): String = TurnByTurnText.distance((meters / 50).roundToInt() * 50.0)
 
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"

@@ -37,6 +37,8 @@ Things to sort out before Karte is in the app stores. Checked 12 December 2026.
 - The hill shading uses the public terrain tiles on AWS Open Data (no key, no charge to us). They
   have no uptime promise either; if they stop, the map just loses its shading. To be safe, the
   `hillshade` layer and `terrain` source can be dropped from both styles, or the tiles self-hosted.
+- Place search in New meet uses komoot's public Photon server (`photon.komoot.io`), asked once per
+  search. It allows occasional use only; with many users, run our own Photon (open source).
 - Speed cameras come from the public Overpass API (`overpass-api.de`), asked once per convoy for
   its route. It's run by volunteers and asks for modest use; with many users, run our own Overpass
   or ship a camera list with the app. If it's down, convoys simply show no cameras.

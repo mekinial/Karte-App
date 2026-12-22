@@ -57,14 +57,33 @@ object LocationNotice {
         return targets.drop(targets.size - remaining).firstOrNull { !it.passThrough && it.name.isNotBlank() }?.name
     }
 
-    /** [endLabel] is the notification's button while sharing: "End convoy", or "Leave convoy" (see [EndConvoyText]). */
+    /**
+     * How the convoy is doing, for the notification: "Convoy together", "1 car cut off". No distances,
+     * which would redraw it every second.
+     */
+    fun convoyNow(state: ConvoyState): String = when {
+        state.reconnecting -> "No signal"
+        state.cars.isEmpty() -> "Joining the convoy"
+        state.isGathering -> "Gathering, ${state.headCount}"
+        else -> state.statusTitle
+    }
+
+    /**
+     * [endLabel] is the notification's button while sharing: "End convoy", or "Leave convoy" (see
+     * [EndConvoyText]); [convoyNow] how the convoy is doing, so it can be checked with Waze in front.
+     */
     fun text(
         use: LocationUse,
         convoyTitle: String,
         directionsTo: String,
         endLabel: String = EndConvoyText.END_FOR_EVERYONE.button,
+        convoyNow: String = "",
     ): Text = when (use) {
-        LocationUse.SHARING -> Text("Sharing your location", "With $convoyTitle until you end or leave the convoy", endLabel)
+        LocationUse.SHARING -> Text(
+            "Sharing your location",
+            if (convoyNow.isBlank()) "With $convoyTitle until you end or leave the convoy" else "$convoyNow · $convoyTitle",
+            endLabel,
+        )
         LocationUse.DIRECTIONS -> Text(
             if (directionsTo.isBlank()) "Directions" else "Directions to ${directionsTo.trim()}",
             "Your location stays on this phone",

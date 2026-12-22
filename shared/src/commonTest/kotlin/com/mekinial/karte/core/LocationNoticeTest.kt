@@ -55,4 +55,19 @@ class LocationNoticeTest {
         assertEquals("Stop directions", directions.action)
         assertEquals("Directions", LocationNotice.text(LocationUse.DIRECTIONS, "Sunday run", " ").title)
     }
+
+    @Test
+    fun theSharingNotificationSaysHowTheConvoyIsDoing() {
+        val driving = CarIdle.stateFor(SampleMeets.sundayRun(0)).copy(
+            idleNote = null, phase = ConvoyPhase.DRIVING, myCarId = "me",
+            cars = listOf(Car("a", "Aisha", 5000.0, 70.0), Car("me", "You", 4800.0, 70.0), Car("d", "Dev", 4600.0, 70.0)),
+        )
+        assertEquals("Convoy together", LocationNotice.convoyNow(driving))
+        val apart = driving.copy(cars = driving.cars.map { if (it.id == "d") it.copy(metersAlongRoute = 2000.0) else it })
+        assertEquals("1 car cut off", LocationNotice.convoyNow(apart))
+        assertEquals("No signal", LocationNotice.convoyNow(apart.copy(connectionLost = true)))
+        assertEquals("Gathering, 1 of 3 here", LocationNotice.convoyNow(driving.copy(phase = ConvoyPhase.GATHERING, checkedInIds = setOf("a"))))
+        val text = LocationNotice.text(LocationUse.SHARING, "Sunday run", "", "Leave convoy", "Convoy together")
+        assertEquals(LocationNotice.Text("Sharing your location", "Convoy together · Sunday run", "Leave convoy"), text)
+    }
 }

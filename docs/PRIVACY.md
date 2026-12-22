@@ -20,6 +20,11 @@ collects to do that, who can see it, and how to remove it.
 | Invites to meets: which meet, who invited you and when | So a meet you were invited to shows "Invited by" and the organiser's name | Until the meet, your account or the organiser's account is deleted |
 | Your live location, speed and the time, while you're sharing in a convoy | To show your car on the other drivers' maps and warn if someone falls behind | **Not stored.** Sent live to the drivers in that convoy only, then gone |
 
+Your phone also keeps a copy of your name, car and next meets (up to ten, with who's coming and
+their cars), so you can still see where to meet with no signal. The copy is replaced each time the
+app is online, and it goes when you tap Delete my data, sign in to another account or remove the app.
+On iPhone it's part of your phone's own backup, if you make one.
+
 We don't collect contacts, photos, advertising IDs or your browsing, and the app has no adverts,
 analytics or tracking.
 
@@ -74,6 +79,10 @@ The app runs on these services, which handle data on our behalf:
 - **Speed cameras:** when a convoy starts, the shape of its route (not your position) is sent to the
   public **Overpass API** (`overpass-api.de`, run by volunteers in Germany) to find the speed cameras
   on it in OpenStreetMap. Like any website, it also sees your internet address.
+- **Place search:** when you search for a place in New meet, the words you typed and the rough area to
+  look in first (a place you've already chosen for that meet, or Singapore) are sent to komoot's public
+  **Photon** search (`photon.komoot.io`). Your own location isn't sent. Like any
+  website, it also sees your internet address.
 - **Turn-by-turn directions:** only if you turn on directions in a convoy. **Your current position and
   direction of travel** and the places still ahead (the next stops and the finish) are sent to the public **Valhalla**
   route server run by FOSSGIS (`valhalla1.openstreetmap.de`, servers in Germany). This happens when

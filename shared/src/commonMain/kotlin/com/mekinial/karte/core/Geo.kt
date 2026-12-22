@@ -77,8 +77,25 @@ class Route(val points: List<LatLng>) {
         val a = from.coerceIn(0.0, lengthMeters)
         val b = to.coerceIn(0.0, lengthMeters)
         if (b - a < 1.0) return emptyList()
-        val inside = points.indices.filter { cumulative[it] > a && cumulative[it] < b }.map { points[it] }
-        return listOf(pointAt(a)) + inside + pointAt(b)
+        // Binary searches: the maps cut three lines out of the route on every frame, and one for every corner.
+        val first = firstIndex { cumulative[it] > a }
+        val end = firstIndex { cumulative[it] >= b }
+        val line = ArrayList<LatLng>((end - first).coerceAtLeast(0) + 2)
+        line.add(pointAt(a))
+        for (i in first until end) line.add(points[i])
+        line.add(pointAt(b))
+        return line
+    }
+
+    /** The first point for which [passed] is true (it stays true after that); the number of points when none is. */
+    private inline fun firstIndex(passed: (Int) -> Boolean): Int {
+        var low = 0
+        var high = points.size
+        while (low < high) {
+            val middle = (low + high) / 2
+            if (passed(middle)) high = middle else low = middle + 1
+        }
+        return low
     }
 
     /**
@@ -152,6 +169,22 @@ class Route(val points: List<LatLng>) {
         return closest(position) { true }
     }
 
+    /**
+     * How far along the route each of [places] is, given in the order they're driven. On a road driven
+     * both ways, a place is on the way back when the one before it is already past there; a place that
+     * plainly isn't after the one before it is put where it's closest.
+     */
+    fun alongInOrder(places: List<LatLng>): List<Double> {
+        var from = 0.0
+        return places.map { place ->
+            val anywhere = project(place)
+            val after = if (anywhere.metersAlong >= from - SAME_PLACE_METERS) anywhere else closest(place) { it >= from }
+            val at = if (after.metersOffRoute <= anywhere.metersOffRoute + SAME_ROAD_METERS) after else anywhere
+            from = at.metersAlong
+            at.metersAlong
+        }
+    }
+
     private inline fun closest(position: LatLng, keep: (Double) -> Boolean): RoutePosition {
         var best = RoutePosition(0.0, Double.MAX_VALUE)
         for (i in 0 until points.size - 1) {
@@ -175,6 +208,13 @@ class Route(val points: List<LatLng>) {
             }
         }
         return best
+    }
+
+    private companion object {
+        /** The two sides of a road, and a car park beside it, are closer together than this. */
+        const val SAME_ROAD_METERS = 60.0
+        /** Two places this close along the road are at the same spot (a rest area): either may come first. */
+        const val SAME_PLACE_METERS = 300.0
     }
 }
 

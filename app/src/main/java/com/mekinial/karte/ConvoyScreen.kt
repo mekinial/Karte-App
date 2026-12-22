@@ -69,11 +69,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mekinial.karte.core.ConvoySession
+import com.mekinial.karte.core.GatherCall
 import com.mekinial.karte.core.ConvoyState
+import com.mekinial.karte.core.DriveNote
+import com.mekinial.karte.core.DriveNoteKind
 import com.mekinial.karte.core.EndConvoyText
+import com.mekinial.karte.core.NoteAnnouncer
+import com.mekinial.karte.core.SpokenWarnings
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.mekinial.karte.core.LocationNotice
 import com.mekinial.karte.core.TripRecap
 import com.mekinial.karte.core.TurnByTurnText
+import com.mekinial.karte.core.WhereYouStand
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import com.mekinial.karte.core.formatDistance
@@ -98,6 +109,8 @@ fun ConvoyScreen(onBack: () -> Unit) {
     // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top,
     // and the controls sit in a panel at the bottom within thumb reach.
     var askEnd by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     // The question goes away if the convoy ends meanwhile (the organiser, the notification, the car).
     LaunchedEffect(state.isEnded) { if (state.isEnded) askEnd = false }
     var topPx by remember { mutableIntStateOf(0) }
@@ -118,13 +131,13 @@ fun ConvoyScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FloatingPill(onClick = onBack) { Text("‹ Meets", fontWeight = FontWeight.SemiBold) }
+                FloatingPill(onClick = onBack) { Text("‹ Meets", Modifier.semantics { contentDescription = "Back to meets" }, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.weight(1f))
                 if (!state.isEnded) {
                     // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
                     val ending = EndConvoyText.forState(state, practice = !ConvoySession.isLive)
                     FloatingPill(onClick = { askEnd = true }) {
-                        Text(ending.button, color = signals.cutOff, fontWeight = FontWeight.SemiBold)
+                        Text(ending.button, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     }
                     if (askEnd) EndConvoyDialog(ending, onDismiss = { askEnd = false }) {
                         askEnd = false
@@ -134,14 +147,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
             }
             if (guide.active) DirectionsCard(guide)
             StatusBanner(state, compact = guide.active)
-            state.connectionNote?.let { SignalNote(it) }
-            // A car stopped suddenly ahead comes first, in red, with a stronger buzz.
-            state.suddenStopAhead?.let { RoadNote(it.text, it.stop, urgent = true) }
-            state.reportAhead?.let { RoadNote(it.text, it.report) }
-            state.cameraAhead?.let { RoadNote(it.text, it.camera) }
-            // A slow car ahead: buzz once per car, not each time its distance changes.
-            state.slowAhead?.let { RoadNote(it.text, it.car.id) }
-            state.myPrompt?.let { LeaderPrompt(it) }
+            DriveNotes(state)
         }
 
         Surface(
@@ -164,20 +170,32 @@ fun ConvoyScreen(onBack: () -> Unit) {
                     Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp)
                         .clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant),
                 )
-                Text(state.title, style = MaterialTheme.typography.titleMedium)
-                if (state.trip == null) Text(myLine(state, gps), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val driving = !state.isEnded && !state.isGathering
+                // On the road only what a driver needs at a glance; the rest is one tap away. Sideways there is room for all of it.
+                val showAll = !driving || landscape || expanded
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        if (showAll) Text(state.title, style = MaterialTheme.typography.titleMedium)
+                        if (state.trip == null) MyLine(state, gps, large = driving)
+                    }
+                    if (driving && !landscape) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(if (expanded) "Less ▾" else "More ▴")
+                    }
+                }
                 when {
                     state.isEnded -> {
                         state.trip?.let { TripCard(it); RecapShare(state) }
-                        Text("Your location is no longer shared with this convoy.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back to meets") }
+                        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Back to meets") }
                     }
                     state.isGathering -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).height(52.dp)) { Text("Set off now") }
+                            Button(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Set off now") }
                             if (!guide.active) {
-                                OutlinedButton(onClick = navigate, modifier = Modifier.height(52.dp)) { Text("Directions") }
+                                OutlinedButton(onClick = navigate, modifier = Modifier.heightIn(min = 52.dp)) { Text("Directions") }
                             }
+                        }
+                        GatherCall.label(state)?.let { label ->
+                            QuickCall(GatherCall.EMOJI, label, Modifier.fillMaxWidth()) { GatherCall.send() }
                         }
                         OtherApps(
                             onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
@@ -185,44 +203,63 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         )
                     }
                     else -> {
-                        // In-app turn-by-turn first (its controls are on the directions card); Waze and
-                        // Google Maps stay one tap away.
-                        if (!guide.active) {
-                            Button(onClick = navigate, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                                Text("Navigate to ${state.nextTargetName}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
+                        // In-app turn-by-turn first (its controls are on the directions card), with Report
+                        // beside it; the four report choices take the row's place while they're open.
+                        if (reporting) {
+                            ReportChoices(columns = if (landscape || bigText) 2 else 4) { reporting = false }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!guide.active) {
+                                    Button(onClick = navigate, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                                        Text(
+                                            "Navigate to ${state.nextTargetName}", maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { reporting = true },
+                                    modifier = (if (guide.active) Modifier.weight(1f) else Modifier).heightIn(min = 52.dp)
+                                        .semantics { contentDescription = "Report police or a hazard" },
+                                ) { Text("🚨  Report") }
                             }
-                        }
-                        OtherApps(
-                            onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
-                            onMaps = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
-                        )
-                        if (state.isScenic) {
-                            Text(
-                                "Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                         // Quick calls: one tap, big targets, the same order as on the car screen.
-                        // In the narrower side panel (landscape) Pulled over gets its own row so no word is cut off.
-                        if (landscape) {
+                        // In the narrower side panel (landscape), or with large text, Pulled over gets its own row so no word is cut off.
+                        // While a report is chosen in large text they make way, so the map stays in view.
+                        val showCalls = !(reporting && bigText)
+                        if (showCalls && (landscape || bigText)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
-                                QuickCall("☕", "Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                                QuickCall("☕", "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
                             }
                             QuickCall("🅿️", "Pulled over", Modifier.fillMaxWidth()) { ConvoySession.sendQuickCall("Pulled over") }
-                        } else {
+                        } else if (showCalls) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
-                                QuickCall("☕", "Stop", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a stop") }
+                                QuickCall("☕", "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
                                 QuickCall("🅿️", "Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
                             }
                         }
-                        ReportRow(columns = if (landscape) 2 else 4)
+                        if (showAll) {
+                            OtherApps(
+                                onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
+                                onMaps = { NavigationHandoff.openGoogleMapsUrl(context, state.googleMapsUrl) },
+                            )
+                            if (state.isScenic) {
+                                Text(
+                                    "Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (state.myCarId != null) SpokenWarningsSwitch()
+                        }
                     }
                 }
-                state.messages.take(2).forEach {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (showAll) state.messages.take(if (driving) 5 else 2).forEach {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -252,7 +289,7 @@ private fun EndConvoyDialog(wording: EndConvoyText.Wording, onDismiss: () -> Uni
             TextButton(
                 onClick = onConfirm,
                 modifier = Modifier.heightIn(min = 48.dp),
-                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = signals.cutOff),
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(wording.confirm, fontWeight = FontWeight.SemiBold) }
         },
     )
@@ -276,7 +313,7 @@ private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: (
             onClick()
             sentAt = System.currentTimeMillis()
         },
-        modifier = modifier.height(64.dp),
+        modifier = modifier.heightIn(min = 64.dp),
         contentPadding = PaddingValues(horizontal = 4.dp),
         colors = if (sent) androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = signals.together, contentColor = Color.White)
         else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
@@ -289,27 +326,38 @@ private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: (
 }
 
 
-private fun myLine(state: ConvoyState, gps: MyLocationStatus): String {
-    if (state.isEnded) return "Convoy ended."
-    val remaining = state.myRemainingMeters ?: return "Watching only: you haven't said you're going."
-    if (state.isGathering) {
-        return when {
-            state.myCarId in state.checkedInIds -> "You're checked in at ${state.meetingPointName}."
-            gps == MyLocationStatus.DENIED -> if (ConvoySession.isLive) {
-                "Location is off, so you can't be checked in. Anyone can tap Set off now when you're all here."
-            } else {
-                "Location is off, so you'll be checked in automatically in the practice convoy."
-            }
-            else -> "You'll be checked in when you reach ${state.meetingPointName}."
+/** Where you stand: how far to go ([large] on the road, to read at a glance), and anything wrong with your location. */
+@Composable
+private fun MyLine(state: ConvoyState, gps: MyLocationStatus, large: Boolean) {
+    val remaining = state.myRemainingMeters
+    val note = WhereYouStand.note(state, denied = gps == MyLocationStatus.DENIED, waiting = gps == MyLocationStatus.WAITING, live = ConvoySession.isLive)
+    if (large && remaining != null) {
+        Text(
+            "${formatDistance(remaining)} to ${state.destinationName}",
+            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** "Spoken warnings": on for every driver until they switch it off here. */
+@Composable
+private fun SpokenWarningsSwitch() {
+    var on by remember { mutableStateOf(SpokenWarnings.isOn()) }
+    fun change(to: Boolean) {
+        on = to
+        WarningVoice.setOn(to)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = ::change),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Spoken warnings", style = MaterialTheme.typography.bodyLarge)
+            Text("Sudden stops, slow cars, reports and calls, read aloud", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Switch(checked = on, onCheckedChange = null)
     }
-    val source = when {
-        state.myPositionFromGps -> "your position is from GPS"
-        gps == MyLocationStatus.DENIED -> "location is off, so your car is simulated"
-        gps == MyLocationStatus.WAITING -> "waiting for GPS, your car is simulated"
-        else -> "you're away from the route, so your car is simulated"
-    }
-    return "${formatDistance(remaining)} to ${state.destinationName} · $source"
 }
 
 @Composable
@@ -328,9 +376,10 @@ private fun StatusBanner(state: ConvoyState, compact: Boolean = false) {
         colors = CardDefaults.cardColors(containerColor = color, contentColor = Color.White),
     ) {
         if (compact) {
-            // Under the directions card: just the headline ("1 car cut off"), so it fits and the map stays visible.
+            // Under the directions card: one line, so it fits and the map stays visible. Together (green) it
+            // says who is around you; split (red), what's wrong ("1 car cut off").
             Text(
-                state.statusTitle,
+                if (state.isTogether) state.orderLine ?: state.statusTitle else state.statusTitle,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -345,31 +394,75 @@ private fun StatusBanner(state: ConvoyState, compact: Boolean = false) {
     }
 }
 
-/** Shown while this phone is offline: the map keeps the last positions, calls wait to be sent. */
+/**
+ * What to tell the driver: only the most urgent note ([ConvoyState.driveNotes]), so the map stays
+ * visible, with a count of the others that opens them for a while. A buzz says something new came up,
+ * three for a sudden stop: hard to miss with the phone in a mount.
+ */
 @Composable
-private fun SignalNote(text: String) {
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = signals.ended, contentColor = Color.White),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+private fun DriveNotes(state: ConvoyState) {
+    val notes = state.driveNotes
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val announcer = remember { NoteAnnouncer() }
+    var buzzes by remember { mutableIntStateOf(0) }
+    var urgent by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        val fresh = announcer.fresh(state, android.os.SystemClock.elapsedRealtime()).filter { it.kind != DriveNoteKind.OFFLINE }
+        if (fresh.isNotEmpty()) {
+            urgent = fresh.any { it.urgent }
+            buzzes++
+        }
     }
+    LaunchedEffect(buzzes) {
+        if (buzzes == 0) return@LaunchedEffect
+        repeat(if (urgent) 3 else 1) { i ->
+            if (i > 0) kotlinx.coroutines.delay(250)
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }
+    }
+
+    var showAll by remember { mutableStateOf(false) }
+    LaunchedEffect(showAll) {
+        if (showAll) {
+            kotlinx.coroutines.delay(8_000)
+            showAll = false
+        }
+    }
+    val first = notes.firstOrNull() ?: return
+    NoteCard(first, more = if (showAll) 0 else notes.size - 1) { showAll = true }
+    if (showAll) notes.drop(1).forEach { NoteCard(it, more = 0) {} }
 }
 
-/** What you should do when the convoy splits: wait (leader) or catch up (car behind). */
 @Composable
-private fun LeaderPrompt(text: String) {
+private fun NoteCard(note: DriveNote, more: Int, onMore: () -> Unit) {
+    val (back, front) = when (note.kind) {
+        DriveNoteKind.SUDDEN_STOP -> Color(0xFFC62828) to Color.White
+        DriveNoteKind.SPLIT -> signals.warningSurface to signals.onWarningSurface
+        DriveNoteKind.OFFLINE -> signals.ended to Color.White
+        DriveNoteKind.CALL -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
+        else -> Color(0xFFFFE08A) to Color(0xFF3A2A00)
+    }
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = signals.warningSurface, contentColor = signals.onWarningSurface),
+        colors = CardDefaults.cardColors(containerColor = back, contentColor = front),
     ) {
-        Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        Row(Modifier.padding(start = 16.dp, end = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                note.text,
+                Modifier.weight(1f).padding(top = 10.dp, bottom = 10.dp, end = 10.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (more > 0) TextButton(
+                onClick = onMore,
+                modifier = Modifier.semantics { contentDescription = if (more == 1) "Show 1 more warning" else "Show $more more warnings" },
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = front),
+            ) { Text("+$more more") }
+        }
     }
 }
-
 
 /** The next turn, big enough to read at a glance: arrow, distance, road, then time to go. */
 @Composable
@@ -436,11 +529,12 @@ private fun CardPill(text: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun OtherApps(onWaze: () -> Unit, onMaps: () -> Unit, lead: String = "Or open in") {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // With large text Google Maps moves to the next line whole, instead of leaving its arrow behind.
+    androidx.compose.foundation.layout.FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
         Text(lead, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(4.dp))
-        TextButton(onClick = onWaze, modifier = Modifier.height(44.dp)) { Text("Waze ↗") }
-        TextButton(onClick = onMaps, modifier = Modifier.height(44.dp)) { Text("Google Maps ↗") }
+        TextButton(onClick = onWaze, modifier = Modifier.heightIn(min = 48.dp)) { Text("Waze ↗", maxLines = 1) }
+        TextButton(onClick = onMaps, modifier = Modifier.heightIn(min = 48.dp)) { Text("Google Maps ↗", maxLines = 1) }
     }
 }
 
@@ -503,7 +597,7 @@ private fun RecapShare(state: ConvoyState) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Trip recap", style = MaterialTheme.typography.titleMedium)
             Text("A picture of the drive to post or send to the group.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.height(48.dp)) { Text("Share recap") }
+            FilledTonalButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share recap") }
         }
     }
 }
@@ -520,26 +614,17 @@ private fun TripStat(value: String, label: String, modifier: Modifier) {
 }
 
 /**
- * Police, a hazard, an accident or roadworks, for the cars behind: one "Report" button that opens
- * the four choices, so the drive screen doesn't grow a second row of big buttons. The choices close
- * again a moment after one is sent.
+ * Police, a hazard, an accident or roadworks, for the cars behind: the four choices the Report
+ * button opens. They close again a moment after one is sent.
  */
 @Composable
-private fun ReportRow(columns: Int) {
-    var open by remember { mutableStateOf(false) }
+private fun ReportChoices(columns: Int, onClose: () -> Unit) {
     var sentAt by remember { mutableStateOf(0L) }
     LaunchedEffect(sentAt) {
         if (sentAt != 0L) {
             kotlinx.coroutines.delay(2_200)
-            open = false
-            sentAt = 0L
+            onClose()
         }
-    }
-    if (!open) {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            Text("🚨  Report police or a hazard")
-        }
-        return
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         com.mekinial.karte.core.ReportKind.entries.chunked(columns).forEach { row ->
@@ -552,33 +637,6 @@ private fun ReportRow(columns: Int) {
                 }
             }
         }
-        TextButton(onClick = { open = false }, modifier = Modifier.align(Alignment.End)) { Text("Close") }
-    }
-}
-
-/**
- * Something on the road ahead (a report, a slow car, or in red when [urgent], a sudden stop), with
- * a buzz when [key] changes, so you know without looking long.
- */
-@Composable
-private fun RoadNote(text: String, key: Any, urgent: Boolean = false) {
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    LaunchedEffect(key) {
-        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        if (urgent) {
-            // Three buzzes: hard to miss with the phone in a mount.
-            repeat(2) {
-                kotlinx.coroutines.delay(250)
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            }
-        }
-    }
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = if (urgent) CardDefaults.cardColors(containerColor = Color(0xFFC62828), contentColor = Color.White)
-        else CardDefaults.cardColors(containerColor = Color(0xFFFFE08A), contentColor = Color(0xFF3A2A00)),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) { Text("Close") }
     }
 }

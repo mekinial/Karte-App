@@ -42,6 +42,8 @@ data class SignalColors(
     val onWarningSurface: Color,
     /** Behind small white text ("You're going"): dark enough for 4.5:1 in both modes (5.4:1). */
     val togetherPill: Color,
+    /** Behind the white "✓ Maybe": an amber dark enough for white text in both modes (5.5:1). */
+    val maybe: Color = Color(0xFF9A5B00),
 )
 
 private val LightSignals = SignalColors(
@@ -52,10 +54,10 @@ private val LightSignals = SignalColors(
 )
 
 private val DarkSignals = SignalColors(
-    together = Color(0xFF1F8F48), gathering = Color(0xFF3B7BE0), spread = Color(0xFFC77D0A), cutOff = Color(0xFFD23C3C),
+    // Each gives the white text on it at least 4.5:1.
+    together = Color(0xFF1C8442), gathering = Color(0xFF2F6FD6), spread = Color(0xFFC77D0A), cutOff = Color(0xFFD23C3C),
     ended = Color(0xFF4A4F55), onSignal = Color.White,
     warningSurface = Color(0xFF3A2C0F), onWarningSurface = Color(0xFFFFD98A),
-    // The night "together" green (0x1F8F48) gives white text only 4.1:1, too little for a small label.
     togetherPill = Brand.Green,
 )
 

@@ -321,7 +321,12 @@ enum MapInk {
             let picture = ZStack {
                 if let ringColor {
                     Circle().fill(ringColor.opacity(0.26)).frame(width: 50, height: 50)
-                    Circle().stroke(ringColor, lineWidth: 2.5).frame(width: 48, height: 48)
+                    // Its meaning doesn't rest on the colour: thick for cut off, dashed for no signal or not here yet.
+                    if ring == cutOff {
+                        Circle().stroke(ringColor, lineWidth: 5).frame(width: 45.5, height: 45.5)
+                    } else {
+                        Circle().stroke(ringColor, style: StrokeStyle(lineWidth: 2.5, dash: ring == quiet ? [7, 5.57] : [])).frame(width: 48, height: 48)
+                    }
                 }
                 CarTopView(look: look, size: 46)
             }

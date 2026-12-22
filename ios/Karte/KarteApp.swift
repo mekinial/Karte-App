@@ -14,6 +14,7 @@ struct KarteApp: App {
         if ProcessInfo.processInfo.environment["KARTE_PRACTICE_ONLY"] != "1" {
             MeetStore.shared.connect()
         }
+        WarningVoice.shared.start() // says the driving warnings of whatever convoy runs
         UNUserNotificationCenter.current().delegate = ReminderTapHandler.shared
         // Start times move in 15-minute steps in every time picker, as on Android (StartTimes in shared).
         UIDatePicker.appearance().minuteInterval = Int(StartTimes.shared.STEP_MINUTES)

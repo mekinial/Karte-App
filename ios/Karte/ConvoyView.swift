@@ -12,10 +12,15 @@ struct ConvoyView: View {
     @State private var panelHeight: CGFloat = 220
     /// The End / Leave question is showing.
     @State private var askEnd = false
+    /// The panel shows everything instead of only what a driver needs at a glance.
+    @State private var expanded = false
+    /// The four report choices are showing.
+    @State private var reporting = false
     @Environment(\.verticalSizeClass) private var verticalSize
 
     /// Sideways the screen is short, so the controls move to a side panel and the map keeps its height.
     private var sideways: Bool { verticalSize == .compact }
+    private static let sidePanelWidth: CGFloat = 330
 
     var body: some View {
         let state = store.state
@@ -25,10 +30,12 @@ struct ConvoyView: View {
         GeometryReader { geo in
             // The map runs under the panels; it keeps the convoy in the part you can see.
             let inset = geo.safeAreaInsets
+            // The side panel's width doesn't always arrive in the safe area; without it the cars sit under its edge.
+            let left = sideways && inset.leading < Self.sidePanelWidth ? inset.leading + Self.sidePanelWidth : inset.leading
             ConvoyMap(
                 state: state,
                 guidance: nav.guidance,
-                padding: UIEdgeInsets(top: inset.top, left: inset.leading, bottom: inset.bottom, right: inset.trailing)
+                padding: UIEdgeInsets(top: inset.top, left: left, bottom: inset.bottom, right: inset.trailing)
             )
         }
         .ignoresSafeArea()
@@ -38,29 +45,7 @@ struct ConvoyView: View {
                     DirectionsCard(guidance: nav.guidance)
                 }
                 StatusBanner(state: state, compact: nav.guidance.active)
-                if let note = state.connectionNote {
-                    Text(note).font(.subheadline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Brand.ended, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                if let stop = state.suddenStopAhead {
-                    // A car stopped suddenly ahead comes first, in red.
-                    RoadNote(text: stop.text, key: "stop-\(stop.stop.carId)-\(stop.stop.atEpochMs)", urgent: true)
-                }
-                if let ahead = state.reportAhead {
-                    RoadNote(text: ahead.text, key: "\(ahead.report.kind.name)@\(ahead.report.metersAlongRoute)")
-                }
-                if let camera = state.cameraAhead {
-                    RoadNote(text: camera.text, key: "camera-\(camera.camera.metersAlongRoute)")
-                }
-                if let slow = state.slowAhead {
-                    // Buzz once per slow car, not each time its distance changes.
-                    RoadNote(text: slow.text, key: "slow-\(slow.car.id)")
-                }
-                if let prompt = state.myPrompt {
-                    LeaderPrompt(text: prompt)
-                }
+                DriveNotesView(state: state)
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
@@ -96,7 +81,7 @@ struct ConvoyView: View {
                 }
                 // The last control scrolls clear of the home indicator instead of sitting under it.
                 .contentMargins(.bottom, 28, for: .scrollContent)
-                .frame(width: 330)
+                .frame(width: Self.sidePanelWidth)
                 .background {
                     UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous)
                         .fill(.regularMaterial)
@@ -111,7 +96,7 @@ struct ConvoyView: View {
             if !state.isEnded {
                 // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
                 Button(EndConvoyText.shared.forState(state: state, practice: !ConvoySession.shared.isLive).button, role: .destructive) { askEnd = true }
-                    .foregroundStyle(Brand.cutOff)
+                    .foregroundStyle(Brand.redText)
                     .frame(minHeight: 44)
             }
         }
@@ -150,20 +135,28 @@ struct ConvoyView: View {
 
     @ViewBuilder
     private func controls(_ state: ConvoyState) -> some View {
+        let driving = !state.isEnded && !state.isGathering
+        // On the road only what a driver needs at a glance; the rest is one tap away. Sideways there is room for all of it.
+        let showAll = !driving || sideways || expanded
         VStack(alignment: .leading, spacing: 10) {
-            if state.trip == nil {
-                Text(myLine(state))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if state.trip == nil { myLine(state, large: driving) }
+                Spacer(minLength: 0)
+                if driving && !sideways {
+                    Button { withAnimation { expanded.toggle() } } label: {
+                        Label(expanded ? "Less" : "More", systemImage: expanded ? "chevron.down" : "chevron.up")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .labelStyle(TrailingIcon())
+                    .buttonStyle(.borderless)
+                }
             }
             if state.isEnded {
                 if let trip = state.trip {
                     TripCard(trip: trip)
                     RecapShare(state: state)
                 }
-                Text("Your location is no longer shared with this convoy.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 Button { router.path = [] } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -176,24 +169,35 @@ struct ConvoyView: View {
                     }
                 }
                 .controlSize(.large)
+                if let label = GatherCall.shared.label(state: state) {
+                    QuickCallButton(icon: GatherCall.shared.EMOJI, title: label) { GatherCall.shared.send() }
+                }
                 otherApps(waze: NavigationHandoff.waze(to: state.route.start)) {
                     openURL(NavigationHandoff.googleMapsWeb(to: state.route.start))
                 }
             } else {
-                // In-app turn-by-turn first (its controls are on the directions card); Waze and
-                // Google Maps stay one tap away.
-                if !nav.guidance.active {
-                    Button { nav.start(targets: state.navigationPoints) } label: {
-                        Text("Navigate to \(state.nextTargetName)").lineLimit(1).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity)
+                // In-app turn-by-turn first (its controls are on the directions card), with Report beside
+                // it; the four report choices take the row's place while they're open.
+                if reporting {
+                    ReportChoices(columns: sideways ? 2 : 4) { withAnimation { reporting = false } }
+                } else {
+                    HStack(spacing: 8) {
+                        if !nav.guidance.active {
+                            Button { nav.start(targets: state.navigationPoints) } label: {
+                                Text("Navigate to \(state.nextTargetName)").lineLimit(2).minimumScaleFactor(0.8)
+                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button { withAnimation { reporting = true } } label: {
+                            Text("🚨  Report").lineLimit(1).fixedSize()
+                                .frame(maxWidth: nav.guidance.active ? .infinity : nil, minHeight: 34)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Report police or a hazard")
                     }
-                    .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                }
-                otherApps(waze: URL(string: state.wazeUrl)!) { openGoogleMaps(state.googleMapsUrl) }
-                if state.isScenic {
-                    Text("Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
 
                 // Quick calls: one tap, big targets, the same order as on the car screen. In the
@@ -202,13 +206,23 @@ struct ConvoyView: View {
                     : Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
                 LazyVGrid(columns: grid, spacing: 6) {
                     QuickCallButton(icon: "⛽", title: "Fuel") { quickCall("Need fuel") }
-                    QuickCallButton(icon: "☕", title: "Stop") { quickCall("Need a stop") }
+                    QuickCallButton(icon: "☕", title: "Break") { quickCall("Need a break") }
                     QuickCallButton(icon: "🅿️", title: "Pulled over") { quickCall("Pulled over") }
                 }
-                ReportRow(columns: sideways ? 2 : 4)
+                if showAll {
+                    otherApps(waze: URL(string: state.wazeUrl)!) { openGoogleMaps(state.googleMapsUrl) }
+                    if state.isScenic {
+                        Text("Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.")
+                            .font(.caption)
+                            .foregroundStyle(Brand.quietText)
+                    }
+                    if state.myCarId != nil { SpokenWarningsSwitch() }
+                }
             }
-            ForEach(Array(state.messages.prefix(2).enumerated()), id: \.offset) { _, message in
-                Text(message).font(.caption).foregroundStyle(.secondary)
+            if showAll {
+                ForEach(Array(state.messages.prefix(driving ? 5 : 2).enumerated()), id: \.offset) { _, message in
+                    Text(message).font(.subheadline).foregroundStyle(Brand.quietText)
+                }
             }
         }
     }
@@ -217,7 +231,7 @@ struct ConvoyView: View {
     /// links, so the quick calls (the convoy's own buttons) stand out.
     private func otherApps(waze: URL, maps: @escaping () -> Void) -> some View {
         HStack(spacing: 16) {
-            Text("Or open in").foregroundStyle(.secondary)
+            Text("Or open in").foregroundStyle(Brand.quietText)
             Button { openURL(waze) } label: { Label("Waze", systemImage: "arrow.up.right") }
             Button { maps() } label: { Label("Google Maps", systemImage: "arrow.up.right") }
         }
@@ -228,33 +242,22 @@ struct ConvoyView: View {
     }
 
 
-    private func myLine(_ state: ConvoyState) -> String {
-        if state.isEnded { return "Convoy ended." }
-        guard let remaining = state.myRemainingMeters?.doubleValue else {
-            return "Watching only: you haven't said you're going."
-        }
-        if state.isGathering {
-            if let mine = state.myCarId, state.checkedInIds.contains(mine) {
-                return "You're checked in at \(state.meetingPointName)."
+    /// Where you stand: how far to go (large on the road, to read at a glance), and anything wrong with your location.
+    @ViewBuilder
+    private func myLine(_ state: ConvoyState, large: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if large, let remaining = state.myRemainingMeters?.doubleValue {
+                Text("\(ConvoyKt.formatDistance(meters: remaining)) to \(state.destinationName)")
+                    .font(.headline)
+                    .lineLimit(1)
             }
-            if location.status == .denied {
-                return ConvoySession.shared.isLive
-                    ? "Location is off, so you can't be checked in. Anyone can tap Set off now when you're all here."
-                    : "Location is off, so you'll be checked in automatically in the practice convoy."
+            if let note = WhereYouStand.shared.note(
+                state: state, denied: location.status == .denied, waiting: location.status == .waiting,
+                live: ConvoySession.shared.isLive
+            ) {
+                Text(note).font(.subheadline).foregroundStyle(Brand.quietText)
             }
-            return "You'll be checked in when you reach \(state.meetingPointName)."
         }
-        let source: String
-        if state.myPositionFromGps {
-            source = "your position is from GPS"
-        } else if location.status == .denied {
-            source = "location is off, so your car is simulated"
-        } else if location.status == .waiting {
-            source = "waiting for GPS, your car is simulated"
-        } else {
-            source = "you're away from the route, so your car is simulated"
-        }
-        return "\(ConvoyKt.formatDistance(meters: remaining)) to \(state.destinationName) · \(source)"
     }
 
     /// The Google Maps app takes the same directions link (with every stop still ahead)
@@ -273,13 +276,15 @@ struct ConvoyView: View {
 
 private struct StatusBanner: View {
     let state: ConvoyState
-    /// Under the directions card: just the headline ("1 car cut off"), so it fits and the map stays visible.
+    /// Under the directions card: one line, so it fits and the map stays visible. Together (green) it
+    /// says who is around you; split (red), what's wrong ("1 car cut off").
     var compact = false
 
     var body: some View {
         Group {
             if compact {
-                Text(state.statusTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(state.isTogether ? state.orderLine ?? state.statusTitle : state.statusTitle)
+                    .font(.subheadline.weight(.semibold)).lineLimit(1)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.statusTitle).font(.title3.bold())
@@ -302,16 +307,104 @@ private struct StatusBanner: View {
     }
 }
 
-/// What you should do when the convoy splits: wait (leader) or catch up (car behind).
-private struct LeaderPrompt: View {
-    let text: String
+/// What to tell the driver: only the most urgent note (driveNotes in shared), so the map stays visible,
+/// with a count of the others that opens them for a while. A buzz says something new came up, three for
+/// a sudden stop: hard to miss with the phone in a mount.
+private struct DriveNotesView: View {
+    let state: ConvoyState
+    @State private var announcer = NoteAnnouncer()
+    @State private var showAll = false
 
     var body: some View {
-        Text(text).font(.subheadline)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-        .foregroundStyle(Brand.onWarning)
-        .background(Brand.warningSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        let notes = state.driveNotes
+        VStack(spacing: 8) {
+            ForEach(Array((showAll ? notes : Array(notes.prefix(1))).enumerated()), id: \.element.key) { index, note in
+                NoteCard(note: note, more: index == 0 && !showAll ? notes.count - 1 : 0) { withAnimation { showAll = true } }
+            }
+        }
+        .onReceive(ConvoyStore.shared.$state) { buzzForNew($0) }
+        .task(id: showAll) {
+            guard showAll else { return }
+            try? await Task.sleep(for: .seconds(8))
+            withAnimation { showAll = false }
+        }
+    }
+
+    private func buzzForNew(_ state: ConvoyState) {
+        let now = Int64(ProcessInfo.processInfo.systemUptime * 1000)
+        let fresh = announcer.fresh(state: state, now: now).filter { $0.kind != .offline }
+        guard !fresh.isEmpty else { return }
+        let urgent = fresh.contains { $0.urgent }
+        for i in 0..<(urgent ? 3 : 1) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.35) {
+                UINotificationFeedbackGenerator().notificationOccurred(urgent ? .error : .warning)
+            }
+        }
+    }
+}
+
+private struct NoteCard: View {
+    let note: DriveNote
+    /// How many other notes are waiting behind this one.
+    let more: Int
+    let onMore: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(note.text)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+            if more > 0 {
+                Button(action: onMore) {
+                    Text("+\(more) more").font(.subheadline.weight(.semibold)).frame(minWidth: 60, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(more == 1 ? "Show 1 more warning" : "Show \(more) more warnings")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .foregroundStyle(ink)
+        .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+    }
+
+    private var fill: Color {
+        switch note.kind {
+        case .suddenStop: return Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255)
+        case .split: return Brand.warningSurface
+        case .offline: return Brand.ended
+        case .call: return Color(.systemBackground)
+        default: return Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255)
+        }
+    }
+
+    private var ink: Color {
+        switch note.kind {
+        case .suddenStop, .offline: return .white
+        case .split: return Brand.onWarning
+        case .call: return .primary
+        default: return Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0)
+        }
+    }
+}
+
+/// "Spoken warnings": on for every driver until they switch it off here.
+private struct SpokenWarningsSwitch: View {
+    @State private var on = SpokenWarnings.shared.isOn()
+
+    var body: some View {
+        Toggle(isOn: $on) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Spoken warnings")
+                Text("Sudden stops, slow cars, reports and calls, read aloud")
+                    .font(.caption)
+                    .foregroundStyle(Brand.quietText)
+            }
+        }
+        .frame(minHeight: 48)
+        .onChange(of: on) { _, now in WarningVoice.shared.setOn(now) }
     }
 }
 
@@ -438,7 +531,7 @@ private struct TripCard: View {
             }
             Text(trip.splitLine)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.quietText)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -448,7 +541,7 @@ private struct TripCard: View {
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Brand.quietText)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
@@ -457,70 +550,29 @@ private struct TripCard: View {
     }
 }
 
-/**
- * Police, a hazard, an accident or roadworks, for the cars behind: one "Report" button that opens
- * the four choices, so the drive screen doesn't grow a second row of big buttons. The choices close
- * again a moment after one is sent.
- */
-private struct ReportRow: View {
+/// Police, a hazard, an accident or roadworks, for the cars behind: the four choices the Report
+/// button opens. They close again a moment after one is sent.
+private struct ReportChoices: View {
     let columns: Int
-    @State private var open = false
+    let onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private let kinds = [ReportKind.police, ReportKind.hazard, ReportKind.accident, ReportKind.roadworks]
 
     var body: some View {
-        if open {
-            VStack(alignment: .trailing, spacing: 6) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
-                    ForEach(kinds, id: \.name) { kind in
-                        QuickCallButton(icon: kind.emoji, title: kind.label) {
-                            ConvoySession.shared.report(kind: kind)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
-                                withAnimation { open = false }
-                            }
-                        }
+        VStack(alignment: .trailing, spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize >= .xxLarge ? 2 : columns), spacing: 6) {
+                ForEach(kinds, id: \.name) { kind in
+                    QuickCallButton(icon: kind.emoji, title: kind.label) {
+                        ConvoySession.shared.report(kind: kind)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { onClose() }
                     }
                 }
-                Button("Close") { withAnimation { open = false } }
-                    .buttonStyle(.borderless)
-                    .frame(minHeight: 44)
             }
-        } else {
-            Button { withAnimation { open = true } } label: {
-                Text("🚨  Report police or a hazard")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 36)
-            }
-            .buttonStyle(.bordered)
+            Button("Close", action: onClose)
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
         }
-    }
-}
-
-/** The next report ahead of you, with a tap you can feel when a new one appears. */
-/// A note about the road ahead: a report, or slow traffic. It buzzes when [key] changes.
-/// In red when [urgent]: a car stopped suddenly ahead.
-private struct RoadNote: View {
-    let text: String
-    let key: String
-    var urgent = false
-
-    var body: some View {
-        Text(text)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(urgent ? Color.white : Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(
-                urgent ? Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255) : Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .onAppear { buzz() }
-            .onChange(of: key) { buzz() }
-            .accessibilityAddTraits(.updatesFrequently)
-    }
-
-    private func buzz() {
-        UINotificationFeedbackGenerator().notificationOccurred(urgent ? .error : .warning)
     }
 }
 

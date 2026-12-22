@@ -1,6 +1,8 @@
 package com.mekinial.karte.core
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.log2
 import kotlin.math.max
@@ -9,8 +11,8 @@ import kotlin.math.min
 /**
  * Smooth movement for the convoy maps (phone and car screens).
  *
- * Positions arrive about once a second, or whenever a driver's phone sends one, so drawing each as
- * it comes makes the cars hop and pause. Instead each car is drawn moving all the time: between
+ * Another driver's position arrives every few seconds (see [SendPacer]), so drawing each as it
+ * comes makes the cars hop and pause. Instead each car is drawn moving all the time: between
  * updates it carries on at its recent pace, and when a new position arrives it is eased onto it
  * over [BLEND_SECONDS] rather than jumping. The camera follows the smoothed cars on every frame,
  * with gentle easing on zoom, tilt and turning, so the whole picture glides instead of pulsing.
@@ -30,6 +32,9 @@ class MapMotion {
         var reported: Double, // the last position the convoy gave
         var reportedSpeed: Double,
         var reportedAt: Long,
+        var carried: Boolean, // the convoy itself carried it on (see Car.pace)
+        var blend: Double = BLEND_SECONDS, // how long it takes to get to the target
+        var coast: Double = COAST_SECONDS, // how long it carries on after the blend
     )
 
     /** Where the map looks: [heading] null means keep the map's own turn (while gathering). */
@@ -53,6 +58,7 @@ class MapMotion {
     private var easedAt = 0L
     private var easedSpeed: Double? = null
     private var speedAt = 0L
+    private var shownRoute: Pair<Route, Camera>? = null
 
     /** Takes in a new convoy state. Calling it again with the same state changes nothing. */
     fun update(state: ConvoyState, nowMs: Long) {
@@ -65,26 +71,49 @@ class MapMotion {
             val t = tracks[car.id]
             if (t == null || abs(drawn(t, nowMs, state) - m) > JUMP_METERS) {
                 // New, or moved a long way at once (a fresh fix after a tunnel): put it straight there.
-                tracks[car.id] = Track(m, nowMs, m, 0.0, m, car.speedKmh, nowMs)
+                tracks[car.id] = Track(m, nowMs, m, 0.0, m, car.speedKmh, nowMs, car.pace != null)
                 continue
             }
             // Another car's update: this one's position hasn't changed, so leave its motion alone.
-            if (m == t.reported && car.speedKmh == t.reportedSpeed) continue
+            if (m == t.reported && car.speedKmh == t.reportedSpeed) {
+                // Unless the convoy was carrying it on and no longer is: nothing's been heard for too long.
+                if (car.pace != null && t.pace != 0.0 && nowMs - t.reportedAt >= HELD_MS) {
+                    t.baseMeters = drawn(t, nowMs, state)
+                    t.targetMeters = t.baseMeters
+                    t.baseAt = nowMs
+                    t.pace = 0.0
+                }
+                continue
+            }
             val seconds = (nowMs - t.reportedAt) / 1000.0
             // Its pace from the last two positions (true even when the practice drive runs fast),
             // or from its speed when there's only one.
             val pace = when {
-                car.speedKmh < 1.0 && m == t.reported -> 0.0
+                car.speedKmh < 1.0 -> 0.0 // it has stopped: it isn't carried on past there
+                // Already carried on between its positions, so the last two say nothing about its speed.
+                car.pace != null -> car.pace
+                t.carried -> 0.0 // crawling now, and [reported] was only an estimate
                 seconds in 0.2..10.0 -> ((m - t.reported) / seconds).coerceAtLeast(0.0)
                 else -> car.speedKmh / 3.6
             }
+            // It has slowed down since its last position, so it isn't carried on at its average until now.
+            val slowing = if (car.pace == null && car.speedKmh < t.reportedSpeed) car.speedKmh / ((car.speedKmh + t.reportedSpeed) / 2) else 1.0
             t.baseMeters = drawn(t, nowMs, state)
             t.baseAt = nowMs
-            t.targetMeters = m + pace * BLEND_SECONDS
-            t.pace = pace
+            t.pace = pace * slowing
+            // Drawn too far (it braked): it rolls back gently instead of jumping back.
+            t.blend = when {
+                t.baseMeters <= m + t.pace * BLEND_SECONDS -> BLEND_SECONDS
+                t.pace < 0 -> BLEND_BACK_SECONDS // really driving back: keep up with it
+                else -> max(BLEND_BACK_SECONDS, (t.baseMeters - m) / BACK_METERS_PER_SECOND)
+            }
+            t.targetMeters = m + t.pace * t.blend
             t.reported = m
             t.reportedSpeed = car.speedKmh
             t.reportedAt = nowMs
+            t.carried = car.pace != null
+            // Long enough to reach the next position, if it comes about as soon as this one did.
+            t.coast = if (car.pace != null) CARRIED_COAST_SECONDS else (seconds * 1.5 - t.blend).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
         }
     }
 
@@ -125,7 +154,7 @@ class MapMotion {
     }
 
     private fun convoyCamera(state: ConvoyState, meters: Map<String, Double>, nowMs: Long): Camera? {
-        if (meters.isEmpty()) return null
+        if (meters.isEmpty()) return ease(wholeRoute(state.route), nowMs, CENTER_SECONDS)
         // Halfway between the front and back car, zoomed out to fit both, so a car cut off stays in view.
         val front = meters.values.max()
         val back = meters.values.min()
@@ -141,6 +170,20 @@ class MapMotion {
             heading = if (gathering) null else bearingDegrees(at, state.route.pointAt(middle + 120)),
         )
         return ease(target, nowMs, CENTER_SECONDS)
+    }
+
+    /** No cars to follow yet (joining, or a car screen before the drive): the whole route, from straight above. */
+    private fun wholeRoute(route: Route): Camera = shownRoute?.takeIf { it.first === route }?.second ?: run {
+        val south = route.points.minOf { it.lat }
+        val north = route.points.maxOf { it.lat }
+        val west = route.points.minOf { it.lng }
+        val east = route.points.maxOf { it.lng }
+        val center = LatLng((south + north) / 2, (west + east) / 2)
+        val span = max(distanceMeters(LatLng(south, center.lng), LatLng(north, center.lng)), distanceMeters(LatLng(center.lat, west), LatLng(center.lat, east)))
+        // At zoom 0 the world, 40,075 km round, is 512 points wide; the route gets about 260 of them, which fits a car screen.
+        val fits = log2(40_075_000 * cos(center.lat * PI / 180) / 512 * 260 / max(1.0, span))
+        val zoom = if (span < 1) 10.5 else fits.coerceIn(2.0, 15.0)
+        Camera(center, zoom, pitch = 0.0, heading = null).also { shownRoute = route to it }
     }
 
     /**
@@ -189,11 +232,11 @@ class MapMotion {
 
     private fun drawn(t: Track, nowMs: Long, state: ConvoyState): Double {
         val s = ((nowMs - t.baseAt) / 1000.0).coerceAtLeast(0.0)
-        val m = if (s < BLEND_SECONDS) {
-            t.baseMeters + (t.targetMeters - t.baseMeters) * (s / BLEND_SECONDS)
+        val m = if (s < t.blend) {
+            t.baseMeters + (t.targetMeters - t.baseMeters) * (s / t.blend)
         } else {
             // Carries on at its pace for a little while; a car that goes quiet stops rather than drifting on.
-            t.targetMeters + t.pace * min(s - BLEND_SECONDS, COAST_SECONDS)
+            t.targetMeters + t.pace * min(s - t.blend, t.coast)
         }
         return m.coerceIn(0.0, state.route.lengthMeters)
     }
@@ -202,8 +245,19 @@ class MapMotion {
         /** How long a car takes to ease onto a new position. */
         const val BLEND_SECONDS = 1.0
 
-        /** How long a car carries on past its last position when no new one comes. */
+        /** The same when it was drawn too far and has to go back. */
+        const val BLEND_BACK_SECONDS = 2.5
+        private const val BACK_METERS_PER_SECOND = 8.0
+
+        /** How long a car carries on past its last position when no new one comes: at least, and at most. */
         const val COAST_SECONDS = 2.0
+        const val MAX_COAST_SECONDS = 8.0
+
+        /** The same for a car the convoy itself carries on: until the convoy is looked at again (every 5 s). */
+        const val CARRIED_COAST_SECONDS = 5.0
+
+        /** Not moved by the convoy for this long, a car it was carrying on is held where it is. */
+        private const val HELD_MS = 1_000L
 
         /** A car that moved further than this at once is put straight there. */
         const val JUMP_METERS = 1500.0

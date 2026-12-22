@@ -142,7 +142,7 @@ private struct AccountRow: View {
                 Text(account.me.car.isEmpty ? "no car set" : account.me.car)
                     .font(.caption).foregroundStyle(.secondary)
                 if let status {
-                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Color.red)
+                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Brand.redText)
                 }
             }
             Spacer()
@@ -278,6 +278,10 @@ struct MeetDetailView: View {
                     Pill(text: "Practice meet: only on this phone, and its convoy is simulated", fill: Brand.warningSurface, ink: Brand.onWarning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if meet.savedCopy {
+                    Pill(text: MeetLinks.shared.SAVED_COPY, fill: Brand.warningSurface, ink: Brand.onWarning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             // Your answer comes first: it's the one thing most people open the page to do.
             Section("Are you coming?") {
@@ -287,6 +291,7 @@ struct MeetDetailView: View {
                     answerButton("Maybe", .maybe, mine, meet)
                     answerButton("Can't", .notGoing, mine, meet)
                 }
+                .disabled(meet.savedCopy)
                 Button("Add to calendar") { addingToCalendar = true }
             }
             Section("Route · \(meet.routeSummary)") {
@@ -338,7 +343,7 @@ struct MeetDetailView: View {
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until you end or leave the convoy. Nothing is shared between meets.")
             }
-            if MeetStore.shared.isMine(meet: meet) {
+            if MeetStore.shared.isMine(meet: meet) && !meet.savedCopy {
                 Section {
                     InvitePastDriversRow(meet: meet)
                     Button("Edit time, cars or notes") { editing = true }
@@ -360,7 +365,7 @@ struct MeetDetailView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 // A shared meet's convoy is for drivers who are going; practice meets can be watched.
-                .disabled(!meet.demo && mine != .going)
+                .disabled(!meet.demo && (mine != .going || meet.savedCopy))
                 // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
                 if meet.demo || MeetStore.shared.isMine(meet: meet) {
                     ShareLink(item: "Join \"\(meet.title)\" on Karte: \(meet.inviteLink)") {
@@ -421,7 +426,7 @@ struct MeetDetailView: View {
         } else {
             Button(action: action) { Text(title).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30) }
                 .buttonStyle(.bordered)
-                .tint(Brand.together)
+                .tint(Brand.green)
         }
     }
 
@@ -429,7 +434,7 @@ struct MeetDetailView: View {
     private func answerColor(_ status: RsvpStatus) -> Color {
         switch status {
         case .going: return Brand.together
-        case .maybe: return Brand.spread
+        case .maybe: return Brand.maybe
         default: return Brand.ended
         }
     }
@@ -461,7 +466,7 @@ private struct MeetRow: View {
                         if mine == .going { Pill(text: "You're going", fill: Brand.togetherPill, ink: .white) }
                         if mine == .maybe { Pill(text: "Maybe", fill: Brand.warningSurface, ink: Brand.onWarning) }
                         if meet.isFull {
-                            Pill(text: "Full", fill: Brand.cutOff.opacity(0.15), ink: Brand.cutOff)
+                            Pill(text: "Full")
                         } else {
                             Pill(text: "\(meet.going.count)/\(meet.maxCars) cars")
                         }

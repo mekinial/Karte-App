@@ -106,4 +106,35 @@ class SuddenStopTest {
         b.refresh()
         assertNull(b.state.value.suddenStopAhead)
     }
+
+    /** The share of stops from [kmh], braking at [decel] m/s², that are spotted with a GPS that lags 0.7 s and reads every second. */
+    private fun spotted(kmh: Double, decel: Double): Double {
+        val random = kotlin.random.Random(7)
+        val runs = 200
+        return (0 until runs).count {
+            val detector = SuddenStopDetector()
+            val phase = random.nextInt(20)
+            var gps = kmh
+            (0..400).any { i -> // 20 seconds, braking after 6
+                val speed = (kmh - ((i - 120) / 20.0).coerceAtLeast(0.0) * decel * 3.6).coerceAtLeast(0.0)
+                gps += (speed - gps) * 0.05 / 0.7
+                i % 20 == phase && detector.update(i * 50L, (gps + random.nextDouble(-1.0, 1.0)).coerceAtLeast(0.0))
+            }
+        } / runs.toDouble()
+    }
+
+    @Test
+    fun everyEmergencyStopIsSpottedAndNoStopAtLightsIs() {
+        for (kmh in listOf(55.0, 60.0, 70.0, 90.0, 110.0)) {
+            assertEquals(1.0, spotted(kmh, 7.0), "emergency stop from $kmh")
+            assertEquals(0.0, spotted(kmh, 3.0), "firm braking from $kmh")
+        }
+        assertEquals(1_000L, SendPacer.gpsIntervalMs(state(), 60.0))
+    }
+
+    @Test
+    fun theDistanceIsToWhereItStoppedNotToWhereItsOldSpeedWouldPutIt() {
+        val s = state().copy(cars = listOf(Car("a", "Aisha (leader)", 1860.0, 90.0), Car("me", "You", 1000.0, 0.0)))
+        assertEquals(state().suddenStopAhead!!.metersAhead, s.suddenStopAhead!!.metersAhead)
+    }
 }

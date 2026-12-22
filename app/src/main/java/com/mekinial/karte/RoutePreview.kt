@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
 import android.view.MotionEvent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,15 +18,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.mekinial.karte.core.Meet
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLngBounds
@@ -40,6 +47,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import kotlin.math.cos
 
 /** Pictures already drawn, so scrolling back up the list doesn't draw them again. */
 private val previews = LruCache<String, Bitmap>(24)
@@ -51,10 +59,15 @@ private val previews = LruCache<String, Bitmap>(24)
  */
 private var snapshotsWork: Boolean? = null
 
+/** The margins round a route in its picture, in dp: room for a pin at the top and half of one at the sides. */
+private const val PIN_DP = 42f
+private const val SIDE_DP = 26f
+private const val EDGE_DP = 10f
+
 /**
  * A map of a meet's route (the same quiet style as the convoy map), with markers for the meeting
- * point, stops and finish. Drawn once as a still picture in the background; a plain tinted box
- * shows until it's ready. Taps go through to whatever holds it (the meet card opens the meet).
+ * point, stops and finish. Drawn once as a still picture in the background; until it's
+ * ready (or while there's no network) the route is sketched without the map. Taps go through to whatever holds it (the meet card opens the meet).
  */
 @Composable
 fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
@@ -64,17 +77,17 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
         val w = with(density) { maxWidth.roundToPx() }
         val h = with(density) { height.roundToPx() }
-        val key = "${meet.id}|${meet.path.size}|${meet.stops.size}|$dark|$w|$h"
-        var picture by remember(key) { mutableStateOf(previews.get(key)) }
-        var live by remember(key) { mutableStateOf(snapshotsWork == false) }
-        DisposableEffect(key, live) {
+        val pictureKey = "${meet.id}|${meet.path.size}|${meet.stops.size}|$dark|$w|$h"
+        var picture by remember(pictureKey) { mutableStateOf(previews.get(pictureKey)) }
+        var live by remember(pictureKey) { mutableStateOf(snapshotsWork == false) }
+        DisposableEffect(pictureKey, live) {
             var snapshotter: MapSnapshotter? = null
             if (!live && picture == null && w > 0 && h > 0) {
                 val pixelRatio = density.density
                 val options = MapSnapshotter.Options((w / pixelRatio).toInt(), (h / pixelRatio).toInt())
                     .withPixelRatio(pixelRatio)
                     .withStyleBuilder(previewStyle(meet, dark, pixelRatio))
-                    .withRegion(previewBounds(meet))
+                    .withRegion(previewBounds(meet, w / pixelRatio, h / pixelRatio))
                     .withLogo(false)
                 snapshotter = MapSnapshotter(context, options).also { s ->
                     s.start({ snap ->
@@ -83,10 +96,10 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
                             live = true
                         } else {
                             snapshotsWork = true
-                            previews.put(key, snap.bitmap)
+                            previews.put(pictureKey, snap.bitmap)
                             picture = snap.bitmap
                         }
-                    }, { /* no network: the tinted box stays */ })
+                    }, { /* no network: the sketch stays */ })
                 }
             }
             onDispose { snapshotter?.cancel() }
@@ -94,9 +107,36 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
         val shown = picture
         when {
             shown != null -> Image(shown.asImageBitmap(), contentDescription = "Map of the route", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-            live -> LiveRouteMap(meet, dark, Modifier.matchParentSize())
-            else -> Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceVariant))
+            live -> key(dark) { LiveRouteMap(meet, dark, Modifier.matchParentSize()) } // a map keeps its style: day or night is a new one
+            else -> RouteSketch(meet, Modifier.matchParentSize())
         }
+    }
+}
+
+/** The shape of the route on a plain background, for while its map isn't there. */
+@Composable
+private fun RouteSketch(meet: Meet, modifier: Modifier) {
+    val points = meet.route.points
+    val line = MaterialTheme.colorScheme.primary
+    Canvas(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+        val minLat = points.minOf { it.lat }
+        val maxLat = points.maxOf { it.lat }
+        val minLng = points.minOf { it.lng }
+        // A degree of longitude is shorter than one of latitude, except at the equator.
+        val narrow = cos(Math.toRadians((minLat + maxLat) / 2))
+        val w = (points.maxOf { it.lng } - minLng) * narrow
+        val h = maxLat - minLat
+        val pad = 24.dp.toPx()
+        val scale = minOf((size.width - 2 * pad) / w.coerceAtLeast(1e-6), (size.height - 2 * pad) / h.coerceAtLeast(1e-6))
+        val left = (size.width - w * scale) / 2
+        val top = (size.height - h * scale) / 2
+        val path = Path()
+        points.forEachIndexed { i, p ->
+            val x = (left + (p.lng - minLng) * narrow * scale).toFloat()
+            val y = (top + (maxLat - p.lat) * scale).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, line, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -115,14 +155,22 @@ private fun previewStyle(meet: Meet, dark: Boolean, pixelRatio: Float): Style.Bu
     return style
 }
 
-/** The route with a margin round it, and a little more at the top for the markers' pins. */
-private fun previewBounds(meet: Meet, padded: Boolean = true): LatLngBounds {
+private fun routeBounds(meet: Meet): LatLngBounds {
+    val points = meet.route.points
+    return LatLngBounds.from(points.maxOf { it.lat }, points.maxOf { it.lng }, points.minOf { it.lat }, points.minOf { it.lng })
+}
+
+/**
+ * The route with a margin round it, on a picture [width] by [height] dp: more at the top, where the
+ * pins stand above their places.
+ */
+private fun previewBounds(meet: Meet, width: Float, height: Float): LatLngBounds {
     val lats = meet.route.points.map { it.lat }
     val lngs = meet.route.points.map { it.lng }
-    val padLat = (lats.max() - lats.min()).coerceAtLeast(0.002) * 0.18
-    val padLng = (lngs.max() - lngs.min()).coerceAtLeast(0.002) * 0.12
-    if (!padded) return LatLngBounds.from(lats.max(), lngs.max(), lats.min(), lngs.min())
-    return LatLngBounds.from(lats.max() + padLat * 1.8, lngs.max() + padLng, lats.min() - padLat, lngs.min() - padLng)
+    // Degrees per dp once the route fills what the margins leave.
+    val latPerDp = (lats.max() - lats.min()).coerceAtLeast(0.002) / (height - PIN_DP - EDGE_DP).coerceAtLeast(20f)
+    val lngPerDp = (lngs.max() - lngs.min()).coerceAtLeast(0.002) / (width - 2 * SIDE_DP).coerceAtLeast(20f)
+    return LatLngBounds.from(lats.max() + PIN_DP * latPerDp, lngs.max() + SIDE_DP * lngPerDp, lats.min() - EDGE_DP * latPerDp, lngs.min() - SIDE_DP * lngPerDp)
 }
 
 /** True when a still picture came back see-through, apart from the credits drawn in its corner. */
@@ -162,7 +210,7 @@ private fun LiveRouteMap(meet: Meet, dark: Boolean, modifier: Modifier) {
                     style.layers.filter { it is SymbolLayer && !it.id.startsWith("preview-") }
                         .forEach { it.setProperties(PropertyFactory.visibility(Property.NONE)) }
                     val px = { dp: Int -> (dp * density).toInt() }
-                    val fit = { map.moveCamera(CameraUpdateFactory.newLatLngBounds(previewBounds(meet, padded = false), px(28), px(48), px(28), px(14))) }
+                    val fit = { map.moveCamera(CameraUpdateFactory.newLatLngBounds(routeBounds(meet), px(28), px(48), px(28), px(14))) }
                     // Fit the route once the map knows its size (a list lays it out after it is made).
                     if (width > 0 && height > 0) fit()
                     addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) fit() }

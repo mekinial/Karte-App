@@ -90,7 +90,7 @@ class LocationShareService : Service() {
         }
         _gotFix.value = true
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else -1.0
-        ConvoySession.updateMyFix(LatLng(location.latitude, location.longitude), speedKmh)
+        ConvoySession.updateMyFix(LatLng(location.latitude, location.longitude), speedKmh, ageMs)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -189,13 +189,13 @@ class LocationShareService : Service() {
 
     private fun notices(): Flow<Pair<LocationUse, LocationNotice.Text>> =
         combine(ConvoySession.state, TurnByTurn.guidance) { state, guide ->
-            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button) }
+            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button, LocationNotice.convoyNow(state)) }
         }.filterNotNull().distinctUntilChanged()
 
     private fun currentNotice(): Pair<LocationUse, LocationNotice.Text>? {
         val guide = TurnByTurn.guidance.value
         return LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)
-            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button) }
+            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button, LocationNotice.convoyNow(s)) }
     }
 
     @SuppressLint("MissingPermission") // started only once permission is granted
@@ -208,7 +208,11 @@ class LocationShareService : Service() {
         listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { runCatching { m.isProviderEnabled(it) }.getOrDefault(false) }
             .forEach { provider ->
-                m.requestLocationUpdates(provider, ms, 5f, listener, Looper.getMainLooper())
+                // No least distance: the last metres of braking, and standing still, have to be seen too, or
+                // a sudden stop is missed and a car at a long red light seems to have lost its signal.
+                // The masts are only a fallback for the GPS, and too rough to be worth every second.
+                val every = if (provider == LocationManager.GPS_PROVIDER) ms else maxOf(ms, 4_000L)
+                m.requestLocationUpdates(provider, every, 0f, listener, Looper.getMainLooper())
                 if (first) m.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
             }
     }
@@ -231,6 +235,7 @@ class LocationShareService : Service() {
         .setContentTitle(notice.second.title)
         .setContentText(notice.second.text)
         .setOngoing(true)
+        .setOnlyAlertOnce(true)
         .setContentIntent(
             PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_CONVOY),

@@ -17,7 +17,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.random.Random
 
 internal val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -96,11 +104,38 @@ object MeetStore {
     fun myName(): String = _account.value.me.name
     fun myCar(): String = _account.value.me.car
 
-    /** Loads the practice meets once, dated relative to [nowEpochMs]. */
+    /** The account the saved copy belongs to, until signed in: your own meets and answers are recognised by it. */
+    private val savedUserId = MutableStateFlow<String?>(null)
+
+    /** Your account id: signed in, or the one the saved copy was kept for. */
+    private fun myUserId(): String? = cloud?.userId ?: savedUserId.value
+
+    /** Loads the practice meets once, dated relative to [nowEpochMs], and what was kept from when you were last online. */
     fun load(nowEpochMs: Long) {
         if (loaded.compareAndSet(expect = false, update = true)) {
-            _meets.value = SampleMeets.create(nowEpochMs)
+            val saved = SavedMeets.load(nowEpochMs)
+            if (saved != null) {
+                savedUserId.value = saved.userId
+                _account.update { it.copy(me = saved.me) }
+            }
+            _meets.value = (SampleMeets.create(nowEpochMs) + saved?.meets.orEmpty()).sortedBy { it.startsAtEpochMs }
         }
+    }
+
+    /**
+     * For the car screen, which can start the app without its phone screen: loads your meets, and
+     * connects if this phone has been signed in before (a new account waits for the phone's screen).
+     */
+    fun startFromCar(nowEpochMs: Long) {
+        load(nowEpochMs)
+        if (savedUserId.value != null) connect()
+    }
+
+    /** Forgets the name, car and meets kept from when you were last online (another account, or your data was deleted). */
+    private fun forgetSaved() {
+        SavedMeets.forget()
+        savedUserId.value = null
+        _meets.update { list -> list.filterNot { it.savedCopy } }
     }
 
     /** Signs in (as a guest the first time) and loads meets from the backend. Safe to call again to retry. */
@@ -111,18 +146,22 @@ object MeetStore {
                 val c = cloud ?: Cloud.create().also { cloud = it }
                 c.signIn()
                 _account.update { it.copy(maskedEmail = c.refreshedLinkedEmail()?.let(AccountEmail::mask)) }
+                if (savedUserId.value != null && c.userId != null && c.userId != savedUserId.value) forgetSaved()
                 val profile = c.myProfile()
                 if (profile == null) {
+                    forgetSaved()
                     _account.update { it.copy(needsProfile = true, notice = null) }
                     connecting.value = false // Retry works if saving the name then fails
                 } else {
+                    renameMeInPractice(profile.name)
                     _account.update { it.copy(me = profile, online = true, needsProfile = false, notice = null) }
                     refreshNow()
+                    launch { replaceSavedCopies() }
                     launch { checkOrganiser(c) } // a child of connectJob: an account switch cancels it
                     listenForChanges(c)
                 }
             } catch (e: Throwable) {
-                val notice = if (e is SessionUnreadableException) SessionUnreadableException.SESSION_UNREADABLE else "Offline: showing practice meets only"
+                val notice = if (e is SessionUnreadableException) SessionUnreadableException.SESSION_UNREADABLE else offlineNotice()
                 _account.update { it.copy(online = false, notice = notice) }
                 connecting.value = false
                 // Try again by itself: the phone may just be between networks.
@@ -135,9 +174,32 @@ object MeetStore {
         }
     }
 
+    private fun offlineNotice(): String =
+        if (_meets.value.any { it.savedCopy }) "Offline: showing your meets as last seen" else "Offline: showing practice meets only"
+
+    /**
+     * Practice meets know you by name only, so when your name changes your answers and the practice
+     * meets you made follow it. Otherwise you'd be "watching only" in a convoy you said yes to, with
+     * your own car on the map as a stranger.
+     */
+    private fun renameMeInPractice(newName: String) {
+        val old = myName()
+        if (old == newName) return
+        _meets.update { list ->
+            list.map { m ->
+                if (!m.demo || m.rsvps.any { it.driver == newName } || m.organiser == newName) return@map m
+                m.copy(
+                    organiser = if (m.organiser == old) newName else m.organiser,
+                    rsvps = m.rsvps.map { if (it.driver == old) it.copy(driver = newName) else it },
+                )
+            }
+        }
+    }
+
     /** Saves the name and car other drivers see, and goes online. */
     fun saveProfile(name: String, car: String) {
         val profile = Profile(name.trim().ifEmpty { ConvoySimulator.ME }, car.trim())
+        renameMeInPractice(profile.name)
         _account.update { it.copy(me = profile) }
         val c = cloud ?: return
         sharedScope.launch {
@@ -167,8 +229,11 @@ object MeetStore {
                 listening = null
                 c.deleteMyAccount()
                 connecting.value = false // so Retry signs in again as a new guest
+                accountChanges.update { it + 1 }
+                renameMeInPractice(ConvoySimulator.ME)
                 _meets.update { list -> list.filter { it.demo } }
                 forgetLinks()
+                forgetSaved()
                 _account.value = Account(
                     me = Profile(ConvoySimulator.ME, ""),
                     online = false,
@@ -199,8 +264,11 @@ object MeetStore {
         connectJob = null
         listening?.cancelAndJoin()
         listening = null
+        accountChanges.update { it + 1 }
+        renameMeInPractice(ConvoySimulator.ME)
         _meets.update { list -> list.filter { it.demo } }
         forgetLinks()
+        forgetSaved()
         _account.value = Account(me = Profile(ConvoySimulator.ME, ""))
         connecting.value = false
         retryDelayMs = FIRST_RETRY_MS / 2
@@ -280,18 +348,24 @@ object MeetStore {
 
     private val savingIds = MutableStateFlow<Set<String>>(emptySet())
 
+    /** Counts deletions and account switches, so a list that was still loading then is thrown away. */
+    private val accountChanges = MutableStateFlow(0)
+
     private suspend fun refreshNow() {
         val c = cloud ?: return
+        val asOf = accountChanges.value
         if (!_account.value.online) return
         try {
             // Invites only add a label, so the list still loads if they can't be read.
             val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
+            val account = c.userId
             val listed = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
             loadLinkTokens(c, listed)
             refreshLinkedMeets(c, listed.map { it.id }.toSet())
             // Meets created here that are still being saved stay in the list until the backend has them.
             val saving = savingIds.value
             _meets.update { list ->
+                if (accountChanges.value != asOf) return@update list
                 // Tokens read here, not earlier, so a new invite link made meanwhile isn't swapped back for the old one.
                 val tokens = linkTokens.value
                 val fromBackend = listed.map { m -> tokens[m.id]?.let { m.copy(linkToken = it) } ?: m }
@@ -300,12 +374,31 @@ object MeetStore {
                 val linked = linkedMeets.value.values.filter { l -> fromBackend.none { it.id == l.id } }
                 (fromBackend + linked + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
             }
+            if (account != null && accountChanges.value == asOf) keepCopy(account, listed, asOf)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Only "no connection" (a retry after a dropped live channel, say) is left unsaid: the list catches up by itself.
             val reason = plain(e)
             if (reason != NO_CONNECTION) _account.update { it.copy(notice = "Couldn't load meets: $reason") }
         }
+    }
+
+    /** Online but the list didn't load (a weak signal, say): tried again until the saved copies are real meets again. */
+    private suspend fun replaceSavedCopies() {
+        var wait = FIRST_RETRY_MS
+        while (_meets.value.any { it.savedCopy }) {
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(MAX_RETRY_MS)
+            refreshNow()
+        }
+    }
+
+    /** Keeps your name, car and next meets on this phone for when there's no signal ([SavedMeets]). */
+    private fun keepCopy(account: String, listed: List<Meet>, asOf: Int) {
+        SavedMeets.save(account, _account.value.me, listed, Clock.System.now().toEpochMilliseconds())
+        savedUserId.value = account
+        // Deleted or switched just now: it isn't this phone's to keep.
+        if (accountChanges.value != asOf) forgetSaved()
     }
 
     /** Fetches the invite-link token of each meet you organise that doesn't have one yet. One failure doesn't stop the rest. */
@@ -385,7 +478,8 @@ object MeetStore {
     fun openLink(link: String): String? {
         val parsed = MeetLinks.parse(link) ?: return null
         val id = parsed.meetId
-        if (meet(id) != null) return id
+        // A copy from last time isn't proof you can still open it, so its link is checked too.
+        if (meet(id)?.savedCopy == false) return id
         startLinkCheck(parsed)
         return id
     }
@@ -444,6 +538,7 @@ object MeetStore {
     /** Records an answer. Returns false if the meet is full and the driver asked for a spot. */
     fun rsvp(meetId: String, rsvp: Rsvp): Boolean {
         val meet = meet(meetId) ?: return false
+        if (meet.savedCopy) return false
         val c = cloud
         val mine = if (!meet.demo && c?.userId != null) rsvp.copy(userId = c.userId!!) else rsvp
         if (rsvp.status == RsvpStatus.GOING && !meet.canGo(mine.driver, mine.userId)) return false
@@ -622,11 +717,11 @@ object MeetStore {
     /** Whether you can say you're going to [meet]. */
     fun canIGo(meet: Meet): Boolean = meet.canGo(myName(), myIdFor(meet))
 
-    private fun myIdFor(meet: Meet): String = if (meet.demo) "" else cloud?.userId.orEmpty()
+    private fun myIdFor(meet: Meet): String = if (meet.demo) "" else myUserId().orEmpty()
 
     /** Whether you organise [meet] (and so may cancel it). */
     fun isMine(meet: Meet): Boolean =
-        if (meet.demo) meet.organiser == myName() else meet.organiserId.isNotEmpty() && meet.organiserId == cloud?.userId
+        if (meet.demo) meet.organiser == myName() else meet.organiserId.isNotEmpty() && meet.organiserId == myUserId()
 
     /**
      * What's wrong with changing [meet] to these values, in words for the organiser; empty when
@@ -641,7 +736,7 @@ object MeetStore {
     /** Changes the time, car limit or notes of a meet you organise. Returns false if it can't. */
     fun edit(meetId: String, startsAtEpochMs: Long, maxCars: Int, notes: String, nowEpochMs: Long): Boolean {
         val meet = meet(meetId) ?: return false
-        if (!isMine(meet) || editProblems(meet, startsAtEpochMs, maxCars, nowEpochMs).isNotEmpty()) return false
+        if (meet.savedCopy || !isMine(meet) || editProblems(meet, startsAtEpochMs, maxCars, nowEpochMs).isNotEmpty()) return false
         val changed = meet.copy(startsAtEpochMs = startsAtEpochMs, maxCars = maxCars, notes = notes.trim().take(500))
         _meets.update { list -> list.map { if (it.id == meetId) changed else it }.sortedBy { it.startsAtEpochMs } }
         val c = cloud
@@ -661,7 +756,7 @@ object MeetStore {
     /** Cancels a meet you organise: it disappears for everyone, with its answers. */
     fun cancel(meetId: String) {
         val meet = meet(meetId) ?: return
-        if (!isMine(meet)) return
+        if (meet.savedCopy || !isMine(meet)) return
         _meets.update { list -> list.filterNot { it.id == meetId } }
         val c = cloud
         if (!meet.demo && c != null) {
@@ -706,15 +801,16 @@ internal fun sharedMeetId(random: Random = Random.Default): String =
 
 /** Demo meets around Singapore, on real road routes (see [SampleRoutes]). */
 object SampleMeets {
-    private const val HOUR_MS = 60L * 60 * 1000
-    private const val DAY_MS = 24L * 60 * 60 * 1000
 
     /** The road shape of the demo route, Marina Bay to Woodlands, along real roads. */
     val sundayRunPath: List<LatLng> get() = SampleRoutes.sundayRun
 
-    // 23:00 UTC is 7 am in Singapore, where the demo meets are.
-    private fun dayAt(nowEpochMs: Long, daysAhead: Int, hourSgt: Int): Long =
-        (nowEpochMs / DAY_MS + daysAhead) * DAY_MS + ((hourSgt - 8 + 24) % 24) * HOUR_MS
+    /** [hour] o'clock on this phone's own clock, [daysAhead] days from today. */
+    private fun dayAt(nowEpochMs: Long, daysAhead: Int, hour: Int): Long {
+        val zone = TimeZone.currentSystemDefault()
+        val today = Instant.fromEpochMilliseconds(nowEpochMs).toLocalDateTime(zone).date
+        return LocalDateTime(today.plus(daysAhead, DateTimeUnit.DAY), LocalTime(hour, 0)).toInstant(zone).toEpochMilliseconds()
+    }
 
     fun create(nowEpochMs: Long): List<Meet> = listOf(
         sundayRun(dayAt(nowEpochMs, 2, 7)),
@@ -815,10 +911,7 @@ data class MeetDraft(
     }
 }
 
-/**
- * Places organisers can pick from until there is place search
- * (Apple's MKLocalSearch on iPhone; a geocoding service on Android).
- */
+/** Popular meeting places, offered before a search ([PlaceSearch]) and when there's no signal. */
 object KnownPlaces {
     val all: List<Place> = listOf(
         Place("Marina Bay car park", LatLng(1.2834, 103.8607)),
