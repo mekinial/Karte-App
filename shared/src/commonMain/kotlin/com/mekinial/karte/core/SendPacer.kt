@@ -27,7 +27,7 @@ class SendPacer {
      * True when nothing has gone out for [STOPPED_MS]. A parked phone gets no new GPS fixes, so
      * without this heartbeat the others would soon see it as "signal lost".
      */
-    fun heartbeatDue(now: Long): Boolean = lastSentAt?.let { now - it >= STOPPED_MS } ?: false
+    fun heartbeatDue(now: Long, cars: Int): Boolean = lastSentAt?.let { now - it >= maxOf(STOPPED_MS, crowdMs(cars)) } ?: false
 
     fun sent(now: Long, position: LatLng, speedKmh: Double) {
         lastSentAt = now
@@ -44,14 +44,17 @@ class SendPacer {
         const val STOPPED_MS = 20_000L
         const val STOPPED_KMH = 5.0
 
+        private const val CROWD_MAX_MS = 30_000L
+
         /** What all the convoy's phones together may send and receive in a second; the backend allows 100. */
         private const val MESSAGES_PER_SECOND = 60
 
         /**
          * The least time between two sends in a convoy of [cars]: each send reaches every car, so the
-         * messages grow with the square of the convoy. Under 2 s up to 10 cars; 6.7 s for 20.
+         * messages grow with the square of the convoy. Under 2 s up to 10 cars; 6.7 s for 20,
+         * and never more than [CROWD_MAX_MS] (50 cars, the most a meet takes: 83 messages a second).
          */
-        fun crowdMs(cars: Int): Long = (cars * cars * 1_000L / MESSAGES_PER_SECOND).coerceAtMost(GATHERING_MS)
+        fun crowdMs(cars: Int): Long = (cars * cars * 1_000L / MESSAGES_PER_SECOND).coerceAtMost(CROWD_MAX_MS)
 
         fun intervalMs(state: ConvoyState, speedKmh: Double): Long = maxOf(usualMs(state, speedKmh), crowdMs(state.cars.size))
 

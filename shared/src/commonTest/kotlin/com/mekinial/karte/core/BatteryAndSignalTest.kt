@@ -59,6 +59,8 @@ class BatteryAndSignalTest {
             val perSecond = n * n * 1_000.0 / SendPacer.intervalMs(convoy(n, apart), 90.0)
             assertTrue(perSecond <= 65, "$n cars, $apart m apart: $perSecond messages a second")
         }
+        // The biggest convoy a meet takes, also parked: all of them still get through.
+        for (n in listOf(30, 40, MeetDraft.MAX_CARS)) assertTrue(n * n * 1_000.0 / SendPacer.intervalMs(convoy(n, 50.0), 0.0) < 90, "$n cars")
         // Also at expressway speed, where 150 m goes by in 6 seconds.
         val pacer = SendPacer()
         pacer.sent(0, at(0.0), 90.0)
@@ -151,6 +153,27 @@ class BatteryAndSignalTest {
         live.sendQuickCall("Need fuel")
         runCurrent()
         assertTrue(live.state.value.connectionLost)
+    }
+
+    @Test
+    fun oneLostHeartbeatWhileParkedIsNotNoSignalAndTheCarStaysPut() = runTest {
+        var now = 0L
+        val backend = FlakyBackend()
+        val live = LiveConvoy("c1", meet, backend, backgroundScope, clock = { now }, myCarId = "me", myName = "Me")
+        live.start()
+        val places = mutableSetOf<Double>()
+        repeat(24) { i -> // two minutes at a red light, a fix every 5 s that wanders a few metres
+            now += 5_000
+            backend.offline = i in 8..11
+            live.updateMyPosition(at(500.0 + i % 3 * 2.0), 0.4)
+            live.refresh()
+            runCurrent()
+            assertFalse(live.state.value.connectionLost, "at $now")
+            places += live.state.value.myCar!!.metersAlongRoute
+        }
+        assertEquals(1, places.size)
+        assertTrue(backend.published in 5..7, "sent ${backend.published}")
+        assertTrue(live.state.value.signalLostIds.isEmpty())
     }
 
     @Test

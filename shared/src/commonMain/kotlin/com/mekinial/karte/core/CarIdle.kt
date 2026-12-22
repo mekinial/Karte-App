@@ -49,6 +49,8 @@ object CarIdle {
     private fun onCar(convoy: ConvoyState): ConvoyState {
         val now = Clock.System.now().toEpochMilliseconds()
         if (ConvoySession.wasStarted() && !finished.isOld(convoy, ConvoySession.isPractice(), now)) return convoy
+        // Everyone's been at the finish for a while: a practice drive nobody ended would use the GPS for ever.
+        if (ConvoySession.isPractice()) ConvoySession.endConvoy()
         val meet = nextMeet(MeetStore.current(), now) { MeetStore.myRsvp(it)?.status == RsvpStatus.GOING }
         val built = last?.takeIf { it.first == meet }?.second ?: stateFor(meet).also { last = meet to it }
         return if (meet == null) built else built.copy(idleNote = note(meet, now, TimeZone.currentSystemDefault()))

@@ -51,7 +51,22 @@ class MapMotionTest {
         val stopped = state(Car("a", "Aisha", 1130.0, 0.0))
         val drawn = (12_000L..30_000L step 100).map { motion.frame(stopped, it).meters.getValue("a") }
         assertEquals(1130.0, drawn.last(), 0.1)
-        assertTrue(drawn.drop(10).all { it in 1129.9..1130.1 }, "up to ${drawn.max()}")
+        assertTrue(drawn.drop(26).all { it in 1129.9..1130.1 }, "up to ${drawn.max()}")
+    }
+
+    @Test
+    fun aCarBrakingForALightDoesNotOvershootFarOrJumpBack() {
+        // 60 km/h, down to 15 at the third position, then standing 6 m further on.
+        val motion = MapMotion()
+        val sent = listOf(Triple(0, 1000.0, 60.0), Triple(4, 1066.0, 60.0), Triple(8, 1108.0, 15.0), Triple(12, 1114.0, 0.0))
+        val drawn = (0..20 * 60).map { frame ->
+            val (_, m, kmh) = sent.last { it.first * 60 <= frame }
+            motion.frame(state(Car("a", "Aisha", m, kmh)), frame * 1000L / 60).meters.getValue("a")
+        }
+        assertTrue(drawn.max() < 1114 + 25, "up to ${drawn.max() - 1114} m too far")
+        val back = drawn.zipWithNext { a, b -> a - b }.max() * 60
+        assertTrue(back < 15, "back at $back m a second")
+        assertEquals(1114.0, drawn.last(), 0.1)
     }
 
     @Test

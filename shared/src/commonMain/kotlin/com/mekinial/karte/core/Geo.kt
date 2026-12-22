@@ -161,10 +161,10 @@ class Route(val points: List<LatLng>) {
         var from = 0.0
         return places.map { place ->
             val anywhere = project(place)
-            val after = if (anywhere.metersAlong >= from) anywhere else closest(place) { it >= from }
+            val after = if (anywhere.metersAlong >= from - SAME_PLACE_METERS) anywhere else closest(place) { it >= from }
             val at = if (after.metersOffRoute <= anywhere.metersOffRoute + SAME_ROAD_METERS) after else anywhere
             from = at.metersAlong
-            from
+            at.metersAlong
         }
     }
 
@@ -196,6 +196,8 @@ class Route(val points: List<LatLng>) {
     private companion object {
         /** The two sides of a road, and a car park beside it, are closer together than this. */
         const val SAME_ROAD_METERS = 60.0
+        /** Two places this close along the road are at the same spot (a rest area): either may come first. */
+        const val SAME_PLACE_METERS = 300.0
     }
 }
 

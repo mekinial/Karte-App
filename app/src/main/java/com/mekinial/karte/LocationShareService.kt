@@ -208,7 +208,9 @@ class LocationShareService : Service() {
         listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { runCatching { m.isProviderEnabled(it) }.getOrDefault(false) }
             .forEach { provider ->
-                m.requestLocationUpdates(provider, ms, 5f, listener, Looper.getMainLooper())
+                // No least distance: the last metres of braking, and standing still, have to be seen too, or
+                // a sudden stop is missed and a car at a long red light seems to have lost its signal.
+                m.requestLocationUpdates(provider, ms, 0f, listener, Looper.getMainLooper())
                 if (first) m.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
             }
     }

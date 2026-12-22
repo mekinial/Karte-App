@@ -48,19 +48,27 @@ class RouteTest {
     }
 
     @Test
-    fun aStopOnTheWayBackStaysAheadUntilYouComeBack() {
+    fun aPlaceAfterTheTurningPointIsOnTheWayBack() {
         // Out east for about 11 km and back on the same road.
         val out = (0..10).map { LatLng(1.30, 103.70 + it * 0.01) }
         val route = Route(out + out.reversed().drop(1))
-        val far = Place("Lookout", LatLng(1.3002, 103.80))
-        val fuel = Place("Fuel", LatLng(1.3003, 103.74)) // passed on the way out, stopped at on the way back
-        val along = route.alongInOrder(listOf(far.location, fuel.location))
+        val along = route.alongInOrder(listOf(LatLng(1.3002, 103.80), LatLng(1.3003, 103.74)))
         assertEquals(11_130.0, along[0], 60.0)
         assertEquals(17_800.0, along[1], 100.0)
-        fun at(meters: Double) = ConvoyState(route, listOf(Car("me", "Me", meters, 60.0)), 600.0, myCarId = "me", stops = listOf(far, fuel), destinationName = "Home", phase = ConvoyPhase.DRIVING)
-        assertEquals(listOf("Lookout", "Fuel"), at(6_000.0).stopsAhead.map { it.name })
-        assertEquals(listOf("Fuel", "Home"), at(12_000.0).navigationPoints.map { it.name })
-        assertEquals("Home", at(18_500.0).nextTargetName)
+    }
+
+    @Test
+    fun aStopAtTheEndOfALoopIsNotTakenForPassedAtTheStart() {
+        // Out on one road; the way home joins it again for the last stretch, where the fuel stop is.
+        val route = Route(listOf(LatLng(1.30, 103.70), LatLng(1.30, 103.80), LatLng(1.35, 103.80), LatLng(1.35, 103.74), LatLng(1.30, 103.74), LatLng(1.30, 103.71)))
+        val bends = listOf(LatLng(1.30, 103.80), LatLng(1.35, 103.80), LatLng(1.35, 103.74), LatLng(1.30, 103.74))
+        val fuel = Place("Fuel", LatLng(1.3003, 103.725))
+        fun at(meters: Double) = ConvoyState(route, listOf(Car("me", "Me", meters, 60.0)), 600.0, myCarId = "me", stops = listOf(fuel), via = bends, destinationName = "Home", phase = ConvoyPhase.DRIVING)
+        // Karte made the route past it at the start or at the end; either way the stop comes once, in its place.
+        val names = at(0.0).navigationPoints.map { it.name }
+        assertEquals(1, names.count { it == "Fuel" })
+        assertEquals("Home", names.last())
+        assertEquals("Home", at(route.lengthMeters - 200).nextTargetName)
     }
 
     @Test
@@ -68,5 +76,14 @@ class RouteTest {
         val route = Route((0..10).map { LatLng(1.30, 103.70 + it * 0.01) })
         val along = route.alongInOrder(listOf(LatLng(1.30, 103.78), LatLng(1.30, 103.72)))
         assertTrue(along[0] > 8_000 && along[1] < 3_000, "$along")
+    }
+
+    @Test
+    fun twoStopsAtOneRestAreaStayOnTheWayOut() {
+        val out = (0..10).map { LatLng(1.30, 103.70 + it * 0.01) }
+        val route = Route(out + out.reversed().drop(1))
+        // The toilets are a little before the petrol pumps.
+        val along = route.alongInOrder(listOf(LatLng(1.3003, 103.7302), LatLng(1.3003, 103.7300)))
+        assertTrue(along.all { it < 4_000 }, "$along")
     }
 }

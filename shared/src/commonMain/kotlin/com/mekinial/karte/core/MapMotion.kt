@@ -32,6 +32,7 @@ class MapMotion {
         var reported: Double, // the last position the convoy gave
         var reportedSpeed: Double,
         var reportedAt: Long,
+        var blend: Double = BLEND_SECONDS, // how long it takes to get to the target
         var coast: Double = COAST_SECONDS, // how long it carries on after the blend
     )
 
@@ -82,15 +83,19 @@ class MapMotion {
                 seconds in 0.2..10.0 -> ((m - t.reported) / seconds).coerceAtLeast(0.0)
                 else -> car.speedKmh / 3.6
             }
+            // It has slowed down since its last position, so it isn't carried on at its average until now.
+            val slowing = if (car.speedKmh < t.reportedSpeed) car.speedKmh / ((car.speedKmh + t.reportedSpeed) / 2) else 1.0
             t.baseMeters = drawn(t, nowMs, state)
             t.baseAt = nowMs
-            t.targetMeters = m + pace * BLEND_SECONDS
-            t.pace = pace
+            t.pace = pace * slowing
+            // Drawn too far (it braked): it rolls back gently instead of jumping back.
+            t.blend = if (t.baseMeters > m + t.pace * BLEND_SECONDS) BLEND_BACK_SECONDS else BLEND_SECONDS
+            t.targetMeters = m + t.pace * t.blend
             t.reported = m
             t.reportedSpeed = car.speedKmh
             t.reportedAt = nowMs
             // Long enough to reach the next position, if it comes about as soon as this one did.
-            t.coast = (seconds * 1.5 - BLEND_SECONDS).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
+            t.coast = (seconds * 1.5 - t.blend).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
         }
     }
 
@@ -209,11 +214,11 @@ class MapMotion {
 
     private fun drawn(t: Track, nowMs: Long, state: ConvoyState): Double {
         val s = ((nowMs - t.baseAt) / 1000.0).coerceAtLeast(0.0)
-        val m = if (s < BLEND_SECONDS) {
-            t.baseMeters + (t.targetMeters - t.baseMeters) * (s / BLEND_SECONDS)
+        val m = if (s < t.blend) {
+            t.baseMeters + (t.targetMeters - t.baseMeters) * (s / t.blend)
         } else {
             // Carries on at its pace for a little while; a car that goes quiet stops rather than drifting on.
-            t.targetMeters + t.pace * min(s - BLEND_SECONDS, t.coast)
+            t.targetMeters + t.pace * min(s - t.blend, t.coast)
         }
         return m.coerceIn(0.0, state.route.lengthMeters)
     }
@@ -221,6 +226,9 @@ class MapMotion {
     companion object {
         /** How long a car takes to ease onto a new position. */
         const val BLEND_SECONDS = 1.0
+
+        /** The same when it was drawn too far and has to go back. */
+        const val BLEND_BACK_SECONDS = 2.5
 
         /** How long a car carries on past its last position when no new one comes: at least, and at most. */
         const val COAST_SECONDS = 2.0

@@ -504,10 +504,22 @@ data class ConvoyState(
     private val referenceMeters: Double
         get() = (myCar ?: carsInOrder.firstOrNull())?.metersAlongRoute ?: 0.0
 
+    /**
+     * Every stop and pass-through point with how far along the route it is. Taken in the order the
+     * route was made through them, so on a road driven both ways each lands on the right leg.
+     */
+    private val placesAlong: List<Pair<NavPoint, Double>>
+        get() {
+            val points = (stops.map { NavPoint(it.location, false, it.name) } + via.map { NavPoint(it, true) }).toMutableList()
+            val ordered = ScenicRoutes.orderedPlaces(route.points.first(), stops.map { it.location }, via, destination).drop(1).dropLast(1)
+                .map { at -> points.first { it.location == at }.also { points.remove(it) } }
+            return ordered.zip(route.alongInOrder(ordered.map { it.location }))
+        }
+
     /** Stops still ahead of you, in route order. */
     val stopsAhead: List<Place>
-        get() = stops
-            .zip(route.alongInOrder(stops.map { it.location }))
+        get() = placesAlong
+            .mapNotNull { (point, along) -> stops.firstOrNull { !point.passThrough && it.location == point.location && it.name == point.name }?.let { it to along } }
             .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
             .sortedBy { it.second }
             .map { it.first }
@@ -541,9 +553,7 @@ data class ConvoyState(
     val navigationPoints: List<NavPoint>
         get() {
             if (isGathering) return listOf(NavPoint(route.points.first(), passThrough = false, name = meetingPointName))
-            val ahead = stops.map { NavPoint(it.location, false, it.name) }.zip(route.alongInOrder(stops.map { it.location })) +
-                via.map { NavPoint(it, true) }.zip(route.alongInOrder(via))
-            return ahead
+            return placesAlong
                 .filter { (_, along) -> along > referenceMeters + STOP_PASSED_METERS }
                 .sortedBy { it.second }
                 .map { it.first } + NavPoint(destination, passThrough = false, name = destinationName)

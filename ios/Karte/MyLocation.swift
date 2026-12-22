@@ -23,7 +23,9 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        manager.distanceFilter = 5
+        // Every fix on the road: the last metres of braking, and standing still, have to be seen too, or
+        // a sudden stop is missed and a car at a long red light seems to have lost its signal.
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
         // Once sharing has started, the shared convoy decides: it carries on while your car is in a
@@ -76,7 +78,7 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         pacedMs = ms
         let onTheRoad = ms <= 2000
         manager.desiredAccuracy = onTheRoad ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyNearestTenMeters
-        manager.distanceFilter = onTheRoad ? 5 : 15
+        manager.distanceFilter = onTheRoad ? kCLDistanceFilterNone : 15
     }
 
     private func begin() {
