@@ -51,7 +51,9 @@ class MapMotionTest {
         val stopped = state(Car("a", "Aisha", 1130.0, 0.0))
         val drawn = (12_000L..30_000L step 100).map { motion.frame(stopped, it).meters.getValue("a") }
         assertEquals(1130.0, drawn.last(), 0.1)
-        assertTrue(drawn.drop(26).all { it in 1129.9..1130.1 }, "up to ${drawn.max()}")
+        // Drawn up to 40 m too far, it rolls back at 8 m/s: there within 5 s.
+        assertTrue(drawn.drop(50).all { it in 1129.9..1130.1 }, "up to ${drawn.max()}")
+        assertTrue(drawn.zipWithNext { a, b -> a - b }.max() * 10 < 8.1)
     }
 
     @Test
