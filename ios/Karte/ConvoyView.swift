@@ -20,6 +20,7 @@ struct ConvoyView: View {
 
     /// Sideways the screen is short, so the controls move to a side panel and the map keeps its height.
     private var sideways: Bool { verticalSize == .compact }
+    private static let sidePanelWidth: CGFloat = 330
 
     var body: some View {
         let state = store.state
@@ -29,10 +30,12 @@ struct ConvoyView: View {
         GeometryReader { geo in
             // The map runs under the panels; it keeps the convoy in the part you can see.
             let inset = geo.safeAreaInsets
+            // The side panel's width doesn't always arrive in the safe area; without it the cars sit under its edge.
+            let left = sideways && inset.leading < Self.sidePanelWidth ? inset.leading + Self.sidePanelWidth : inset.leading
             ConvoyMap(
                 state: state,
                 guidance: nav.guidance,
-                padding: UIEdgeInsets(top: inset.top, left: inset.leading, bottom: inset.bottom, right: inset.trailing)
+                padding: UIEdgeInsets(top: inset.top, left: left, bottom: inset.bottom, right: inset.trailing)
             )
         }
         .ignoresSafeArea()
@@ -78,7 +81,7 @@ struct ConvoyView: View {
                 }
                 // The last control scrolls clear of the home indicator instead of sitting under it.
                 .contentMargins(.bottom, 28, for: .scrollContent)
-                .frame(width: 330)
+                .frame(width: Self.sidePanelWidth)
                 .background {
                     UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous)
                         .fill(.regularMaterial)

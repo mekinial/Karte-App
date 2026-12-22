@@ -57,8 +57,12 @@ struct RouteShaperView: View {
                 }
                 // One row, or one under the other where the words don't fit (a small phone, large text).
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { routeButtons }
-                    VStack(alignment: .leading, spacing: 8) { routeButtons }
+                    HStack(spacing: 8) { pointButtons; fileButton }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) { pointButtons }
+                        fileButton
+                    }
+                    VStack(alignment: .leading, spacing: 8) { pointButtons; fileButton }
                 }
                 .buttonStyle(.bordered)
                 .font(.subheadline)
@@ -79,13 +83,19 @@ struct RouteShaperView: View {
     }
 
     @ViewBuilder
-    private var routeButtons: some View {
+    private var pointButtons: some View {
         if loaded == nil {
             Button("Undo point") { via = Array(via.dropLast()) }
                 .disabled(via.isEmpty)
             if !via.isEmpty {
                 Button("Fastest way") { via = []; problem = nil }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var fileButton: some View {
+        if loaded == nil {
             Button("Load GPX file") { picking = true }
         } else {
             Button("Remove loaded route") { loaded = nil }
