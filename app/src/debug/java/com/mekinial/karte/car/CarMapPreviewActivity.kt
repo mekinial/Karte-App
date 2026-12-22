@@ -34,6 +34,7 @@ import java.io.File
  * day: the day map, as when the car asks for light mode. radar: the fallback the car shows if the map can't start.
  * zoom: presses the zoom-in (or, negative, zoom-out) button that many times after 6 seconds.
  * idle: no convoy started, so the car shows your next meet, or nothing but the map (see CarIdle).
+ * flips: changes between day and night that many times first, as when the headlights go on and off.
  * lost: the second car has had no signal for 3 minutes (drawn faded, "seen 3 min ago").
  */
 class CarMapPreviewActivity : Activity() {
@@ -75,7 +76,7 @@ class CarMapPreviewActivity : Activity() {
         val name = "car-map-800x480" + (if (idle) "-idle" else "") + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + (if (lost) "-lost" else "") + ".png"
         fun current(): ConvoyState {
             val s = ConvoySession.current()
-            if (idle) return CarIdle.onCar(s)
+            if (idle) return CarIdle.current()
             val quiet = s.carsInOrder.getOrNull(1)?.id ?: return s
             return if (lost) s.copy(signalLostIds = s.signalLostIds + quiet, lastSeenMinutes = mapOf(quiet to 3)) else s
         }
@@ -91,6 +92,8 @@ class CarMapPreviewActivity : Activity() {
             }
         }
         main.post(ticks)
+        val flips = intent.getIntExtra("flips", 0)
+        for (i in 1..flips) main.postDelayed({ car.setDark(if (i % 2 == 1) day else !day) }, 3_000L * i)
         if (zoom != 0) main.postDelayed({ repeat(kotlin.math.abs(zoom)) { if (zoom > 0) car.zoomIn() else car.zoomOut() } }, 6_000)
         main.postDelayed({
             main.removeCallbacks(ticks)
@@ -104,7 +107,7 @@ class CarMapPreviewActivity : Activity() {
             file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             view.setImageBitmap(picture)
             Log.i(TAG, "Saved ${file.absolutePath}")
-        }, 12_000)
+        }, 12_000 + 3_000L * flips)
     }
 
     override fun onDestroy() {

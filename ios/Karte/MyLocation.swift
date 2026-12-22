@@ -97,11 +97,11 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard running, let fix = locations.last else { return }
-        status = .tracking
         // A rough or old fix (between tall buildings, or a cached one) would make the car jump on the
         // others' maps and read as a burst of speed, then a sudden stop. A negative accuracy means no fix.
         let ageMs = Int64(-fix.timestamp.timeIntervalSinceNow * 1000)
         guard fix.horizontalAccuracy >= 0, GpsFix.shared.usable(accuracyMeters: fix.horizontalAccuracy, ageMs: ageMs) else { return }
+        status = .tracking
         // The GPS's own speed (negative when it has none) is steadier than one worked out from two fixes.
         let speedKmh = fix.speed >= 0 ? fix.speed * 3.6 : -1
         _ = ConvoySession.shared.updateMyFix(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude), gpsSpeedKmh: speedKmh)

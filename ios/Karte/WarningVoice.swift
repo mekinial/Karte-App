@@ -56,6 +56,7 @@ final class WarningVoice {
     }
 
     private func onState(_ state: ConvoyState) {
+        guard ConvoySession.shared.wasStarted() else { return }
         // Always asked, so what came up while it was off isn't all read out when it's switched on.
         let fresh = announcer.fresh(state: state, now: Int64(ProcessInfo.processInfo.systemUptime * 1000))
         guard !fresh.isEmpty, state.myCarId != nil, SpokenWarnings.shared.isOn() else { return }

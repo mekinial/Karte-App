@@ -55,8 +55,10 @@ changed the card redraws at most every 5 seconds (2 with directions). CarPlay do
 turn yet.
 
 With no convoy started, the car shows "No convoy running" and the route of your next meet, with
-directions to its meeting point (`CarIdle`). Without a next meet it offers a practice drive. The
-practice convoy never shows by itself: made-up warnings have no place in a real car.
+directions to its meeting point (`CarIdle`). Without a next meet it offers a practice drive. A
+finished convoy makes way after a minute. The practice convoy never shows, speaks or shares by itself:
+made-up warnings have no place in a real car. Both screens follow one source, `CarIdle.state`, which
+also listens to your meets, so an answer on the phone shows in the car at once.
 
 `ConvoyNavScreenTest` runs the Android Auto screen without a car. In a debug build
 `CarMapPreviewActivity` draws the car's map to a picture. Neither replaces a look in a real car.
@@ -322,4 +324,4 @@ One tap never ends a convoy from the phone screen. The organiser's button reads 
 (it stops the whole simulated drive, whoever taps it). The words live in `EndConvoyText`
 (shared). The Android notification's button follows the same role but doesn't ask: a notification
 can't ask without opening the app, and it is the way to stop sharing your location from anywhere.
-The car screens have no End button.
+The car screens have no End button, except in a practice drive.

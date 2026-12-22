@@ -49,4 +49,40 @@ class CarIdleTest {
         none.route.slice(0.0, 0.0)
         assertNull(CarAlerts().next(none, 0))
     }
+
+    private val driving = CarIdle.stateFor(meet("a", now)).copy(idleNote = null, phase = ConvoyPhase.DRIVING, cars = listOf(Car("a", "Aisha", 100.0, 70.0)))
+    private val ended = driving.copy(phase = ConvoyPhase.ENDED)
+
+    @Test
+    fun aFinishedConvoyMakesWayForTheNextMeetAMinuteLater() {
+        val finished = CarIdle.Finished()
+        assertFalse(finished.isOld(driving, practice = false, now = now))
+        assertFalse(finished.isOld(ended, practice = false, now = now + 15_000))
+        assertFalse(finished.isOld(ended, practice = false, now = now + 60_000))
+        assertTrue(finished.isOld(ended, practice = false, now = now + 75_000))
+        assertTrue(finished.isOld(ended, practice = false, now = now + 90_000))
+        // The next convoy shows at once.
+        assertFalse(finished.isOld(driving, practice = false, now = now + 100_000))
+        assertFalse(finished.isOld(ended, practice = false, now = now + 110_000))
+    }
+
+    @Test
+    fun oneThatEndedBeforeTheCarConnectedIsNotShown() {
+        assertTrue(CarIdle.Finished().isOld(ended, practice = false, now = now))
+        // Also when the car was there for the drive, but not for its end (the next day).
+        val finished = CarIdle.Finished()
+        assertFalse(finished.isOld(driving, practice = false, now = now))
+        assertTrue(finished.isOld(ended, practice = false, now = now + 24 * hour))
+    }
+
+    @Test
+    fun aPracticeDriveIsOverWhenEveryoneIsThere() {
+        val there = driving.copy(cars = listOf(Car("a", "Aisha", driving.route.lengthMeters, 0.0)))
+        val finished = CarIdle.Finished()
+        finished.isOld(driving, practice = true, now = now)
+        assertFalse(finished.isOld(there, practice = true, now = now + 10_000))
+        assertTrue(finished.isOld(there, practice = true, now = now + 70_000))
+        // A real one ends by itself, or by the organiser.
+        assertFalse(CarIdle.Finished().isOld(there, practice = false, now = now))
+    }
 }

@@ -8,7 +8,6 @@ import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.mekinial.karte.WarningVoice
-import com.mekinial.karte.core.ConvoySession
 import com.mekinial.karte.core.MeetStore
 
 /** Entry point Android Auto binds to. Declared in the manifest as a NAVIGATION app. */
@@ -31,7 +30,6 @@ class ConvoySession : Session() {
 
     override fun onCreateScreen(intent: Intent): Screen {
         MeetStore.startFromCar(System.currentTimeMillis())
-        ConvoySession.start()
         WarningVoice.start(carContext) // the app may be open only on the car screen
         return ConvoyNavScreen(carContext).also { screen = it }
     }

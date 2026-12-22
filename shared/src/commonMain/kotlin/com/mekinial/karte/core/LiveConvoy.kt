@@ -610,10 +610,21 @@ class LiveConvoy(
                 ConvoyMessage.END -> withNote.copy(phase = ConvoyPhase.ENDED, myPositionFromGps = false, messages = withNote.messages.take(1), calls = emptyList())
                 // Your own calls aren't shown back to you: the button already said "Sent".
                 // One that waited for signal on the sender's phone is old news: listed, but not announced.
-                else -> if ((m.carId.isNotEmpty() && m.carId == myCarId) || s.isEnded || clock() - m.atEpochMs > LATE_CALL_MS) withNote
+                else -> if ((m.carId.isNotEmpty() && m.carId == myCarId) || s.isEnded || ageOf(m) > LATE_CALL_MS) withNote
                 else withNote.copy(calls = ConvoyCall.add(s.calls, ConvoyCall(m.carId, m.from, m.text, clock())))
             }
         }
+    }
+
+    /**
+     * How long ago [m] was sent, by this phone's clock. A sender whose clock is slow (as its last
+     * position showed) isn't mistaken for one whose call waited for a signal.
+     */
+    private fun ageOf(m: ConvoyMessage): Long {
+        val heard = lastHeard.value[m.carId]
+        val sent = lastSentTime.value[m.carId]
+        val slow = if (heard != null && sent != null) (heard - sent).coerceAtLeast(0) else 0
+        return clock() - m.atEpochMs - slow
     }
 
     private fun onPosition(update: PositionUpdate) {

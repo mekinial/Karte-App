@@ -61,7 +61,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
     private let motion = MapMotion()
     private var link: CADisplayLink?
-    private var drawnFrame: [String: KotlinDouble] = [:]
+    /// Where the cars were last drawn; nil when they (and the lines) have to be drawn again, also with no cars.
+    private var drawnFrame: [String: KotlinDouble]?
     private var drawnCamera: MapMotion.Camera?
 
     func attach(_ map: MLNMapView, dark: Bool) {
@@ -92,7 +93,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         images.removeAll()
         markersShown = nil
         directionsShown = []
-        drawnFrame = [:]
+        drawnFrame = nil
         map.styleURL = MapInk.styleURL(dark: value)
     }
 
@@ -288,7 +289,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             directionsShown = guidance.line
             source("karte-directions")?.shape = MapInk.line(guidance.line)
         }
-        drawnFrame = [:] // redraw the cars on the next frame, with the new state's colours and labels
+        drawnFrame = nil // redraw the cars on the next frame, with the new state's colours and labels
     }
 
     private func same(_ a: [CLLocationCoordinate2D], _ b: [CLLocationCoordinate2D]) -> Bool {

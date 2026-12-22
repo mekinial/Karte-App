@@ -132,6 +132,14 @@ class DriveNotesTest {
         assertTrue(me.state.value.calls.isEmpty())
         assertTrue("Dev: Need a stop" in me.state.value.messages)
         assertTrue(me.state.value.messages.contains("Dev: Need fuel"), "it stays in the list")
+        // A phone whose clock is 15 minutes slow, as its positions show: its call is news.
+        dev.stop()
+        backend.publish("c", PositionUpdate("dev", "Dev", route.points.first(), 0.0, now - 15 * 60_000L))
+        runCurrent()
+        now += 2_000
+        backend.send("c", ConvoyMessage("Dev", "Running late", now - 15 * 60_000L, carId = "dev"))
+        runCurrent()
+        assertEquals(listOf("⏱️ Dev: Running late"), me.state.value.calls.map { it.line })
         me.end(); advanceUntilIdle()
         assertFalse(me.state.value.messages.contains("Dev: Need fuel"), "old news once the drive is over")
     }

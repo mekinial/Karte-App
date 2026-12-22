@@ -71,6 +71,7 @@ object WarningVoice {
     }
 
     private fun onState(context: Context, state: ConvoyState) {
+        if (!ConvoySession.wasStarted()) return
         if (state.isEnded) {
             shutDown()
             noVoice = false // a voice may have been installed by the next convoy

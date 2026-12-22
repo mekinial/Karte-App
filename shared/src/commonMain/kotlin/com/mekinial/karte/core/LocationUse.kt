@@ -63,6 +63,7 @@ object LocationNotice {
      */
     fun convoyNow(state: ConvoyState): String = when {
         state.reconnecting -> "No signal"
+        state.cars.isEmpty() -> "Joining the convoy"
         state.isGathering -> "Gathering, ${state.headCount}"
         else -> state.statusTitle
     }

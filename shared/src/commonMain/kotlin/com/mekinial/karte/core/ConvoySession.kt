@@ -47,13 +47,19 @@ object ConvoySession {
      * Whether this phone should be sharing its location now: while joining a live convoy, and while
      * your car is in a convoy that hasn't ended. Both phones start and stop location sharing from this.
      */
-    fun wantsLocation(): Boolean = mode == Mode.CONNECTING || _state.value.let { it.myCarId != null && !it.isEnded }
+    fun wantsLocation(): Boolean = wasStarted() && (mode == Mode.CONNECTING || _state.value.let { it.myCarId != null && !it.isEnded })
 
     /** True while the convoy you started for [meetId] is running: its page then offers a way back instead of a restart. */
     fun isRunning(meetId: String): Boolean = runningMeetId == meetId && !_state.value.isEnded
 
-    /** False until a convoy (live or practice) has been started since the app opened. */
-    internal val wasStarted: Boolean get() = runningMeetId != null
+    /**
+     * False until a convoy (live or practice) has been started since the app opened. Until then the state
+     * is only the practice convoy standing by: nothing in it is worth a warning.
+     */
+    fun wasStarted(): Boolean = runningMeetId != null
+
+    /** True while a practice convoy you started is running. */
+    fun isPractice(): Boolean = isAnyRunning() && mode == Mode.DEMO
 
     /** True while a convoy you started is running, so the meet list can offer a way back to it. */
     fun isAnyRunning(): Boolean = runningMeetId != null && !_state.value.isEnded

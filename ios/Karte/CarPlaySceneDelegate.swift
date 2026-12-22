@@ -16,6 +16,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var alerts = CarAlerts()
     /// What's on the car screen: the convoy, or your next meet while none has been started.
     private var shown: ConvoyState?
+    /// CarPlay may drop an alert that comes before its template is up.
+    private var templateUp = false
     /// Whether "No convoy running" was said yet, and if it named your next meet.
     private var toldNextMeet: Bool?
 
@@ -33,12 +35,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
         let template = CPMapTemplate()
         mapTemplate = template
-        interfaceController.setRootTemplate(template, animated: false, completion: nil)
+        interfaceController.setRootTemplate(template, animated: false) { [weak self] _, _ in
+            guard let self else { return }
+            self.templateUp = true
+            if let shown = self.shown { self.apply(shown) }
+        }
 
-        let convoy = ConvoySession.shared
-        convoy.start()
-        apply(convoy.current())
-        watcher = convoy.watch { [weak self] state in
+        apply(CarIdle.shared.current())
+        watcher = CarIdle.shared.watch { [weak self] state in
             DispatchQueue.main.async { self?.apply(state) }
         }
     }
@@ -57,15 +61,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         scene = nil
         shownButtons = ""
         shown = nil
+        templateUp = false
         toldNextMeet = nil
         alerts = CarAlerts()
     }
 
-    private func apply(_ convoy: ConvoyState) {
-        let state = CarIdle.shared.onCar(convoy: convoy)
+    private func apply(_ state: ConvoyState) {
         shown = state
         map?.update(state)
         updateButtons(state)
+        guard templateUp else { return }
         if let alert = alerts.next(state: state, now: Int64(ProcessInfo.processInfo.systemUptime * 1000)) {
             present(alert)
         }
@@ -104,32 +109,44 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// The buttons follow the convoy: waiting at the meeting point, driving, or ended.
     private func updateButtons(_ state: ConvoyState) {
         guard let mapTemplate else { return }
-        let key = state.isIdle ? (state.hasNextMeet ? "next-meet" : "idle") : state.isEnded ? "ended" : state.isGathering ? (state.amLeader ? "gather-lead" : GatherCall.shared.label(state: state) == nil ? "gather-here" : "gather") : "drive"
+        let practice = ConvoySession.shared.isPractice()
+        let call = GatherCall.shared.shortLabel(state: state)
+        let phase: String
+        if state.isIdle {
+            phase = state.hasNextMeet ? "next-meet" : "idle"
+        } else if state.isEnded {
+            phase = "ended"
+        } else {
+            phase = state.isGathering ? "gather" : "drive"
+        }
+        let key = "\(phase) \(state.amLeader) \(practice) \(call ?? "")"
         guard key != shownButtons else { return }
         shownButtons = key
         let maps = CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() }
-        switch key {
+        // A drive with real cars is ended on the phone; a practice one, which may have been started here, here too.
+        let last = practice ? CPBarButton(title: "End") { _ in ConvoySession.shared.endConvoy() } : maps
+        switch phase {
         case "idle":
             mapTemplate.leadingNavigationBarButtons = []
             mapTemplate.trailingNavigationBarButtons = [CPBarButton(title: CarIdle.shared.PRACTICE) { _ in CarIdle.shared.startPractice() }]
         case "ended", "next-meet":
             mapTemplate.leadingNavigationBarButtons = []
             mapTemplate.trailingNavigationBarButtons = [maps]
-        case "gather-lead", "gather", "gather-here":
+        case "gather":
             var buttons: [CPBarButton] = []
             if state.amLeader { buttons.append(CPBarButton(title: "Set off") { _ in ConvoySession.shared.setOff() }) }
-            if let label = GatherCall.shared.shortLabel(state: state) {
-                buttons.append(CPBarButton(title: label) { _ in GatherCall.shared.send() })
+            if let call {
+                buttons.append(CPBarButton(title: call) { _ in GatherCall.shared.send() })
             }
             mapTemplate.leadingNavigationBarButtons = buttons
-            mapTemplate.trailingNavigationBarButtons = [maps]
+            mapTemplate.trailingNavigationBarButtons = [last]
         default:
             mapTemplate.leadingNavigationBarButtons = [
                 CPBarButton(title: "Pulled over") { _ in ConvoySession.shared.sendQuickCall(text: "Pulled over") },
             ]
             mapTemplate.trailingNavigationBarButtons = [
                 CPBarButton(title: "Fuel") { _ in ConvoySession.shared.sendQuickCall(text: "Need fuel at the next stop") },
-                maps,
+                last,
             ]
         }
     }
