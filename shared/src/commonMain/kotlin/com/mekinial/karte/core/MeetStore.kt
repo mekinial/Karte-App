@@ -882,10 +882,7 @@ data class MeetDraft(
     }
 }
 
-/**
- * Places organisers can pick from until there is place search
- * (Apple's MKLocalSearch on iPhone; a geocoding service on Android).
- */
+/** Popular meeting places, offered before a search ([PlaceSearch]) and when there's no signal. */
 object KnownPlaces {
     val all: List<Place> = listOf(
         Place("Marina Bay car park", LatLng(1.2834, 103.8607)),

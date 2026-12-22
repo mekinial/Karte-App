@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mekinial.karte.core.GpxRoute
-import com.mekinial.karte.core.KnownPlaces
 import com.mekinial.karte.core.LatLng
 import com.mekinial.karte.core.MeetDraft
 import com.mekinial.karte.core.StartTimes
@@ -117,9 +114,9 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
             }
             SectionCard {
                 SectionLabel("Route")
-                PlacePicker("Meet at", start, missing = tried && start == null) { start = it }
-                PlacePicker("Stop on the way (optional)", stop, optional = true) { stop = it }
-                PlacePicker("Finish", finish, finish = true, missing = tried && finish == null) { finish = it }
+                PlacePicker("Meet at", start, near = finish?.location, missing = tried && start == null) { start = it }
+                PlacePicker("Stop on the way (optional)", stop, near = (start ?: finish)?.location, optional = true) { stop = it }
+                PlacePicker("Finish", finish, near = (stop ?: start)?.location, finish = true, missing = tried && finish == null) { finish = it }
                 RouteShaper(start, listOfNotNull(stop), finish, via, { via = it }, loaded, { loaded = it })
             }
             SectionCard {
@@ -149,7 +146,7 @@ private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: (
 
 /** One place on the route, with the same dot as the meet page's route list. Tap to choose. */
 @Composable
-private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false, finish: Boolean = false, missing: Boolean = false, onPick: (Place?) -> Unit) {
+private fun PlacePicker(label: String, chosen: Place?, near: LatLng?, optional: Boolean = false, finish: Boolean = false, missing: Boolean = false, onPick: (Place?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
         Box {
@@ -179,12 +176,7 @@ private fun PlacePicker(label: String, chosen: Place?, optional: Boolean = false
                     Text(if (chosen == null) "Choose" else "Change", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                if (optional) DropdownMenuItem(text = { Text("No stop") }, onClick = { onPick(null); open = false })
-                KnownPlaces.all.forEach { place ->
-                    DropdownMenuItem(text = { Text(place.name) }, onClick = { onPick(place); open = false })
-                }
-            }
+            if (open) PlaceSheet(label.removeSuffix(" (optional)"), near, optional, onPick = { onPick(it); open = false }, onDismiss = { open = false })
         }
     }
 }

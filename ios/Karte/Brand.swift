@@ -20,6 +20,8 @@ enum Brand {
     static let spread = dynamic(light: 0xB86E00, dark: 0xC77D0A)
     /// Behind the white "✓ Maybe" (5.5:1).
     static let maybe = dynamic(light: 0x9A5B00, dark: 0x9A5B00)
+    /// Small print over the map panel: the system's grey is too faint there (4.5:1 needed).
+    static let quietText = dynamic(light: 0x55595E, dark: 0xC2C7CC)
     /// Red words ("End convoy", what's wrong): brighter at night, to read on dark. Matches Android's error colour.
     static let redText = dynamic(light: 0xC62828, dark: 0xFF8A80)
     static let cutOff = dynamic(light: 0xC62828, dark: 0xD23C3C)

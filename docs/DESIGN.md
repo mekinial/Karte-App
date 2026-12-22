@@ -264,6 +264,15 @@ after 45 minutes or once every car is 300 m past. We don't use Waze's reports: t
 for them, and Waze's terms don't allow showing them in another app. (Pulled over's icon is now 🅿️ so
 it doesn't look like Hazard.) In a practice drive, the leader reports a hazard 1.5 km ahead of you.
 
+## Choosing places
+
+"Meet at", "Stop on the way" and "Finish" in New meet open a sheet: search by name anywhere in the
+world, with a few popular meeting places under it. `PlaceSearch` (shared) asks komoot's public Photon
+server (OpenStreetMap data, no key), once per tap on Search and never while typing, as it's meant for
+occasional use. Before launch, run your own Photon (open source) or use a hosted search; change
+`PlaceSearch.baseUrl`. Petrol stations, cafés and the like carry their street in their name ("Shell,
+Upper Thomson Road"), since the drivers coming see only the name.
+
 ## Scenic routes, for tour operators
 
 By default a meet's route is the fastest road through the meeting point, the stops and the finish.

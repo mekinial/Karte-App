@@ -79,6 +79,10 @@ The app runs on these services, which handle data on our behalf:
 - **Speed cameras:** when a convoy starts, the shape of its route (not your position) is sent to the
   public **Overpass API** (`overpass-api.de`, run by volunteers in Germany) to find the speed cameras
   on it in OpenStreetMap. Like any website, it also sees your internet address.
+- **Place search:** when you search for a place in New meet, the words you typed and the rough area to
+  look in first (a place you've already chosen for that meet, or Singapore) are sent to komoot's public
+  **Photon** search (`photon.komoot.io`). Your own location isn't sent. Like any
+  website, it also sees your internet address.
 - **Turn-by-turn directions:** only if you turn on directions in a convoy. **Your current position and
   direction of travel** and the places still ahead (the next stops and the finish) are sent to the public **Valhalla**
   route server run by FOSSGIS (`valhalla1.openstreetmap.de`, servers in Germany). This happens when

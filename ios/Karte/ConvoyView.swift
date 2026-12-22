@@ -156,7 +156,7 @@ struct ConvoyView: View {
                 }
                 Text("Your location is no longer shared with this convoy.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Brand.quietText)
                 Button { router.path = [] } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -211,14 +211,14 @@ struct ConvoyView: View {
                     if state.isScenic {
                         Text("Scenic route: Karte and Google Maps follow it, Waze takes the fastest way.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Brand.quietText)
                     }
                     if state.myCarId != nil { SpokenWarningsSwitch() }
                 }
             }
             if showAll {
                 ForEach(Array(state.messages.prefix(driving ? 5 : 2).enumerated()), id: \.offset) { _, message in
-                    Text(message).font(.subheadline).foregroundStyle(.secondary)
+                    Text(message).font(.subheadline).foregroundStyle(Brand.quietText)
                 }
             }
         }
@@ -228,7 +228,7 @@ struct ConvoyView: View {
     /// links, so the quick calls (the convoy's own buttons) stand out.
     private func otherApps(waze: URL, maps: @escaping () -> Void) -> some View {
         HStack(spacing: 16) {
-            Text("Or open in").foregroundStyle(.secondary)
+            Text("Or open in").foregroundStyle(Brand.quietText)
             Button { openURL(waze) } label: { Label("Waze", systemImage: "arrow.up.right") }
             Button { maps() } label: { Label("Google Maps", systemImage: "arrow.up.right") }
         }
@@ -252,7 +252,7 @@ struct ConvoyView: View {
                 state: state, denied: location.status == .denied, waiting: location.status == .waiting,
                 live: ConvoySession.shared.isLive
             ) {
-                Text(note).font(.subheadline).foregroundStyle(.secondary)
+                Text(note).font(.subheadline).foregroundStyle(Brand.quietText)
             }
         }
     }
@@ -397,7 +397,7 @@ private struct SpokenWarningsSwitch: View {
                 Text("Spoken warnings")
                 Text("Sudden stops, slow cars, reports and calls, read aloud")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Brand.quietText)
             }
         }
         .frame(minHeight: 48)
@@ -528,7 +528,7 @@ private struct TripCard: View {
             }
             Text(trip.splitLine)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.quietText)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -538,7 +538,7 @@ private struct TripCard: View {
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Brand.quietText)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
