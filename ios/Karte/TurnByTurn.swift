@@ -113,6 +113,7 @@ final class TurnByTurn: ObservableObject {
         arrivedTask = nil
         session += 1
         let mine = session
+        reroute.start.begin()
         guidance = Guidance(active: true, loading: true, muted: guidance.muted)
         convoyWatcher?.cancel()
         // The shared code reports from a background thread; stopping happens on the main one.
@@ -223,7 +224,26 @@ final class TurnByTurn: ObservableObject {
             next.rerouting = state.isCalculatingNewRoute
             // Off the route altogether: the old step's turn no longer applies (Ferrostar stops giving one),
             // so say so until the new route comes (as on Android).
-            if case let .deviation(kind: kind)? = state.currentDeviation, case .completelyOffRoute = kind {
+            var offRoute = false
+            if case let .deviation(kind: kind)? = state.currentDeviation, case .completelyOffRoute = kind { offRoute = true }
+            let start = reroute.start
+            let fix = location.lastLocation.map { LatLng(lat: $0.coordinates.lat, lng: $0.coordinates.lng) }
+            var toStart: Double?
+            if let fix, start.needsRoute {
+                let route = state.routeGeometry.map { LatLng(lat: $0.lat, lng: $0.lng) }
+                if offRoute {
+                    toStart = start.metersToStart(line: route, me: fix)?.doubleValue
+                } else {
+                    start.onRoute(line: route, me: fix)
+                }
+            }
+            if offRoute, let toStart {
+                next.instruction = TurnByTurnText.shared.TO_START
+                next.then = nil
+                next.symbol = "mappin.and.ellipse"
+                next.distanceToTurn = TurnByTurnText.shared.distance(meters: toStart)
+                next.rerouting = false
+            } else if offRoute {
                 next.instruction = TurnByTurnText.shared.OFF_ROUTE
                 next.then = nil
                 next.symbol = "arrow.triangle.branch"
@@ -270,6 +290,9 @@ final class TurnByTurn: ObservableObject {
 /// public routing server is meant for light use. Setting a delegate replaces Ferrostar's default
 /// handling, so the new route is also taken here, as the default did.
 private final class RerouteWhenLost: FerrostarCoreDelegate {
+    /// Whether the route has been reached yet (as on Android).
+    let start = RouteStart()
+
     func core(_: FerrostarCore, didStartWith _: FerrostarCoreFFI.Route) {}
 
     func core(
@@ -277,7 +300,7 @@ private final class RerouteWhenLost: FerrostarCoreDelegate {
         correctiveActionForDeviation deviation: DeviationKind,
         remainingWaypoints waypoints: [Waypoint]
     ) -> CorrectiveAction {
-        if case .completelyOffRoute = deviation { return .getNewRoutes(waypoints: waypoints) }
+        if case .completelyOffRoute = deviation, start.wantsNewRoute() { return .getNewRoutes(waypoints: waypoints) }
         return .doNothing
     }
 
