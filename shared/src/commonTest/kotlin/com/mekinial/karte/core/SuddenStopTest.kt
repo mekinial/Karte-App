@@ -131,4 +131,10 @@ class SuddenStopTest {
         }
         assertEquals(1_000L, SendPacer.gpsIntervalMs(state(), 60.0))
     }
+
+    @Test
+    fun theDistanceIsToWhereItStoppedNotToWhereItsOldSpeedWouldPutIt() {
+        val s = state().copy(cars = listOf(Car("a", "Aisha (leader)", 1860.0, 90.0), Car("me", "You", 1000.0, 0.0)))
+        assertEquals(state().suddenStopAhead!!.metersAhead, s.suddenStopAhead!!.metersAhead)
+    }
 }

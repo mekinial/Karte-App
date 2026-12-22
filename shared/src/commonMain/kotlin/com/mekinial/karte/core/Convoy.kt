@@ -13,6 +13,11 @@ data class Car(
      * wrong turn); null on the route. The map draws it there; the gap check still uses [metersAlongRoute].
      */
     val offRoute: LatLng? = null,
+    /**
+     * Metres a second at which [metersAlongRoute] is already being carried on between the car's own
+     * positions (see [LiveConvoy]); null when it only changes with a new position.
+     */
+    val pace: Double? = null,
 ) {
     /** The letter on the car's badge on the map. */
     val initial: String get() = driver.trim().firstOrNull()?.uppercase() ?: "?"
@@ -47,7 +52,7 @@ sealed interface GapStatus {
     /**
      * The convoy has split. [cutOff] are the cars behind the first gap that is too big,
      * [widest] is the biggest gap in the convoy, and [firstBreak] is the gap in front of [cutOff].
-     * [breaks] are the ids of the cars with a gap that is too big right in front of them.
+     * [breaks] are all the gaps that are too big, each as the cars in front of it and those behind it.
      */
     data class Spread(val widest: Gap, val cutOff: List<Car>, val firstBreak: Gap = widest, val breaks: Set<String> = emptySet()) : GapStatus
 }
@@ -57,8 +62,8 @@ object GapDetector {
      * A gap is too big when it is longer than [maxGapMeters], or, when [maxGapSeconds] is set,
      * when it would take longer than that to close (useful in town, where 600 m can be 2 minutes).
      *
-     * A gap that was already too big (its car is in [brokenBefore]) has to close to [REJOIN] of that
-     * first. Positions arrive a few seconds apart, so a measured gap swings by 100 m or more on an
+     * A gap that was already too big (in [brokenBefore]: the same cars in front of it and behind it, in
+     * any order) has to close to [REJOIN] of that first. Positions arrive a few seconds apart, so a measured gap swings by 100 m or more on an
      * expressway: with one limit, a car hovering around it would be split and together every second.
      */
     fun check(cars: List<Car>, maxGapMeters: Double, maxGapSeconds: Double? = null, brokenBefore: Set<String> = emptySet()): GapStatus {
@@ -67,17 +72,16 @@ object GapDetector {
         val gaps = ordered.zipWithNext { ahead, behind ->
             Gap(ahead, behind, ahead.metersAlongRoute - behind.metersAlongRoute)
         }
-        val broken = gaps.filter {
-            val limit = if (it.behind.id in brokenBefore) REJOIN else 1.0
-            it.meters > maxGapMeters * limit || (maxGapSeconds != null && it.seconds > maxGapSeconds * limit)
-        }
+        fun Gap.isOver(part: Double) = meters > maxGapMeters * part || (maxGapSeconds != null && seconds > maxGapSeconds * part)
+        fun sides(i: Int): String = listOf(ordered.take(i + 1), ordered.drop(i + 1)).joinToString("|") { side -> side.map { it.id }.sorted().joinToString(",") }
+        val broken = gaps.indices.filter { gaps[it].isOver(1.0) || (brokenBefore.isNotEmpty() && gaps[it].isOver(REJOIN) && sides(it) in brokenBefore) }
         if (broken.isEmpty()) return GapStatus.Together
-        val firstBreak = gaps.indexOf(broken.first())
+        val firstBreak = broken.first()
         return GapStatus.Spread(
             widest = gaps.maxBy { it.meters },
             cutOff = ordered.drop(firstBreak + 1),
             firstBreak = gaps[firstBreak],
-            breaks = broken.mapTo(HashSet()) { it.behind.id },
+            breaks = broken.mapTo(HashSet()) { sides(it) },
         )
     }
 
@@ -495,7 +499,8 @@ data class ConvoyState(
             return suddenStops
                 .filter { it.carId != me.id }
                 .map { stop ->
-                    val at = cars.firstOrNull { it.id == stop.carId }?.metersAlongRoute ?: stop.metersAlongRoute
+                    // The warning can overtake the car's next position: at its old speed it's still shown driving on.
+                    val at = cars.firstOrNull { it.id == stop.carId && it.speedKmh < SuddenStops.MOVING_AGAIN_KMH }?.metersAlongRoute ?: stop.metersAlongRoute
                     SuddenStopAhead(stop, at - me.metersAlongRoute)
                 }
                 .filter { it.metersAhead > 0 && it.metersAhead <= SlowTraffic.warnMeters(me.speedKmh) }

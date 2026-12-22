@@ -191,7 +191,7 @@ class LiveConvoy(
     // wrong isn't shown as "no signal" for the whole drive.
     private val lastHeard = MutableStateFlow<Map<String, Long>>(emptyMap())
     // Each car's newest position time by its own clock: an older one arriving late is dropped.
-    // Where each car last said it was, how fast it went, and when that arrived (this phone's clock).
+    // Where each car last said it was, and when that arrived (this phone's clock).
     private val placed = MutableStateFlow<Map<String, Placed>>(emptyMap())
     // Since when sending has failed, and how many times; null while it works.
     private val failing = MutableStateFlow<Pair<Long, Int>?>(null)
@@ -322,8 +322,9 @@ class LiveConvoy(
      * or when you're nowhere near the drive. [gpsSpeedKmh] is the speed the phone's GPS measured
      * (null when it has none): steadier than working it out from two fixes, which a jump of the
      * position between tall buildings turns into a burst of speed and then a "sudden stop".
+     * [ageMs] is how long ago the GPS measured it: one handed over late mustn't look like harder braking.
      */
-    fun updateMyPosition(position: LatLng, gpsSpeedKmh: Double? = null): Boolean {
+    fun updateMyPosition(position: LatLng, gpsSpeedKmh: Double? = null, ageMs: Long = 0): Boolean {
         val s = _state.value
         if (myCarId == null || s.isEnded) return false
         val offRoute = s.route.project(position).metersOffRoute
@@ -344,10 +345,10 @@ class LiveConvoy(
         val previous = lastFix.value
         // Standing still, the GPS wanders a few metres; the car on the map shouldn't.
         val parked = previous?.first?.takeIf { gpsSpeedKmh != null && gpsSpeedKmh in 0.0..PARKED_KMH && distanceMeters(it, position) < PARKED_METERS }
-        return useFix(parked ?: position, now, previous, gpsSpeedKmh, s)
+        return useFix(parked ?: position, now, previous, gpsSpeedKmh, s, now - ageMs.coerceAtLeast(0))
     }
 
-    private fun useFix(position: LatLng, now: Long, previous: Pair<LatLng, Long>?, gpsSpeedKmh: Double?, s: ConvoyState): Boolean {
+    private fun useFix(position: LatLng, now: Long, previous: Pair<LatLng, Long>?, gpsSpeedKmh: Double?, s: ConvoyState, measuredAt: Long): Boolean {
         val me = myCarId ?: return false
         lastFix.value = position to now
         val speedKmh = gpsSpeedKmh?.takeIf { it.isFinite() && it >= 0.0 }
@@ -360,7 +361,7 @@ class LiveConvoy(
         // Your own car moves on your screen with every fix; the convoy hears from you at the pacer's rate.
         onPosition(update)
         // A sudden stop goes out at once, with your position, so the cars behind are warned in seconds.
-        val suddenStop = !s.isGathering && stopDetector.update(now, speedKmh)
+        val suddenStop = !s.isGathering && stopDetector.update(measuredAt, speedKmh)
         if (suddenStop) _state.value.myCar?.let { send(SuddenStops.encode(it.metersAlongRoute), ConvoyMessage.STOP) }
         if (suddenStop || pacer.shouldSend(now, position, speedKmh, s)) {
             pacer.sent(now, position, speedKmh)
@@ -653,12 +654,19 @@ class LiveConvoy(
         val now = clock()
         lastHeard.update { it + (update.carId to now) }
         slowWatch.update { SlowTraffic.track(it, update.carId, update.speedKmh, now) }
-        placed.update { it + (update.carId to Placed(onRoute.metersAlong, update.speedKmh, now)) }
+        // Heading back (for someone, or to the meeting point): carried on, it would go the wrong way.
+        val back = placed.value[update.carId]?.let { it.meters - onRoute.metersAlong > BACK_METERS } ?: false
+        placed.update { it + (update.carId to Placed(onRoute.metersAlong, now)) }
         _state.update { s ->
             if (s.isEnded) return@update s
             // Well away from the route (a detour, a wrong turn): drawn where it really is, not snapped onto it.
             val offRoute = update.position.takeIf { onRoute.metersOffRoute > Car.OFF_ROUTE_METERS }
-            val car = Car(update.carId, update.driver, onRoute.metersAlong, update.speedKmh, offRoute)
+            val pace = when {
+                s.isGathering || offRoute != null || update.speedKmh < SendPacer.STOPPED_KMH || onRoute.metersAlong >= s.route.lengthMeters -> null
+                back -> 0.0
+                else -> update.speedKmh / 3.6
+            }
+            val car = Car(update.carId, update.driver, onRoute.metersAlong, update.speedKmh, offRoute, pace)
             var next = s.copy(
                 cars = s.cars.filterNot { it.id == update.carId } + car,
                 myPositionFromGps = s.myPositionFromGps || update.carId == myCarId,
@@ -672,7 +680,7 @@ class LiveConvoy(
                     )
                 }
             }
-            withStaleness(next.copy(suddenStops = SuddenStops.prune(next.suddenStops, now, next.cars)))
+            withStaleness(next.copy(suddenStops = SuddenStops.prune(next.suddenStops, now, next.cars)), before = s)
         }
     }
 
@@ -683,7 +691,8 @@ class LiveConvoy(
         return s.copy(cars = s.cars.filter { it.id in heard })
     }
 
-    private fun withStaleness(s: ConvoyState): ConvoyState {
+    /** [before] is the state [s] was made from: what was split then decides when a split is over. */
+    private fun withStaleness(s: ConvoyState, before: ConvoyState = s): ConvoyState {
         val now = clock()
         val heard = lastHeard.value
         val stale = heard.filterValues { now - it > maxOf(staleAfterMs, SendPacer.crowdMs(s.cars.size) * 3) }.keys
@@ -693,7 +702,7 @@ class LiveConvoy(
         return s.copy(
             cars = s.cars.map { byNow(it, s.route, now) },
             signalLostIds = stale + neverHeard,
-            brokenBefore = s.brokenNow,
+            brokenBefore = before.brokenNow,
             lastSeenMinutes = minutes,
             slowCarIds = SlowTraffic.slowIds(slowWatch.value, now),
         )
@@ -706,13 +715,13 @@ class LiveConvoy(
      * its own can bring a car to the finish.
      */
     private fun byNow(car: Car, route: Route, now: Long): Car {
+        val pace = car.pace ?: return car
         val last = placed.value[car.id] ?: return car
-        if (car.offRoute != null || last.speedKmh < SendPacer.STOPPED_KMH || last.meters >= route.lengthMeters) return car
         val seconds = (now - last.at).coerceIn(0, CARRY_ON_MS) / 1000.0
-        return car.copy(metersAlongRoute = (last.meters + last.speedKmh / 3.6 * seconds).coerceAtMost(route.lengthMeters - 1).coerceAtLeast(last.meters))
+        return car.copy(metersAlongRoute = (last.meters + pace * seconds).coerceAtMost(route.lengthMeters - 1).coerceAtLeast(last.meters))
     }
 
-    private data class Placed(val meters: Double, val speedKmh: Double, val at: Long)
+    private data class Placed(val meters: Double, val at: Long)
 
     private fun carIdOf(rsvp: Rsvp) = rsvp.userId.ifEmpty { rsvp.driver }
 
@@ -736,6 +745,8 @@ class LiveConvoy(
         const val MAX_SHARE_OFF_ROUTE_METERS = 20_000.0
         /** A little longer than a car in a convoy of 20 takes to say where it is. */
         private const val CARRY_ON_MS = 8_000L
+        /** This much further back than its last position, a car is driving the other way (not GPS wandering). */
+        private const val BACK_METERS = 15.0
         /** How long nothing gets through before it's called no signal. */
         const val OFFLINE_AFTER_MS = 8_000L
         /** How long positions from a car that left are dropped (ones still on the way when it left). */

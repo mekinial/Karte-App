@@ -251,4 +251,73 @@ class InterruptedTest {
         me.refresh()
         assertFalse("a" in me.state.value.arrived.map { it.id })
     }
+
+    /** How fast (m/s) the map draws Aisha at any moment, when she sends every 4 s just after your own fix each second. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun kotlinx.coroutines.test.TestScope.drawnSpeeds(speedAt: (Double) -> Double): List<Double> {
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val road = (0..200).map { LatLng(1.30 + 0.001 * it, 103.7) }
+        val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+        me.start(); runCurrent()
+        val motion = MapMotion()
+        val drawn = ArrayList<Double>()
+        var aisha = 1_000.0
+        for (i in 0 until 60 * 20) { // a minute, 20 frames a second
+            val t = i / 20.0
+            now = 1_000_000L + i * 50L
+            aisha += speedAt(t) / 20
+            if (i % 20 == 0) me.updateMyPosition(meet.route.pointAt(500 + 20 * t), 72.0)
+            if (i % 80 == 5) backend.publish("c", PositionUpdate("a", "Aisha", meet.route.pointAt(aisha), speedAt(t) * 3.6, now))
+            runCurrent()
+            motion.frame(me.state.value, now).meters["a"]?.let { drawn += it }
+        }
+        return drawn.zipWithNext { a, b -> (b - a) * 20 }.drop(10 * 20)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun carsAreDrawnMovingSteadilyWhateverYourOwnFixesDo() = runTest {
+        val steady = drawnSpeeds { 20.0 }
+        assertTrue(steady.all { it in 18.0..22.0 }, "from ${steady.min()} to ${steady.max()}")
+        // Speeding up and slowing down between 17 and 27 m/s, as in traffic.
+        val varied = drawnSpeeds { 22 + 5 * kotlin.math.sin(it / 3) }
+        assertTrue(varied.all { it in 5.0..40.0 }, "from ${varied.min()} to ${varied.max()}")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aCarDrivingBackIsNotCarriedTheWrongWay() = runTest {
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val road = (0..200).map { LatLng(1.30 + 0.001 * it, 103.7) }
+        val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+        me.start(); runCurrent()
+        for ((i, at) in listOf(3_000.0, 2_940.0, 2_880.0).withIndex()) {
+            now = 1_000_000L + i * 4_000L
+            backend.publish("c", PositionUpdate("a", "Aisha", meet.route.pointAt(at), 54.0, now)); runCurrent()
+        }
+        now += 4_000
+        me.refresh()
+        assertEquals(2_880.0, me.state.value.cars.first { it.id == "a" }.metersAlongRoute, 2.0)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aFixHandedOverLateIsNotASuddenStop() = runTest {
+        for (measured in listOf(true, false)) {
+            var now = 1_000_000L
+            val me = LiveConvoy("c", SampleMeets.sundayRun(0), InMemoryConvoyBackend(), backgroundScope, { now }, myCarId = "me", myName = "Me")
+            me.start(); runCurrent()
+            // Firm braking for a light, 50 to 9 km/h in 3.8 s (3 m/s²); the first fix reached the app 0.6 s late.
+            for ((ms, age, kmh) in listOf(Triple(600L, 600L, 50.0), Triple(3_800L, 0L, 9.0))) {
+                now = 1_000_000L + ms
+                me.updateMyPosition(me.state.value.route.pointAt(1_000.0), kmh, if (measured) age else 0L)
+            }
+            runCurrent()
+            assertEquals(measured, me.state.value.suddenStops.isEmpty())
+        }
+    }
 }

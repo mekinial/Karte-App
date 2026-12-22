@@ -90,7 +90,7 @@ class LocationShareService : Service() {
         }
         _gotFix.value = true
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else -1.0
-        ConvoySession.updateMyFix(LatLng(location.latitude, location.longitude), speedKmh)
+        ConvoySession.updateMyFix(LatLng(location.latitude, location.longitude), speedKmh, ageMs)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -210,7 +210,9 @@ class LocationShareService : Service() {
             .forEach { provider ->
                 // No least distance: the last metres of braking, and standing still, have to be seen too, or
                 // a sudden stop is missed and a car at a long red light seems to have lost its signal.
-                m.requestLocationUpdates(provider, ms, 0f, listener, Looper.getMainLooper())
+                // The masts are only a fallback for the GPS, and too rough to be worth every second.
+                val every = if (provider == LocationManager.GPS_PROVIDER) ms else maxOf(ms, 4_000L)
+                m.requestLocationUpdates(provider, every, 0f, listener, Looper.getMainLooper())
                 if (first) m.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
             }
     }

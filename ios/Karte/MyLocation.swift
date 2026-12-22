@@ -106,6 +106,6 @@ final class MyLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
         status = .tracking
         // The GPS's own speed (negative when it has none) is steadier than one worked out from two fixes.
         let speedKmh = fix.speed >= 0 ? fix.speed * 3.6 : -1
-        _ = ConvoySession.shared.updateMyFix(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude), gpsSpeedKmh: speedKmh)
+        _ = ConvoySession.shared.updateMyFix(position: LatLng(lat: fix.coordinate.latitude, lng: fix.coordinate.longitude), gpsSpeedKmh: speedKmh, ageMs: ageMs)
     }
 }

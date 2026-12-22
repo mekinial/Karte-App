@@ -74,28 +74,39 @@ class MapMotion {
                 continue
             }
             // Another car's update: this one's position hasn't changed, so leave its motion alone.
-            if (m == t.reported && car.speedKmh == t.reportedSpeed) continue
+            if (m == t.reported && car.speedKmh == t.reportedSpeed) {
+                // Unless the convoy was carrying it on and no longer is: nothing's been heard for too long.
+                if (car.pace != null && t.pace > 0 && nowMs - t.reportedAt >= HELD_MS) {
+                    t.baseMeters = drawn(t, nowMs, state)
+                    t.targetMeters = t.baseMeters
+                    t.baseAt = nowMs
+                    t.pace = 0.0
+                }
+                continue
+            }
             val seconds = (nowMs - t.reportedAt) / 1000.0
             // Its pace from the last two positions (true even when the practice drive runs fast),
             // or from its speed when there's only one.
             val pace = when {
                 car.speedKmh < 1.0 -> 0.0 // it has stopped: it isn't carried on past there
+                // Already carried on between its positions, so the last two say nothing about its speed.
+                car.pace != null -> car.pace
                 seconds in 0.2..10.0 -> ((m - t.reported) / seconds).coerceAtLeast(0.0)
                 else -> car.speedKmh / 3.6
             }
             // It has slowed down since its last position, so it isn't carried on at its average until now.
-            val slowing = if (car.speedKmh < t.reportedSpeed) car.speedKmh / ((car.speedKmh + t.reportedSpeed) / 2) else 1.0
+            val slowing = if (car.pace == null && car.speedKmh < t.reportedSpeed) car.speedKmh / ((car.speedKmh + t.reportedSpeed) / 2) else 1.0
             t.baseMeters = drawn(t, nowMs, state)
             t.baseAt = nowMs
             t.pace = pace * slowing
             // Drawn too far (it braked): it rolls back gently instead of jumping back.
-            t.blend = if (t.baseMeters > m + t.pace * BLEND_SECONDS) BLEND_BACK_SECONDS else BLEND_SECONDS
+            t.blend = if (t.baseMeters > m + t.pace * BLEND_SECONDS) max(BLEND_BACK_SECONDS, (t.baseMeters - m) / BACK_METERS_PER_SECOND) else BLEND_SECONDS
             t.targetMeters = m + t.pace * t.blend
             t.reported = m
             t.reportedSpeed = car.speedKmh
             t.reportedAt = nowMs
             // Long enough to reach the next position, if it comes about as soon as this one did.
-            t.coast = (seconds * 1.5 - t.blend).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
+            t.coast = if (car.pace != null) CARRIED_COAST_SECONDS else (seconds * 1.5 - t.blend).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
         }
     }
 
@@ -229,10 +240,17 @@ class MapMotion {
 
         /** The same when it was drawn too far and has to go back. */
         const val BLEND_BACK_SECONDS = 2.5
+        private const val BACK_METERS_PER_SECOND = 8.0
 
         /** How long a car carries on past its last position when no new one comes: at least, and at most. */
         const val COAST_SECONDS = 2.0
         const val MAX_COAST_SECONDS = 8.0
+
+        /** The same for a car the convoy itself carries on: until the convoy is looked at again (every 5 s). */
+        const val CARRIED_COAST_SECONDS = 5.0
+
+        /** Not moved by the convoy for this long, a car it was carrying on is held where it is. */
+        private const val HELD_MS = 1_000L
 
         /** A car that moved further than this at once is put straight there. */
         const val JUMP_METERS = 1500.0

@@ -125,6 +125,18 @@ class MapMotionTest {
     }
 
     @Test
+    fun aPieceOfTheRouteHasEveryPointInBetween() {
+        val d = route.lengthMeters
+        for ((from, to) in listOf(0.0 to d, 1_000.0 to 5_000.0, -50.0 to 300.0, d - 200 to d + 200, 700.0 to 702.0)) {
+            val line = route.slice(from, to)
+            val a = from.coerceAtLeast(0.0); val b = to.coerceAtMost(d)
+            val inside = route.points.filterIndexed { i, _ -> i > 0 && route.points.take(i + 1).zipWithNext { p, q -> distanceMeters(p, q) }.sum().let { it > a && it < b - 1e-6 } }
+            assertEquals(listOf(route.pointAt(a)) + inside + route.pointAt(b), line)
+        }
+        assertTrue(route.slice(500.0, 500.5).isEmpty())
+    }
+
+    @Test
     fun withNoCarsYetTheWholeRouteShows() {
         val meet = SampleMeets.sundayRun(0)
         val camera = assertNotNull(MapMotion().frame(CarIdle.stateFor(meet), 0).camera)

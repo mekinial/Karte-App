@@ -173,14 +173,15 @@ object ConvoySession {
     }
 
     /** Feeds a GPS fix to the convoy. Returns false when it isn't used (see [LiveConvoy.updateMyPosition]). */
-    fun updateMyPosition(position: LatLng): Boolean = updateMyFix(position, -1.0)
+    fun updateMyPosition(position: LatLng): Boolean = updateMyFix(position, -1.0, 0)
 
     /**
-     * Feeds a GPS fix with the speed the phone's GPS measured, in km/h (negative when it has none).
+     * Feeds a GPS fix with the speed the phone's GPS measured, in km/h (negative when it has none),
+     * [ageMs] ago.
      * Returns false when it isn't used (see [LiveConvoy.updateMyPosition]).
      */
-    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double): Boolean = when (mode) {
-        Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }) ?: false
+    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double, ageMs: Long): Boolean = when (mode) {
+        Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }, ageMs) ?: false
         Mode.CONNECTING -> false
         Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
     }
