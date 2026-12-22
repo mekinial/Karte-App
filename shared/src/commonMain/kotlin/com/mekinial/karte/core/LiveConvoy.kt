@@ -658,7 +658,9 @@ class LiveConvoy(
         // Heading back (for someone, or to the meeting point): it's carried on that way.
         val back = placed.value[update.carId]?.let { last ->
             val seconds = (now - last.at) / 1000.0
-            if (seconds < 0.2) last.back else last.meters - onRoute.metersAlong > maxOf(BACK_METERS, update.speedKmh / 3.6 * seconds * 0.3)
+            val driven = update.speedKmh / 3.6 * seconds
+            // Further than it can have driven: now matched to another leg of an out-and-back route.
+            if (seconds < 0.2) last.back else last.meters - onRoute.metersAlong in maxOf(BACK_METERS, driven * 0.3)..driven * 2 + JUMP_METERS
         } ?: false
         placed.update { it + (update.carId to Placed(onRoute.metersAlong, now, back)) }
         _state.update { s ->
@@ -754,6 +756,7 @@ class LiveConvoy(
         private const val CARRY_ON_MS = 8_000L
         /** Less than this further back than its last position is the GPS wandering, not a car driving the other way. */
         private const val BACK_METERS = 2.0
+        private const val JUMP_METERS = 100.0
         /** How long nothing gets through before it's called no signal. */
         const val OFFLINE_AFTER_MS = 8_000L
         /** How long positions from a car that left are dropped (ones still on the way when it left). */

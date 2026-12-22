@@ -113,6 +113,44 @@ class OtherCarsTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun aCarThatBackedUpAndBrakedIsDrawnWhereItStopped() = runTest {
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val road = (0..400).map { LatLng(1.30 + 0.001 * it, 103.7) }
+        val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+        me.start(); runCurrent()
+        val motion = MapMotion()
+        // Back at 50 km/h, a position every 4 s; braking before the last one, which says 4 km/h.
+        val sent = mapOf(0 to (10_000.0 to 50.0), 4 to (9_944.0 to 50.0), 8 to (9_888.0 to 50.0), 12 to (9_832.0 to 50.0), 16 to (9_800.0 to 4.0))
+        for (t in 0..30) {
+            now = 1_000_000L + t * 1_000L
+            sent[t]?.let { (at, kmh) -> backend.publish("c", PositionUpdate("a", "Aisha", meet.route.pointAt(at), kmh, now)) }
+            me.refresh()
+            runCurrent()
+            val drawn = motion.frame(me.state.value, now).meters.getValue("a")
+            if (t >= 20) assertEquals(9_800.0, drawn, 3.0, "after $t s")
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aJumpToTheOtherLegOfTheRouteIsNotDrivingBack() = runTest {
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val road = (0..400).map { LatLng(1.30 + 0.001 * it, 103.7) }
+        val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+        me.start(); runCurrent()
+        for (at in listOf(9_000.0, 6_000.0)) {
+            now += 4_000
+            backend.publish("c", PositionUpdate("a", "Aisha", meet.route.pointAt(at), 60.0, now)); runCurrent()
+        }
+        assertEquals(60 / 3.6, me.state.value.cars.first { it.id == "a" }.pace!!, 0.01)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun aFixHandedOverLateIsNotASuddenStop() = runTest {
         for (measured in listOf(true, false)) {
             var now = 1_000_000L

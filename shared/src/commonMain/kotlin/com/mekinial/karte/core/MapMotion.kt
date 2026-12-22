@@ -32,6 +32,7 @@ class MapMotion {
         var reported: Double, // the last position the convoy gave
         var reportedSpeed: Double,
         var reportedAt: Long,
+        var carried: Boolean, // the convoy itself carried it on (see Car.pace)
         var blend: Double = BLEND_SECONDS, // how long it takes to get to the target
         var coast: Double = COAST_SECONDS, // how long it carries on after the blend
     )
@@ -70,7 +71,7 @@ class MapMotion {
             val t = tracks[car.id]
             if (t == null || abs(drawn(t, nowMs, state) - m) > JUMP_METERS) {
                 // New, or moved a long way at once (a fresh fix after a tunnel): put it straight there.
-                tracks[car.id] = Track(m, nowMs, m, 0.0, m, car.speedKmh, nowMs)
+                tracks[car.id] = Track(m, nowMs, m, 0.0, m, car.speedKmh, nowMs, car.pace != null)
                 continue
             }
             // Another car's update: this one's position hasn't changed, so leave its motion alone.
@@ -91,6 +92,7 @@ class MapMotion {
                 car.speedKmh < 1.0 -> 0.0 // it has stopped: it isn't carried on past there
                 // Already carried on between its positions, so the last two say nothing about its speed.
                 car.pace != null -> car.pace
+                t.carried -> 0.0 // crawling now, and [reported] was only an estimate
                 seconds in 0.2..10.0 -> ((m - t.reported) / seconds).coerceAtLeast(0.0)
                 else -> car.speedKmh / 3.6
             }
@@ -109,6 +111,7 @@ class MapMotion {
             t.reported = m
             t.reportedSpeed = car.speedKmh
             t.reportedAt = nowMs
+            t.carried = car.pace != null
             // Long enough to reach the next position, if it comes about as soon as this one did.
             t.coast = if (car.pace != null) CARRIED_COAST_SECONDS else (seconds * 1.5 - t.blend).coerceIn(COAST_SECONDS, MAX_COAST_SECONDS)
         }
