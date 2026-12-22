@@ -278,6 +278,10 @@ struct MeetDetailView: View {
                     Pill(text: "Practice meet: only on this phone, and its convoy is simulated", fill: Brand.warningSurface, ink: Brand.onWarning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if meet.savedCopy {
+                    Pill(text: MeetLinks.shared.SAVED_COPY, fill: Brand.warningSurface, ink: Brand.onWarning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             // Your answer comes first: it's the one thing most people open the page to do.
             Section("Are you coming?") {
@@ -287,6 +291,7 @@ struct MeetDetailView: View {
                     answerButton("Maybe", .maybe, mine, meet)
                     answerButton("Can't", .notGoing, mine, meet)
                 }
+                .disabled(meet.savedCopy)
                 Button("Add to calendar") { addingToCalendar = true }
             }
             Section("Route · \(meet.routeSummary)") {
@@ -338,7 +343,7 @@ struct MeetDetailView: View {
             } footer: {
                 Text("Your location is shared with this convoy only from Start convoy until you end or leave the convoy. Nothing is shared between meets.")
             }
-            if MeetStore.shared.isMine(meet: meet) {
+            if MeetStore.shared.isMine(meet: meet) && !meet.savedCopy {
                 Section {
                     InvitePastDriversRow(meet: meet)
                     Button("Edit time, cars or notes") { editing = true }
@@ -360,7 +365,7 @@ struct MeetDetailView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 // A shared meet's convoy is for drivers who are going; practice meets can be watched.
-                .disabled(!meet.demo && mine != .going)
+                .disabled(!meet.demo && (mine != .going || meet.savedCopy))
                 // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
                 if meet.demo || MeetStore.shared.isMine(meet: meet) {
                     ShareLink(item: "Join \"\(meet.title)\" on Karte: \(meet.inviteLink)") {

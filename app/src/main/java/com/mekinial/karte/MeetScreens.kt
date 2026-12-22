@@ -240,7 +240,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     val running = !convoyState.isEnded && ConvoySession.isRunning(meet.id)
                     // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                     Button(
-                        enabled = meet.demo || mine == RsvpStatus.GOING,
+                        enabled = meet.demo || (mine == RsvpStatus.GOING && !meet.savedCopy),
                         onClick = { onStartConvoy(meet) },
                         modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                     ) { Text(if (running) "Back to convoy" else "Start convoy", style = MaterialTheme.typography.titleMedium) }
@@ -282,16 +282,18 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 Pill("Practice meet: only on this phone, and its convoy is simulated", signals.warningSurface, signals.onWarningSurface)
             }
 
+            if (meet.savedCopy) Pill(MeetLinks.SAVED_COPY, signals.warningSurface, signals.onWarningSurface)
+
             SectionCard {
                 SectionLabel("Are you coming?")
                 val s = signals
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AnswerButton(
                         if (MeetStore.canIGo(meet)) "Going" else "Full", mine == RsvpStatus.GOING, s.together,
-                        enabled = MeetStore.canIGo(meet), modifier = Modifier.weight(1f),
+                        enabled = MeetStore.canIGo(meet) && !meet.savedCopy, modifier = Modifier.weight(1f),
                     ) { answer(RsvpStatus.GOING) }
-                    AnswerButton("Maybe", mine == RsvpStatus.MAYBE, s.maybe, modifier = Modifier.weight(1f)) { answer(RsvpStatus.MAYBE) }
-                    AnswerButton("Can't", mine == RsvpStatus.NOT_GOING, s.ended, modifier = Modifier.weight(1f)) { answer(RsvpStatus.NOT_GOING) }
+                    AnswerButton("Maybe", mine == RsvpStatus.MAYBE, s.maybe, enabled = !meet.savedCopy, modifier = Modifier.weight(1f)) { answer(RsvpStatus.MAYBE) }
+                    AnswerButton("Can't", mine == RsvpStatus.NOT_GOING, s.ended, enabled = !meet.savedCopy, modifier = Modifier.weight(1f)) { answer(RsvpStatus.NOT_GOING) }
                 }
                 TextButton(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
@@ -364,7 +366,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
             }
             // Beside the QR code: the organiser can swap a link that was shared too widely.
             NewInviteLinkButton(meet)
-            if (MeetStore.isMine(meet)) {
+            if (MeetStore.isMine(meet) && !meet.savedCopy) {
                 InvitePastDriversButton(meet)
                 var editing by remember { mutableStateOf(false) }
                 TextButton(onClick = { editing = true }) { Text("Edit time, cars or notes") }

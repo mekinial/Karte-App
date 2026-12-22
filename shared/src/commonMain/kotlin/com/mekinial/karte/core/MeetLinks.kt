@@ -25,6 +25,9 @@ object MeetLinks {
     /** A meet that was open and has gone (cancelled, or the account deleted). */
     const val NOT_LISTED = "This meet isn't listed. It may have been cancelled."
 
+    /** On a meet's page while it shows the copy kept from when you were last online ([Meet.savedCopy]). */
+    const val SAVED_COPY = "Saved from when you were last online. To answer or start the convoy, you need a connection."
+
     /** The meet list when you have no shared meets yet (only the practice meets). */
     const val EMPTY_TITLE = "No meets of yours yet"
     const val EMPTY_TEXT = "Meets are private. One shows here when someone sends you its invite link, " +

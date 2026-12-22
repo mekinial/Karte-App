@@ -90,6 +90,12 @@ object ConvoySession {
         attempt.value = mine
         leaveLive()
         fetchCameras(meet.route)
+        if (meet.savedCopy) {
+            // A real meet with no connection: never a simulated convoy of real drivers.
+            mode = Mode.DEMO
+            _state.value = placeholder(meet, ConvoyPhase.ENDED, "Couldn't join the live convoy: no connection")
+            return
+        }
         val cloud = MeetStore.cloud
         if (meet.demo || cloud == null || !MeetStore.account.value.online) {
             mode = Mode.DEMO

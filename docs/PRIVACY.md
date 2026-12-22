@@ -20,6 +20,11 @@ collects to do that, who can see it, and how to remove it.
 | Invites to meets: which meet, who invited you and when | So a meet you were invited to shows "Invited by" and the organiser's name | Until the meet, your account or the organiser's account is deleted |
 | Your live location, speed and the time, while you're sharing in a convoy | To show your car on the other drivers' maps and warn if someone falls behind | **Not stored.** Sent live to the drivers in that convoy only, then gone |
 
+Your phone also keeps a copy of your name, car and next meets (up to ten, with who's coming and
+their cars), so you can still see where to meet with no signal. The copy is replaced each time the
+app is online, and it goes when you tap Delete my data, sign in to another account or remove the app.
+On iPhone it's part of your phone's own backup, if you make one.
+
 We don't collect contacts, photos, advertising IDs or your browsing, and the app has no adverts,
 analytics or tracking.
 

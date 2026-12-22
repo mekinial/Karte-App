@@ -104,11 +104,29 @@ object MeetStore {
     fun myName(): String = _account.value.me.name
     fun myCar(): String = _account.value.me.car
 
-    /** Loads the practice meets once, dated relative to [nowEpochMs]. */
+    /** The account the saved copy belongs to, until signed in: your own meets and answers are recognised by it. */
+    private val savedUserId = MutableStateFlow<String?>(null)
+
+    /** Your account id: signed in, or the one the saved copy was kept for. */
+    private fun myUserId(): String? = cloud?.userId ?: savedUserId.value
+
+    /** Loads the practice meets once, dated relative to [nowEpochMs], and what was kept from when you were last online. */
     fun load(nowEpochMs: Long) {
         if (loaded.compareAndSet(expect = false, update = true)) {
-            _meets.value = SampleMeets.create(nowEpochMs)
+            val saved = SavedMeets.load(nowEpochMs)
+            if (saved != null) {
+                savedUserId.value = saved.userId
+                _account.update { it.copy(me = saved.me) }
+            }
+            _meets.value = (SampleMeets.create(nowEpochMs) + saved?.meets.orEmpty()).sortedBy { it.startsAtEpochMs }
         }
+    }
+
+    /** Forgets the name, car and meets kept from when you were last online (another account, or your data was deleted). */
+    private fun forgetSaved() {
+        SavedMeets.forget()
+        savedUserId.value = null
+        _meets.update { list -> list.filterNot { it.savedCopy } }
     }
 
     /** Signs in (as a guest the first time) and loads meets from the backend. Safe to call again to retry. */
@@ -119,8 +137,10 @@ object MeetStore {
                 val c = cloud ?: Cloud.create().also { cloud = it }
                 c.signIn()
                 _account.update { it.copy(maskedEmail = c.refreshedLinkedEmail()?.let(AccountEmail::mask)) }
+                if (savedUserId.value != null && c.userId != null && c.userId != savedUserId.value) forgetSaved()
                 val profile = c.myProfile()
                 if (profile == null) {
+                    forgetSaved()
                     _account.update { it.copy(needsProfile = true, notice = null) }
                     connecting.value = false // Retry works if saving the name then fails
                 } else {
@@ -131,7 +151,7 @@ object MeetStore {
                     listenForChanges(c)
                 }
             } catch (e: Throwable) {
-                val notice = if (e is SessionUnreadableException) SessionUnreadableException.SESSION_UNREADABLE else "Offline: showing practice meets only"
+                val notice = if (e is SessionUnreadableException) SessionUnreadableException.SESSION_UNREADABLE else offlineNotice()
                 _account.update { it.copy(online = false, notice = notice) }
                 connecting.value = false
                 // Try again by itself: the phone may just be between networks.
@@ -143,6 +163,9 @@ object MeetStore {
             retryDelayMs = FIRST_RETRY_MS / 2
         }
     }
+
+    private fun offlineNotice(): String =
+        if (_meets.value.any { it.savedCopy }) "Offline: showing your meets as last seen" else "Offline: showing practice meets only"
 
     /**
      * Practice meets know you by name only, so when your name changes your answers and the practice
@@ -198,6 +221,7 @@ object MeetStore {
                 connecting.value = false // so Retry signs in again as a new guest
                 _meets.update { list -> list.filter { it.demo } }
                 forgetLinks()
+                forgetSaved()
                 _account.value = Account(
                     me = Profile(ConvoySimulator.ME, ""),
                     online = false,
@@ -230,6 +254,7 @@ object MeetStore {
         listening = null
         _meets.update { list -> list.filter { it.demo } }
         forgetLinks()
+        forgetSaved()
         _account.value = Account(me = Profile(ConvoySimulator.ME, ""))
         connecting.value = false
         retryDelayMs = FIRST_RETRY_MS / 2
@@ -315,6 +340,7 @@ object MeetStore {
         try {
             // Invites only add a label, so the list still loads if they can't be read.
             val invites = try { c.myInvites() } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyMap() }
+            val account = c.userId
             val listed = Invites.applyTo(c.meets(Clock.System.now().toEpochMilliseconds()), invites)
             loadLinkTokens(c, listed)
             refreshLinkedMeets(c, listed.map { it.id }.toSet())
@@ -329,12 +355,21 @@ object MeetStore {
                 val linked = linkedMeets.value.values.filter { l -> fromBackend.none { it.id == l.id } }
                 (fromBackend + linked + stillSaving + list.filter { it.demo }).sortedBy { it.startsAtEpochMs }
             }
+            if (account != null) keepCopy(c, account, listed)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Only "no connection" (a retry after a dropped live channel, say) is left unsaid: the list catches up by itself.
             val reason = plain(e)
             if (reason != NO_CONNECTION) _account.update { it.copy(notice = "Couldn't load meets: $reason") }
         }
+    }
+
+    /** Keeps your name, car and next meets on this phone for when there's no signal ([SavedMeets]). */
+    private fun keepCopy(c: Cloud, account: String, listed: List<Meet>) {
+        SavedMeets.save(account, _account.value.me, listed, Clock.System.now().toEpochMilliseconds())
+        savedUserId.value = account
+        // Deleted or switched while this list was loading: it isn't this phone's to keep.
+        if (c.userId != account || !_account.value.online) forgetSaved()
     }
 
     /** Fetches the invite-link token of each meet you organise that doesn't have one yet. One failure doesn't stop the rest. */
@@ -414,7 +449,8 @@ object MeetStore {
     fun openLink(link: String): String? {
         val parsed = MeetLinks.parse(link) ?: return null
         val id = parsed.meetId
-        if (meet(id) != null) return id
+        // A copy from last time isn't proof you can still open it, so its link is checked too.
+        if (meet(id)?.savedCopy == false) return id
         startLinkCheck(parsed)
         return id
     }
@@ -473,6 +509,7 @@ object MeetStore {
     /** Records an answer. Returns false if the meet is full and the driver asked for a spot. */
     fun rsvp(meetId: String, rsvp: Rsvp): Boolean {
         val meet = meet(meetId) ?: return false
+        if (meet.savedCopy) return false
         val c = cloud
         val mine = if (!meet.demo && c?.userId != null) rsvp.copy(userId = c.userId!!) else rsvp
         if (rsvp.status == RsvpStatus.GOING && !meet.canGo(mine.driver, mine.userId)) return false
@@ -651,11 +688,11 @@ object MeetStore {
     /** Whether you can say you're going to [meet]. */
     fun canIGo(meet: Meet): Boolean = meet.canGo(myName(), myIdFor(meet))
 
-    private fun myIdFor(meet: Meet): String = if (meet.demo) "" else cloud?.userId.orEmpty()
+    private fun myIdFor(meet: Meet): String = if (meet.demo) "" else myUserId().orEmpty()
 
     /** Whether you organise [meet] (and so may cancel it). */
     fun isMine(meet: Meet): Boolean =
-        if (meet.demo) meet.organiser == myName() else meet.organiserId.isNotEmpty() && meet.organiserId == cloud?.userId
+        if (meet.demo) meet.organiser == myName() else meet.organiserId.isNotEmpty() && meet.organiserId == myUserId()
 
     /**
      * What's wrong with changing [meet] to these values, in words for the organiser; empty when
@@ -670,7 +707,7 @@ object MeetStore {
     /** Changes the time, car limit or notes of a meet you organise. Returns false if it can't. */
     fun edit(meetId: String, startsAtEpochMs: Long, maxCars: Int, notes: String, nowEpochMs: Long): Boolean {
         val meet = meet(meetId) ?: return false
-        if (!isMine(meet) || editProblems(meet, startsAtEpochMs, maxCars, nowEpochMs).isNotEmpty()) return false
+        if (meet.savedCopy || !isMine(meet) || editProblems(meet, startsAtEpochMs, maxCars, nowEpochMs).isNotEmpty()) return false
         val changed = meet.copy(startsAtEpochMs = startsAtEpochMs, maxCars = maxCars, notes = notes.trim().take(500))
         _meets.update { list -> list.map { if (it.id == meetId) changed else it }.sortedBy { it.startsAtEpochMs } }
         val c = cloud
@@ -690,7 +727,7 @@ object MeetStore {
     /** Cancels a meet you organise: it disappears for everyone, with its answers. */
     fun cancel(meetId: String) {
         val meet = meet(meetId) ?: return
-        if (!isMine(meet)) return
+        if (meet.savedCopy || !isMine(meet)) return
         _meets.update { list -> list.filterNot { it.id == meetId } }
         val c = cloud
         if (!meet.demo && c != null) {
