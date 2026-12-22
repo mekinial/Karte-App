@@ -310,7 +310,7 @@ object ConvoySimulator {
         // Simulated time runs SPEED_UP times faster, so the car stuck at the lights counts as slow traffic.
         val simNow = (tick * 1000 * SPEED_UP).toLong()
         slowWatch.update { w -> cars.fold(w) { m, car -> SlowTraffic.track(m, car.id, car.speedKmh, simNow) } }
-        var next = s.copy(cars = cars, slowCarIds = SlowTraffic.slowIds(slowWatch.value, simNow))
+        var next = s.copy(cars = cars, brokenBefore = s.brokenNow, slowCarIds = SlowTraffic.slowIds(slowWatch.value, simNow))
         next = withDemoReport(next)
         next = withDemoCall(next)
         if (drill?.stoppedSuddenly == true) next = withDemoStop(next)

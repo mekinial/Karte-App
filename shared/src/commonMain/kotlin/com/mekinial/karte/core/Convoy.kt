@@ -47,31 +47,42 @@ sealed interface GapStatus {
     /**
      * The convoy has split. [cutOff] are the cars behind the first gap that is too big,
      * [widest] is the biggest gap in the convoy, and [firstBreak] is the gap in front of [cutOff].
+     * [breaks] are the ids of the cars with a gap that is too big right in front of them.
      */
-    data class Spread(val widest: Gap, val cutOff: List<Car>, val firstBreak: Gap = widest) : GapStatus
+    data class Spread(val widest: Gap, val cutOff: List<Car>, val firstBreak: Gap = widest, val breaks: Set<String> = emptySet()) : GapStatus
 }
 
 object GapDetector {
     /**
      * A gap is too big when it is longer than [maxGapMeters], or, when [maxGapSeconds] is set,
      * when it would take longer than that to close (useful in town, where 600 m can be 2 minutes).
+     *
+     * A gap that was already too big (its car is in [brokenBefore]) has to close to [REJOIN] of that
+     * first. Positions arrive a few seconds apart, so a measured gap swings by 100 m or more on an
+     * expressway: with one limit, a car hovering around it would be split and together every second.
      */
-    fun check(cars: List<Car>, maxGapMeters: Double, maxGapSeconds: Double? = null): GapStatus {
+    fun check(cars: List<Car>, maxGapMeters: Double, maxGapSeconds: Double? = null, brokenBefore: Set<String> = emptySet()): GapStatus {
         if (cars.size < 2) return GapStatus.Together
         val ordered = cars.sortedByDescending { it.metersAlongRoute }
         val gaps = ordered.zipWithNext { ahead, behind ->
             Gap(ahead, behind, ahead.metersAlongRoute - behind.metersAlongRoute)
         }
-        val firstBreak = gaps.indexOfFirst {
-            it.meters > maxGapMeters || (maxGapSeconds != null && it.seconds > maxGapSeconds)
+        val broken = gaps.filter {
+            val limit = if (it.behind.id in brokenBefore) REJOIN else 1.0
+            it.meters > maxGapMeters * limit || (maxGapSeconds != null && it.seconds > maxGapSeconds * limit)
         }
-        if (firstBreak < 0) return GapStatus.Together
+        if (broken.isEmpty()) return GapStatus.Together
+        val firstBreak = gaps.indexOf(broken.first())
         return GapStatus.Spread(
             widest = gaps.maxBy { it.meters },
             cutOff = ordered.drop(firstBreak + 1),
             firstBreak = gaps[firstBreak],
+            breaks = broken.mapTo(HashSet()) { it.behind.id },
         )
     }
+
+    /** A split is over once the gap is down to this part of the limit. */
+    const val REJOIN = 0.75
 }
 
 enum class ConvoyPhase {
@@ -101,6 +112,8 @@ data class ConvoyState(
     /** Also split the convoy when a gap takes longer than this to close. Null = distance only. */
     val maxGapSeconds: Double? = null,
     val phase: ConvoyPhase = ConvoyPhase.DRIVING,
+    /** The gaps that were already too big (see [GapDetector.check]). */
+    val brokenBefore: Set<String> = emptySet(),
     val meetingPointName: String = "Meeting point",
     /** Cars counted at the meeting point. */
     val checkedInIds: Set<String> = emptySet(),
@@ -139,8 +152,12 @@ data class ConvoyState(
                 cars.filter { it.metersAlongRoute < route.lengthMeters && it.id !in signalLostIds },
                 maxGapMeters,
                 maxGapSeconds,
+                brokenBefore,
             )
         }
+
+    /** For the next state's [brokenBefore]: which gaps are too big now. */
+    internal val brokenNow: Set<String> get() = (status as? GapStatus.Spread)?.breaks.orEmpty()
 
     /** On a car screen with no convoy started; [hasNextMeet] when it shows your next meet. */
     val isIdle: Boolean get() = idleNote != null
@@ -260,7 +277,8 @@ data class ConvoyState(
             fun away(other: Car, word: String): String {
                 val meters = kotlin.math.abs(other.metersAlongRoute - me.metersAlongRoute)
                 val name = DriveNotes.shortName(other.driver)
-                return if (meters < 50) "$name just $word" else "$name ${roughDistance(meters)} $word"
+                // Close enough to see: a number that changes every second only draws the eye.
+                return if (meters < IN_SIGHT_METERS) "$name just $word" else "$name ${roughDistance(meters)} $word"
             }
             return listOfNotNull(
                 "${ordinal(at + 1)} of ${order.size}",
@@ -562,6 +580,9 @@ data class ConvoyState(
     companion object {
         /** A stop this far behind you counts as passed. */
         const val STOP_PASSED_METERS = 100.0
+
+        /** Closer than this, a car is "just ahead" or "just behind" you. */
+        const val IN_SIGHT_METERS = 100.0
 
         /** Cars closer than this to the car in front share one name label on the map. */
         const val BUNCH_METERS = 60.0

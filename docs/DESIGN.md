@@ -207,6 +207,11 @@ Notes:
   and so does stopping, within 4 s. In a convoy of more than 10 cars everyone sends a little less often
   (20 cars: every 6.7 s), because the backend cuts off a convoy that sends too much.
   Your own car still moves on your screen with every fix. A minute of driving sends about 15 updates, not 60.
+- **Every car where it should be by now:** the others' positions are up to several seconds old and yours
+  is fresh, about 100 m apart at 80 km/h. So each car carries on at its last speed for up to 8 s
+  (`LiveConvoy.byNow`); without it your place in the convoy was wrong a fifth of the time.
+- **A split has a margin:** it starts at 600 m (or 90 s) and is over at three quarters of that
+  (`GapDetector.REJOIN`), so a car hovering around the limit doesn't flick the banner red and green.
 - **Every fix counts while sharing:** neither phone filters fixes by distance on the road. With a 5 m
   filter the last metres of braking were never seen, so a sudden stop could be missed and a car at a long
   red light looked lost. A car standing still doesn't wander with the GPS (within 10 m).

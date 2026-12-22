@@ -49,4 +49,16 @@ class GapDetectorTest {
         assertEquals("1.0 km", formatDistance(1000.0))
         assertEquals("12.3 km", formatDistance(12_340.0))
     }
+
+    @Test
+    fun aSplitIsOverOnlyOnceTheGapHasClearlyClosed() {
+        fun cars(gap: Double) = listOf(car("a", 5000.0), car("b", 5000.0 - gap), car("c", 5000.0 - gap - 480.0))
+        val split = assertIs<GapStatus.Spread>(GapDetector.check(cars(620.0), 600.0))
+        assertEquals(setOf("b"), split.breaks)
+        val closing = assertIs<GapStatus.Spread>(GapDetector.check(cars(470.0), 600.0, brokenBefore = split.breaks))
+        assertEquals("b", closing.firstBreak.behind.id)
+        // The other gap, just as wide, was never a split.
+        assertEquals(setOf("b"), closing.breaks)
+        assertEquals(GapStatus.Together, GapDetector.check(cars(440.0), 600.0, brokenBefore = closing.breaks))
+    }
 }

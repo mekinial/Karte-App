@@ -219,4 +219,36 @@ class InterruptedTest {
         Interrupted.forget()
         kotlin.test.assertNull(Interrupted.meetId(2_000))
     }
+
+    @Test
+    fun theCarInFrontStaysInFrontBetweenItsPositions() = runTest {
+        var now = 1_000_000L
+        val backend = InMemoryConvoyBackend()
+        val road = (0..200).map { LatLng(1.30 + 0.001 * it, 103.7) }
+        val meet = Meet("m", "Run", "Aisha", 0L, Place("Start", road.first()), emptyList(), Place("End", road.last()), maxCars = 8, path = road)
+        val me = LiveConvoy("c", meet, backend, backgroundScope, { now }, myCarId = "me", myName = "Me")
+        me.start(); runCurrent()
+        fun at(m: Double) = meet.route.pointAt(m)
+        // 25 m behind Aisha at 90 km/h; she's heard from every 6 s, your own GPS every 2.
+        for (t in 0..60 step 2) {
+            now = 1_000_000L + t * 1000
+            val aisha = 1_000.0 + 25.0 * t
+            if (t % 6 == 0) backend.publish("c", PositionUpdate("a", "Aisha", at(aisha), 90.0, now))
+            runCurrent()
+            me.updateMyPosition(at(aisha - 25), 90.0)
+            runCurrent()
+            assertEquals("2nd of 2 · Aisha just ahead", me.state.value.orderLine, "after $t s")
+            assertEquals(aisha, me.state.value.cars.first { it.id == "a" }.metersAlongRoute, 2.0)
+        }
+        // Nothing more from her: she's carried on for a few seconds only, never to the finish.
+        val last = me.state.value.cars.first { it.id == "a" }.metersAlongRoute
+        now += 60_000
+        me.refresh()
+        assertTrue(me.state.value.cars.first { it.id == "a" }.metersAlongRoute <= last + 25 * 8 + 1)
+        backend.publish("c", PositionUpdate("a", "Aisha", at(meet.route.lengthMeters - 50), 90.0, now))
+        runCurrent()
+        now += 8_000
+        me.refresh()
+        assertFalse("a" in me.state.value.arrived.map { it.id })
+    }
 }
