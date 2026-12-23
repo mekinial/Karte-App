@@ -24,6 +24,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var templateUp = false
     /// Whether "No convoy running" was said yet, and if it named your next meet.
     private var toldNextMeet: Bool?
+    /// That message, while it may still be showing: a convoy that starts takes it down.
+    private var idleAlert: CPNavigationAlert?
     private var directions: CarPlayDirections?
     private var guidance = TurnByTurn.Guidance()
     private var guidanceWatcher: AnyCancellable?
@@ -98,6 +100,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         shown = nil
         templateUp = false
         toldNextMeet = nil
+        idleAlert = nil
         alerts = CarAlerts()
         guidance = TurnByTurn.Guidance()
         followMe = true
@@ -115,6 +118,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         if let opened = reportOpened, CarCall.companion.inTheWay(opened: opened, now: state) { closeReport() }
         if let alert = alerts.next(state: state, now: Int64(ProcessInfo.processInfo.systemUptime * 1000)) {
             present(alert)
+        } else if !state.isIdle, let old = idleAlert {
+            idleAlert = nil
+            if mapTemplate?.currentNavigationAlert === old { mapTemplate?.dismissNavigationAlert(animated: true) { _ in } }
         }
         if state.startProblem != toldProblem {
             toldProblem = state.startProblem
@@ -123,7 +129,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // CarPlay has no status card, so it's said when the car connects, and once your next meet has loaded.
         if state.isIdle && toldNextMeet != state.hasNextMeet {
             toldNextMeet = state.hasNextMeet
-            say(state.statusTitle, state.statusDetail)
+            say(state.statusTitle, state.statusDetail, key: Self.idleKey)
         }
     }
 
@@ -140,8 +146,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Messages
 
-    private func say(_ title: String, _ text: String) {
-        present(CarAlert(key: "say", title: title, text: text, urgent: false))
+    private static let idleKey = "idle"
+
+    /// [title] is cut off after two lines of about ten letters on a small screen; [text] has more room.
+    private func say(_ title: String, _ text: String, key: String = "say") {
+        present(CarAlert(key: key, title: title, text: text, urgent: false))
     }
 
     /// One warning at a time: a new one takes the place of any still showing.
@@ -159,14 +168,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let ok = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in
             self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
         }
-        mapTemplate.present(navigationAlert: CPNavigationAlert(
+        let popUp = CPNavigationAlert(
             titleVariants: [alert.title],
             subtitleVariants: alert.text.isEmpty ? [] : [alert.text],
             image: nil,
             primaryAction: ok,
             secondaryAction: nil,
             duration: TimeInterval(alert.seconds)
-        ), animated: true)
+        )
+        idleAlert = alert.key == Self.idleKey ? popUp : nil
+        mapTemplate.present(navigationAlert: popUp, animated: true)
     }
 
     // MARK: Buttons
@@ -190,9 +201,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var leading: [CPBarButton] = []
         // How the convoy is; tapped, it says more.
         if !state.isIdle || state.hasNextMeet {
-            leading.append(CPBarButton(title: state.shortStatus) { [weak self] _ in
+            leading.append(CPBarButton(title: Self.dot(state.tone) + state.shortStatus) { [weak self] _ in
                 guard let self, let now = self.shown else { return }
-                self.say(now.statusTitle, now.statusDetail)
+                self.say(now.shortStatus, now.isGathering && !now.isIdle ? now.statusTitle : now.statusDetail)
             })
         }
         if state.canStart {
@@ -205,7 +216,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var trailing: [CPBarButton] = []
         if waiting, let call {
             trailing.append(CPBarButton(title: call) { [weak self] _ in
-                if let now = self?.shown { self?.say(GatherCall.shared.told(state: now), "") }
+                if let now = self?.shown { self?.say("Sent", GatherCall.shared.told(state: now)) }
                 GatherCall.shared.send()
             })
         }
@@ -251,6 +262,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return button
     }
 
+    /// CarPlay picks the colour of the words in its bar, so the convoy's own colour goes before them.
+    private static func dot(_ tone: ConvoyTone) -> String {
+        switch tone {
+        case .waiting: return "🔵 "
+        case .together: return "🟢 "
+        case .split: return "🔴 "
+        default: return ""
+        }
+    }
+
     /// As the phone's pills and Android Auto's card. Always a strong colour, as the turn's picture is white.
     private static func color(_ tone: ConvoyTone) -> UIColor {
         switch tone {
@@ -272,9 +293,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func shareLocation() {
         guard startedHere, ConvoySession.shared.wantsLocation() else { return }
         startedHere = false
-        if CLLocationManager().authorizationStatus == .notDetermined { say("Allow location on your phone", "So the convoy sees your car") }
+        if CLLocationManager().authorizationStatus == .notDetermined { say("Allow location", "On your phone, so the convoy sees your car") }
         MyLocation.shared.start()
-        if MyLocation.shared.status == .denied { say("Your location is off", "Allow it for Karte on your phone, so the convoy sees you") }
+        if MyLocation.shared.status == .denied { say("Location is off", "Allow it for Karte on your phone, so the convoy sees you") }
     }
 
     // MARK: Report
@@ -286,7 +307,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             CPGridButton(titleVariants: [call.label], image: CarPlayPictures.call(call)) { [weak self] _ in
                 call.send()
                 self?.closeReport()
-                self?.say(call.told, "")
+                self?.say("Sent", call.told)
             }
         })
         report = grid

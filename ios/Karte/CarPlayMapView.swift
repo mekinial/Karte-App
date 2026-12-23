@@ -18,6 +18,7 @@ final class CarPlayMapViewController: UIViewController {
         let map = MLNMapView(frame: .zero, styleURL: MapInk.styleURL(dark: dark))
         coordinator.followMe = true
         coordinator.attach(map, dark: dark)
+        map.logoView.isHidden = true // it slid under the round buttons; the map credit (i) stays
         view = map
     }
 

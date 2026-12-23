@@ -24,7 +24,7 @@ class CarAlertsTest {
         val s = together.copy(cameras = listOf(camera), calls = listOf(call))
         assertEquals("From the convoy", alerts.next(s, 0)?.title)
         assertNull(alerts.next(s, 5_000)) // the camera waits
-        assertEquals("Speed camera ahead", alerts.next(s, 8_000)?.title)
+        assertEquals("Speed camera", alerts.next(s, 8_000)?.title)
         assertNull(alerts.next(s, 60_000))
     }
 
@@ -34,7 +34,7 @@ class CarAlertsTest {
         assertFalse(assertNotNull(alerts.next(together.copy(calls = listOf(call)), 0)).urgent)
         val alert = assertNotNull(alerts.next(together.copy(calls = listOf(call), suddenStops = listOf(stop)), 2_000))
         assertTrue(alert.urgent)
-        assertEquals("Car stopped suddenly", alert.title)
+        assertEquals("Sudden stop", alert.title)
     }
 
     @Test

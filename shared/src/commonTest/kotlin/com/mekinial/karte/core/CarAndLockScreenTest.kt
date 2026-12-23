@@ -1,7 +1,10 @@
 package com.mekinial.karte.core
 
 import kotlinx.datetime.TimeZone
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -129,6 +132,37 @@ class CarAndLockScreenTest {
         // Faster: further out, so more of the road shows.
         val fast = camera(true, split.copy(cars = split.cars.map { it.copy(speedKmh = 100.0) }))
         assertTrue(fast.zoom < mine.zoom - 1)
+    }
+
+    @Test
+    fun yourCarStaysInViewWhileSettingOff() {
+        // From the meeting point to expressway speed, a new position every second, at the practice drive's pace.
+        val motion = MapMotion().also {
+            it.followMe = true
+            it.viewHeight = 200.0
+        }
+        var meters = 1000.0
+        var kmh = 0.0
+        var lowest = 0.0
+        var state = driving.copy(phase = ConvoyPhase.GATHERING)
+        for (ms in 0L..40_000L step 16) {
+            if (ms % 992 == 0L) {
+                if (ms > 5_000) kmh = minOf(100.0, kmh + 15)
+                meters += kmh / 3.6 * 4
+                state = driving.copy(
+                    phase = if (ms > 5_000) ConvoyPhase.DRIVING else ConvoyPhase.GATHERING,
+                    cars = listOf(Car("a", "Aisha", meters + 100, kmh), Car("me", "Kai", meters, kmh), Car("d", "Dev", meters - 100, kmh)),
+                )
+            }
+            val frame = motion.frame(state, ms)
+            val camera = frame.camera!!
+            if (ms < 5_000 || camera.heading == null) continue
+            // How far below the middle your car is drawn, as a share of the map's height.
+            val metersPerPoint = 40_075_000.0 / 512 / 2.0.pow(camera.zoom)
+            val back = (camera.center.lng - route.pointAt(frame.meters.getValue("me")).lng) * 111_320 / metersPerPoint * cos(camera.pitch * PI / 180)
+            lowest = maxOf(lowest, back / 200)
+        }
+        assertTrue(lowest < 0.25, "your car at $lowest below the middle")
     }
 
     @Test

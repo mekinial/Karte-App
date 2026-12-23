@@ -168,18 +168,43 @@ final class ScreenshotTests: XCTestCase {
             print("CARPLAY \(id) Karte icon \(icon.exists)")
             if icon.exists { icon.tap(); sleep(5) }
         }
-        for step in 1...4 {
-            for (n, screen) in XCUIScreen.screens.enumerated() {
-                let shot = XCTAttachment(screenshot: screen.screenshot())
-                shot.name = "P\(step) CarPlay screen \(n)"
-                shot.lifetime = .keepAlways
-                add(shot)
-            }
-            let bars = XCUIApplication(bundleIdentifier: "com.apple.CarPlayTemplateUIHost")
-            if bars.state == .runningForeground {
-                print("CARPLAY buttons \(bars.buttons.allElementsBoundByIndex.map(\.label))")
-            }
-            sleep(12)
+        let bars = XCUIApplication(bundleIdentifier: "com.apple.CarPlayTemplateUIHost")
+        func snapCar(_ name: String) {
+            guard XCUIScreen.screens.count > 1, let screen = XCUIScreen.screens.last else { return }
+            let shot = XCTAttachment(screenshot: screen.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+            print("CARPLAY \(name): \(bars.buttons.allElementsBoundByIndex.map(\.label))")
+        }
+        snapCar("P1 CarPlay, gathering")
+        sleep(10)
+        snapCar("P2 CarPlay, driving")
+        sleep(12)
+        snapCar("P3 CarPlay, driving on")
+
+        let report = bars.buttons["CPSMapButton1"].firstMatch
+        if report.exists {
+            report.tap()
+            sleep(2)
+            snapCar("P4 CarPlay, report")
+            let police = bars.buttons["Police"].firstMatch
+            if police.exists { police.tap() }
+            sleep(2)
+            snapCar("P5 CarPlay, reported")
+        }
+        // Directions started on the phone show in the car too (in practice the car has no button for them).
+        let navigate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Navigate to'")).firstMatch
+        if navigate.waitForExistence(timeout: 3) {
+            navigate.tap()
+            sleep(15)
+            snapCar("P6 CarPlay, directions")
+        }
+        let whole = bars.buttons["CPSMapButton4"].firstMatch
+        if whole.exists {
+            whole.tap()
+            sleep(5)
+            snapCar("P7 CarPlay, whole convoy")
         }
     }
 
