@@ -95,7 +95,8 @@ jobs:
             -derivedDataPath ../DerivedData \
             -resultBundlePath ../Screenshots.xcresult \
             -retry-tests-on-failure -test-iterations 3 \
-            -skip-testing:KarteUITests/ScreenshotTests/testDrivingVideo | tee ../ui-tests.log
+            -skip-testing:KarteUITests/ScreenshotTests/testDrivingVideo \
+            -skip-testing:KarteUITests/ScreenshotTests/testCarPlayScreen | tee ../ui-tests.log
 
       # A short film of a practice drive, to check the cars and the camera move smoothly.
       # The simulator has no graphics card, so it may look a little less smooth than a phone.
@@ -125,6 +126,13 @@ jobs:
             ls -la driving.mp4 || true
           fi
 
+      # The real CarPlay screen, on the simulator's car display. Never fails the build.
+      - name: Try to photograph the CarPlay screen
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: bash .github/scripts/carplay-pictures.sh "$UDID" "$PWD/screenshots"
+
       - name: Show why the screen tests failed
         if: failure()
         run: |
@@ -142,6 +150,14 @@ jobs:
             while IFS=$'\t' read -r file name; do
               clean=$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-F-]{36}//')
               mv "screenshots/$file" "screenshots/$clean" || true
+            done
+          fi
+          if [ -d CarPlay.xcresult ]; then
+            mkdir -p carplay
+            xcrun xcresulttool export attachments --path CarPlay.xcresult --output-path carplay || true
+            jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' carplay/manifest.json |
+            while IFS=$'\t' read -r file name; do
+              case "$name" in P*) mv "carplay/$file" "screenshots/$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-F-]{36}//')" || true ;; esac
             done
           fi
           ls -la screenshots
@@ -162,7 +178,8 @@ jobs:
           TARGET: ${{ github.ref == 'refs/heads/master' && 'screenshots' || 'screenshots-preview' }}
         run: |
           cd screenshots
-          rm -f manifest.json
+          # Only the pictures and the film: a failed test also leaves notes here.
+          find . -type f ! -name '*.png' ! -name '*.mp4' ! -name carplay-log.txt -delete
           {
             echo "# iPhone screenshots"
             echo

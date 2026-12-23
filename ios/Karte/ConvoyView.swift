@@ -115,6 +115,7 @@ struct ConvoyView: View {
         .onAppear {
             // Starts while a live convoy is still joining too, so sharing begins even if you leave this screen first.
             if ConvoySession.shared.wantsLocation() { location.start() }
+            nav.shown(on: .phone)
         }
         // Sharing carries on after this screen closes, until the convoy ends (see MyLocation).
         // Ending the convoy switches location off straight away.
@@ -125,8 +126,8 @@ struct ConvoyView: View {
         .onChange(of: state.myCarId) { _, carId in
             if carId != nil && !state.isEnded { location.start() }
         }
-        // Directions end when you leave this screen.
-        .onDisappear { nav.stop() }
+        // Directions end when you leave this screen, unless they're on the car's too.
+        .onDisappear { nav.gone(from: .phone) }
     }
 
     private func quickCall(_ text: String) {

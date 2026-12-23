@@ -156,6 +156,65 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// The real CarPlay screen, on the simulator's car display (.github/scripts/carplay-pictures.sh connects
+    /// it first). CarPlay's home screen and its bars belong to apps of Apple's own, looked for by name here.
+    func testCarPlayScreen() {
+        joinPracticeDrive()
+        for id in ["com.apple.CarPlayApp", "com.apple.CarPlay", "com.apple.CarPlayTemplateUIHost"] {
+            let car = XCUIApplication(bundleIdentifier: id)
+            print("CARPLAY \(id) state \(car.state.rawValue)")
+            guard car.state != .notRunning, car.state != .unknown else { continue }
+            let icon = car.icons["Karte"].firstMatch
+            print("CARPLAY \(id) Karte icon \(icon.exists)")
+            if icon.exists { icon.tap(); sleep(5) }
+        }
+        for step in 1...4 {
+            for (n, screen) in XCUIScreen.screens.enumerated() {
+                let shot = XCTAttachment(screenshot: screen.screenshot())
+                shot.name = "P\(step) CarPlay screen \(n)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            let bars = XCUIApplication(bundleIdentifier: "com.apple.CarPlayTemplateUIHost")
+            if bars.state == .runningForeground {
+                print("CARPLAY buttons \(bars.buttons.allElementsBoundByIndex.map(\.label))")
+            }
+            sleep(12)
+        }
+    }
+
+    /// The widget and the lock screen's look at a drive, in light and dark (LockScreenPreview).
+    func testLockScreenPieces() {
+        app.launchEnvironment["KARTE_WIDGET_PREVIEW"] = "1"
+        app.launch()
+        sleep(1)
+        snap("W1 Lock screen pieces")
+        app.terminate()
+        app.launchEnvironment["KARTE_DARK"] = "1"
+        app.launch()
+        sleep(1)
+        snap("W2 Lock screen pieces, dark")
+    }
+
+    /// The convoy on the real lock screen and in the Dynamic Island.
+    func testConvoyOnLockScreen() {
+        joinPracticeDrive()
+        sleep(14) // everyone checks in and the convoy sets off
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        snap("W3 Dynamic Island")
+        // Apple gives tests no lock button; this one is in XCUIDevice but not in its public list.
+        let lock = NSSelectorFromString("pressLockButton")
+        guard XCUIDevice.shared.responds(to: lock) else { return }
+        XCUIDevice.shared.perform(lock)
+        sleep(2)
+        XCUIDevice.shared.perform(lock) // wakes it, still locked
+        sleep(3)
+        snap("W4 Lock screen")
+        XCUIDevice.shared.press(.home) // open again for the next test
+        sleep(1)
+    }
+
     /// Driving for a while with nothing tapped, while the iPhone build films the screen (iphone.yml),
     /// to check the cars and the camera move smoothly. Skipped in the main screenshot run.
     func testDrivingVideo() {

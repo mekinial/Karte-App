@@ -57,6 +57,11 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     private var labelsHidden: Bool?
     private var directionsShown: [CLLocationCoordinate2D] = []
     private var userMovedAt = Date.distantPast
+    /// The car screen's choice: true follows your own car with the road ahead, false the whole convoy.
+    /// Nil, on the phone: the whole convoy, and your car while directions are on.
+    var followMe: Bool? {
+        didSet { motion.followMe = followMe == true }
+    }
 
     // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
     private let motion = MapMotion()
@@ -304,7 +309,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     @objc private func tick() {
         guard let state, style != nil, let map, map.bounds.width > 0 else { return }
         let now = Self.now()
-        let following = guidance.active && guidance.me != nil
+        let following = guidance.active && guidance.me != nil && followMe != false
+        motion.viewHeight = Double(map.bounds.height - padding.top - padding.bottom)
         let frame = motion.frame(state: state, nowMs: now, withCamera: !following)
         let meters = frame.meters
         if meters != drawnFrame {

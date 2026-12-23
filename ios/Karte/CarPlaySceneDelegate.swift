@@ -1,10 +1,14 @@
 import CarPlay
+import Combine
+import CoreLocation
 import Shared
 import UIKit
 
-/// The CarPlay screen. As a navigation app it draws its own view (the convoy map, CarPlayMapView.swift)
-/// under a map template that holds the buttons. Nothing here needs reading or typing while driving.
-final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+/// The CarPlay screen, laid out as in Waze (and as on Android Auto): the road ahead of you on Karte's own
+/// map (CarPlayMapView.swift), CarPlay's turn card and arrival bar while directions are on
+/// (CarPlayDirections.swift), one Report button, and how the convoy is doing always in view.
+/// Nothing here needs reading or typing while driving.
+final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPMapTemplateDelegate {
     private var scene: CPTemplateApplicationScene?
     private var interfaceController: CPInterfaceController?
     private var carWindow: CPWindow?
@@ -20,6 +24,15 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var templateUp = false
     /// Whether "No convoy running" was said yet, and if it named your next meet.
     private var toldNextMeet: Bool?
+    private var directions: CarPlayDirections?
+    private var guidance = TurnByTurn.Guidance()
+    private var guidanceWatcher: AnyCancellable?
+    /// The map follows your own car (Waze's way), or shows the whole convoy.
+    private var followMe = true
+    private var report: CPGridTemplate?
+    private var reportTimer: Task<Void, Never>?
+    /// Start convoy was tapped here: sharing your location starts once the convoy has your car.
+    private var startedHere = false
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -34,7 +47,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         window.rootViewController = map
 
         let template = CPMapTemplate()
+        template.mapDelegate = self
+        // The convoy's status is in the bar and Report on the map: both stay in view.
+        template.automaticallyHidesNavigationBar = false
+        template.hidesButtonsWithNavigationBar = false
         mapTemplate = template
+        directions = CarPlayDirections(template: template)
         interfaceController.setRootTemplate(template, animated: false) { [weak self] _, _ in
             guard let self else { return }
             self.templateUp = true
@@ -45,6 +63,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         watcher = CarIdle.shared.watch { [weak self] state in
             DispatchQueue.main.async { self?.apply(state) }
         }
+        TurnByTurn.shared.shown(on: .car)
+        guidanceWatcher = TurnByTurn.shared.$guidance.receive(on: DispatchQueue.main).sink { [weak self] guidance in
+            self?.guide(guidance)
+        }
     }
 
     func templateApplicationScene(
@@ -54,6 +76,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     ) {
         watcher?.cancel()
         watcher = nil
+        guidanceWatcher = nil
+        directions?.cancel()
+        directions = nil
+        TurnByTurn.shared.gone(from: .car)
+        reportTimer?.cancel()
+        reportTimer = nil
+        report = nil
         self.interfaceController = nil
         carWindow = nil
         map = nil
@@ -64,21 +93,46 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         templateUp = false
         toldNextMeet = nil
         alerts = CarAlerts()
+        guidance = TurnByTurn.Guidance()
+        followMe = true
+        startedHere = false
     }
 
     private func apply(_ state: ConvoyState) {
         shown = state
         map?.update(state)
+        shareLocation()
         updateButtons(state)
         guard templateUp else { return }
+        mapTemplate?.guidanceBackgroundColor = Self.color(state.tone)
+        directions?.show(guidance, state: state)
+        // The report grid covers the map: it gives way when a car ahead stops suddenly, or the drive is over.
+        if report != nil, state.suddenStopAhead != nil || state.phase != .driving { closeReport() }
         if let alert = alerts.next(state: state, now: Int64(ProcessInfo.processInfo.systemUptime * 1000)) {
             present(alert)
         }
         // CarPlay has no status card, so it's said when the car connects, and once your next meet has loaded.
         if state.isIdle && toldNextMeet != state.hasNextMeet {
             toldNextMeet = state.hasNextMeet
-            present(CarAlert(key: "idle", title: state.statusTitle, text: state.statusDetail, urgent: false))
+            say(state.statusTitle, state.statusDetail)
         }
+    }
+
+    private func guide(_ new: TurnByTurn.Guidance) {
+        let old = guidance
+        guidance = new
+        guard let state = shown else { return }
+        updateButtons(state)
+        guard templateUp else { return }
+        directions?.show(new, state: state)
+        if let problem = new.problem, problem != old.problem { say("No directions", problem) }
+        if new.arrived && !old.arrived { say(new.instruction, state.nextTargetName) }
+    }
+
+    // MARK: Messages
+
+    private func say(_ title: String, _ text: String) {
+        present(CarAlert(key: "say", title: title, text: text, urgent: false))
     }
 
     /// One warning at a time: a new one takes the place of any still showing.
@@ -98,7 +152,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         mapTemplate.present(navigationAlert: CPNavigationAlert(
             titleVariants: [alert.title],
-            subtitleVariants: [alert.text],
+            subtitleVariants: alert.text.isEmpty ? [] : [alert.text],
             image: nil,
             primaryAction: ok,
             secondaryAction: nil,
@@ -106,50 +160,155 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         ), animated: true)
     }
 
-    /// The buttons follow the convoy: waiting at the meeting point, driving, or ended.
+    // MARK: Buttons
+
+    /// The buttons follow the convoy: none yet, waiting at the meeting point, driving, or ended.
+    /// Words in the bar: how the convoy is, and what you do once. Round ones on the map: what you do on the road.
     private func updateButtons(_ state: ConvoyState) {
         guard let mapTemplate else { return }
         let practice = ConvoySession.shared.isPractice()
         let call = GatherCall.shared.shortLabel(state: state)
-        let phase: String
-        if state.isIdle {
-            phase = state.hasNextMeet ? "next-meet" : "idle"
-        } else if state.isEnded {
-            phase = "ended"
-        } else {
-            phase = state.isGathering ? "gather" : "drive"
-        }
-        let key = "\(phase) \(state.amLeader) \(practice) \(call ?? "")"
+        let waiting = state.isGathering && !state.isIdle
+        let driving = state.phase == .driving
+        let navigating = guidance.navigating
+        let canNavigate = !practice && (state.hasNextMeet || waiting || driving)
+        let canFollow = driving && (state.myCar != nil || (navigating && guidance.me != nil))
+        let key = "\(state.phase) \(state.isIdle) \(state.hasNextMeet) \(state.canStart) \(state.shortStatus) \(state.amLeader) "
+            + "\(practice) \(call ?? "") \(navigating) \(guidance.muted) \(canFollow) \(followMe)"
         guard key != shownButtons else { return }
         shownButtons = key
-        let maps = CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() }
-        // A drive with real cars is ended on the phone; a practice one, which may have been started here, here too.
-        let last = practice ? CPBarButton(title: "End") { _ in ConvoySession.shared.endConvoy() } : maps
-        switch phase {
-        case "idle":
-            mapTemplate.leadingNavigationBarButtons = []
-            mapTemplate.trailingNavigationBarButtons = [CPBarButton(title: CarIdle.shared.PRACTICE) { _ in CarIdle.shared.startPractice() }]
-        case "ended", "next-meet":
-            mapTemplate.leadingNavigationBarButtons = []
-            mapTemplate.trailingNavigationBarButtons = [maps]
-        case "gather":
-            var buttons: [CPBarButton] = []
-            if state.amLeader { buttons.append(CPBarButton(title: "Set off") { _ in ConvoySession.shared.setOff() }) }
-            if let call {
-                buttons.append(CPBarButton(title: call) { _ in GatherCall.shared.send() })
-            }
-            mapTemplate.leadingNavigationBarButtons = buttons
-            mapTemplate.trailingNavigationBarButtons = [last]
-        default:
-            mapTemplate.leadingNavigationBarButtons = [
-                CPBarButton(title: "Pulled over") { _ in ConvoySession.shared.sendQuickCall(text: "Pulled over") },
-            ]
-            mapTemplate.trailingNavigationBarButtons = [
-                CPBarButton(title: "Fuel") { _ in ConvoySession.shared.sendQuickCall(text: "Need fuel at the next stop") },
-                last,
-            ]
+
+        var leading: [CPBarButton] = []
+        // How the convoy is; tapped, it says more.
+        if !state.isIdle || state.hasNextMeet {
+            leading.append(CPBarButton(title: state.shortStatus) { [weak self] _ in
+                guard let self, let now = self.shown else { return }
+                self.say(now.statusTitle, now.statusDetail)
+            })
+        }
+        if state.canStart {
+            leading.append(CPBarButton(title: CarIdle.shared.START) { [weak self] _ in self?.startConvoy() })
+        }
+        if waiting && state.amLeader {
+            leading.append(CPBarButton(title: "Set off") { _ in ConvoySession.shared.setOff() })
+        }
+
+        var trailing: [CPBarButton] = []
+        if waiting, let call {
+            trailing.append(CPBarButton(title: call) { [weak self] _ in
+                if let now = self?.shown { self?.say(GatherCall.shared.told(state: now), "") }
+                GatherCall.shared.send()
+            })
+        }
+        if state.isIdle && !state.hasNextMeet {
+            trailing.append(CPBarButton(title: CarIdle.shared.PRACTICE) { _ in CarIdle.shared.startPractice() })
+        } else if practice {
+            // A drive with real cars is ended on the phone; a practice one, which may have been started here, here too.
+            trailing.append(CPBarButton(title: "End") { _ in ConvoySession.shared.endConvoy() })
+        } else if !navigating {
+            trailing.append(CPBarButton(title: "Maps") { [weak self] _ in self?.showDirectionsChoice() })
+        }
+        mapTemplate.leadingNavigationBarButtons = leading
+        mapTemplate.trailingNavigationBarButtons = trailing
+
+        var round: [CPMapButton] = []
+        if driving {
+            round.append(button("exclamationmark.triangle.fill", CarCall.companion.BUTTON) { [weak self] in self?.openReport() })
+        }
+        if navigating {
+            round.append(guidance.muted
+                ? button("speaker.slash.fill", "Sound on") { TurnByTurn.shared.toggleMute() }
+                : button("speaker.wave.2.fill", "Mute") { TurnByTurn.shared.toggleMute() })
+            round.append(button("xmark", "Exit") { TurnByTurn.shared.stop() })
+        } else if canNavigate {
+            round.append(button("location.north.fill", CarIdle.shared.NAVIGATE) { [weak self] in
+                if let now = self?.shown { TurnByTurn.shared.start(targets: now.navigationPoints) }
+            })
+        }
+        if canFollow {
+            round.append(button(followMe ? "car.2.fill" : "location.fill", followMe ? "Whole convoy" : "My car") { [weak self] in
+                guard let self else { return }
+                self.followMe.toggle()
+                self.map?.follow(me: self.followMe)
+                if let now = self.shown { self.updateButtons(now) }
+            })
+        }
+        mapTemplate.mapButtons = round
+    }
+
+    private func button(_ symbol: String, _ label: String, action: @escaping () -> Void) -> CPMapButton {
+        let button = CPMapButton { _ in action() }
+        button.image = CarPlayPictures.mapButton(symbol, label: label)
+        return button
+    }
+
+    /// As the phone's pills and Android Auto's card. Always a strong colour, as the turn's picture is white.
+    private static func color(_ tone: ConvoyTone) -> UIColor {
+        switch tone {
+        case .waiting: return MapInk.ui("#2F6FD6")
+        case .together: return MapInk.ui("#1E7A3C")
+        case .split: return MapInk.ui("#C62828")
+        default: return MapInk.ui("#4A4F55")
         }
     }
+
+    // MARK: Starting your meet
+
+    private func startConvoy() {
+        startedHere = CarIdle.shared.startNextMeet()
+        shareLocation()
+    }
+
+    /// Your location goes to the convoy once it has your car, as when it's started on the phone (ConvoyView).
+    private func shareLocation() {
+        guard startedHere, ConvoySession.shared.wantsLocation() else { return }
+        startedHere = false
+        if CLLocationManager().authorizationStatus == .notDetermined { say("Allow location on your phone", "So the convoy sees your car") }
+        MyLocation.shared.start()
+        if MyLocation.shared.status == .denied { say("Your location is off", "Allow it for Karte on your phone, so the convoy sees you") }
+    }
+
+    // MARK: Report
+
+    /// Big pictures, one tap, and back to the map. It closes by itself when nothing is tapped.
+    private func openReport() {
+        guard let interfaceController, report == nil || interfaceController.topTemplate !== report else { return }
+        let grid = CPGridTemplate(title: CarCall.companion.TITLE, gridButtons: CarCall.entries.map { call in
+            CPGridButton(titleVariants: [call.label], image: CarPlayPictures.call(call)) { [weak self] _ in
+                call.send()
+                self?.closeReport()
+                self?.say(call.told, "")
+            }
+        })
+        report = grid
+        interfaceController.pushTemplate(grid, animated: true, completion: nil)
+        reportTimer?.cancel()
+        reportTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(CarCall.companion.CLOSE_AFTER_MS) * 1_000_000)
+            if !Task.isCancelled { self?.closeReport() }
+        }
+    }
+
+    private func closeReport() {
+        reportTimer?.cancel()
+        reportTimer = nil
+        guard let grid = report else { return }
+        report = nil
+        // The driver may have gone back already.
+        if interfaceController?.topTemplate === grid { interfaceController?.popTemplate(animated: true, completion: nil) }
+    }
+
+    // MARK: Other navigation apps
+
+    /// Another app started navigating in the car: Karte's directions make way, as CarPlay asks.
+    func mapTemplateDidCancelNavigation(_ mapTemplate: CPMapTemplate) {
+        TurnByTurn.shared.stop()
+    }
+
+    /// With another app on the car's screen, the next turn and the convoy's warnings still show as a banner.
+    func mapTemplate(_ mapTemplate: CPMapTemplate, shouldShowNotificationFor maneuver: CPManeuver) -> Bool { true }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, shouldShowNotificationFor navigationAlert: CPNavigationAlert) -> Bool { true }
 
     /// Hands directions to Waze or Google Maps. CarPlay shows one navigation app at a time,
     /// so the convoy view goes to the background until the driver switches back.

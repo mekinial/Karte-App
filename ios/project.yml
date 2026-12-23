@@ -31,6 +31,8 @@ targets:
     platform: iOS
     sources:
       - Karte
+      # The lock screen's pieces, also in the widget extension below.
+      - KarteLockScreen
       # Karte's day and night map styles, shared with the Android app.
       - path: ../app/src/main/assets/map
         buildPhase: resources
@@ -39,6 +41,8 @@ targets:
       properties:
         CFBundleDisplayName: Karte
         UILaunchScreen: {}
+        # The convoy on the lock screen and in the Dynamic Island (ConvoyLive.swift).
+        NSSupportsLiveActivities: true
         # Portrait and sideways (many phones sit sideways in a car mount); not upside down.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -74,6 +78,9 @@ targets:
       properties:
         # CarPlay navigation apps need Apple's approval before this works on a real car.
         com.apple.developer.carplay-maps: true
+        # Hands your next meets to the widget (NextMeets.swift).
+        com.apple.security.application-groups:
+          - group.com.mekinial.karte
     settings:
       base:
         # Placeholder id: change it before applying for CarPlay or publishing.
@@ -83,6 +90,7 @@ targets:
     dependencies:
       - framework: ../shared/build/XCFrameworks/debug/Shared.xcframework
         embed: false
+      - target: KarteWidgets
       - sdk: CarPlay.framework
       - package: Ferrostar
         product: FerrostarCore
@@ -92,6 +100,34 @@ targets:
     scheme:
       testTargets:
         - KarteUITests
+  # The widget with your next meet, and what a running convoy looks like on the lock screen.
+  KarteWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - KarteWidgets
+      - KarteLockScreen
+    info:
+      path: KarteWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Karte
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: KarteWidgets/KarteWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.mekinial.karte
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mekinial.karte.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
   KarteUITests:
     type: bundle.ui-testing
     platform: iOS
