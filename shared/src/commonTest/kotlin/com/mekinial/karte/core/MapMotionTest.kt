@@ -1,6 +1,9 @@
 package com.mekinial.karte.core
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -147,5 +150,98 @@ class MapMotionTest {
         assertTrue(camera.zoom in 9.0..12.0, "about 18 km across: ${camera.zoom}")
         // No meet either: Singapore, not the whole world.
         assertEquals(10.5, assertNotNull(MapMotion().frame(CarIdle.stateFor(null), 0).camera).zoom)
+    }
+
+    /** Two cars [gap] metres apart at [speed] m/s, 60 frames a second, an update a second; [look] sees every frame. */
+    private fun convoy(motion: MapMotion, seconds: Int, speed: Double = 25.0, gap: Double = 80.0, look: (MapMotion.Frame) -> Unit) {
+        var s = state()
+        for (frame in 0..seconds * 60) {
+            val at = 2000 + speed * frame / 60
+            if (frame % 60 == 0) s = state(Car("a", "Aisha", at, speed * 3.6), Car("b", "Ben", at - gap, speed * 3.6))
+            look(motion.frame(s, frame * 1000L / 60))
+        }
+    }
+
+    @Test
+    fun theLongLinesAreRedrawnOnlyWhenTheirEndsHaveVisiblyMoved() {
+        var ahead = 0
+        var driven = 0
+        var cars = 0
+        convoy(MapMotion(), 60) {
+            if (it.drawAhead) ahead++
+            if (it.drawDriven) driven++
+            if (it.drawCars) cars++
+        }
+        // 3,601 frames at 90 km/h: each line used to be handed to the map on every one of them.
+        assertTrue(ahead in 5..240, "ahead $ahead times")
+        assertTrue(driven in 5..360, "driven $driven times")
+        assertTrue(cars > 3000, "the cars still glide: $cars")
+    }
+
+    @Test
+    fun noRoadShowsBareBetweenTheLines() {
+        // What the map shows: the lines as last handed over, against where the cars are now.
+        var driven = 0.0
+        var from = 0.0
+        var to = 0.0
+        var ahead = 0.0
+        for (gap in listOf(0.0, 80.0, 900.0)) convoy(MapMotion(), 20, gap = gap) { f ->
+            val front = f.meters.values.max()
+            val tail = f.meters.values.min()
+            if (f.drawDriven) driven = tail
+            if (f.drawConvoy) { from = tail; to = front }
+            if (f.drawAhead) ahead = front
+            // A line may end short of its car, or run past it, by less than half a car on the screen (about 10 points zoomed out).
+            val camera = assertNotNull(f.camera)
+            val slack = 7 * 40_075_000 * cos(camera.center.lat * PI / 180) / 512 / 2.0.pow(camera.zoom)
+            for ((name, end, car) in listOf(Triple("driven", driven, tail), Triple("from", from, tail), Triple("to", to, front))) {
+                assertTrue(abs(end - car) < slack, "$name is ${end - car} m from its car, of $slack")
+            }
+            assertTrue(ahead <= front + slack && ahead >= tail - slack, "ahead starts at $ahead, cars $tail to $front")
+            assertTrue(ahead <= to + 1e-6, "the convoy's line reaches the road ahead")
+            assertTrue(from <= driven + slack, "between the driven road and the convoy only what the last car hides")
+        }
+    }
+
+    @Test
+    fun onceStoppedNothingIsDrawnAgain() {
+        val motion = MapMotion()
+        convoy(motion, 10) {}
+        val stopped = state(Car("a", "Aisha", 2250.0, 0.0), Car("b", "Ben", 2170.0, 0.0))
+        var camera: MapMotion.Camera? = null
+        var moves = 0
+        for (frame in 0..60 * 60) {
+            val f = motion.frame(stopped, 10_100 + frame * 1000L / 60)
+            val next = assertNotNull(f.camera)
+            if (MapMotion.isVisibleMove(camera, next)) { camera = next; if (frame > 40 * 60) moves++ }
+            if (frame > 10 * 60) assertTrue(!f.drawCars && !f.drawDriven && !f.drawConvoy && !f.drawAhead, "frame $frame")
+        }
+        assertEquals(0, moves, "the map rests at a red light")
+    }
+
+    @Test
+    fun aNewStyleOrNewLabelsAreDrawnStraightAway() {
+        val motion = MapMotion()
+        val s = state(Car("a", "Aisha", 2250.0, 0.0))
+        assertTrue(motion.frame(s, 0).let { it.drawCars && it.drawAhead && it.drawDriven && it.drawConvoy })
+        assertTrue(motion.frame(s, 16).let { !it.drawCars && !it.drawAhead })
+        motion.redrawCars()
+        assertTrue(motion.frame(s, 32).let { it.drawCars && !it.drawAhead })
+        motion.redrawAll()
+        assertTrue(motion.frame(s, 48).let { it.drawCars && it.drawAhead && it.drawDriven && it.drawConvoy })
+        // Setting off, or an end: the lines change at once.
+        assertTrue(motion.frame(s.copy(phase = ConvoyPhase.ENDED), 64).let { it.drawCars && it.drawAhead && it.drawDriven && it.drawConvoy })
+    }
+
+    @Test
+    fun onlyMovesThatShowMoveTheMap() {
+        val at = MapMotion.Camera(LatLng(1.3, 103.8), 16.0, 50.0, 90.0)
+        assertTrue(MapMotion.isVisibleMove(null, at))
+        assertTrue(!MapMotion.isVisibleMove(at, at.copy(center = LatLng(1.3000005, 103.8)))) // 5 cm
+        assertTrue(MapMotion.isVisibleMove(at, at.copy(center = LatLng(1.30001, 103.8)))) // 1 m
+        assertTrue(!MapMotion.isVisibleMove(at.copy(heading = 359.995), at.copy(heading = 0.005)))
+        assertTrue(MapMotion.isVisibleMove(at, at.copy(heading = 91.0)))
+        assertTrue(MapMotion.isVisibleMove(at, at.copy(heading = null)))
+        assertTrue(MapMotion.isVisibleMove(at, at.copy(zoom = 16.01)))
     }
 }

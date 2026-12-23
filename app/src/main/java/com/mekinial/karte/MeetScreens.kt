@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
@@ -56,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.text.style.TextOverflow
 import com.mekinial.karte.core.ConvoySession
+import com.mekinial.karte.core.ConvoyState
 import com.mekinial.karte.core.Meet
 import com.mekinial.karte.core.MeetLinks
 import com.mekinial.karte.core.MeetStore
@@ -71,7 +74,9 @@ private fun whenText(meet: Meet): String =
 @Composable
 fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy: () -> Unit, onPastDrives: () -> Unit = {}) {
     val meets by MeetStore.meets.collectAsStateWithLifecycle()
-    val convoy by ConvoySession.state.collectAsStateWithLifecycle()
+    // Only its title and status: the list would otherwise be worked out again every time a car moves.
+    val running by remember { ConvoySession.state.map(::runningConvoy).distinctUntilChanged() }
+        .collectAsStateWithLifecycle(runningConvoy(ConvoySession.current()))
     val account by MeetStore.account.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
     if (account.needsProfile) {
@@ -118,8 +123,8 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
                     AccountBar(account) { editing = true }
                 }
                 // The way back to a convoy that is still running (and sharing your location).
-                if (!convoy.isEnded && ConvoySession.isAnyRunning()) {
-                    item(key = "running-convoy") { RunningConvoyCard(convoy.title, convoy.statusTitle, onOpenConvoy) }
+                running?.let { (title, status) ->
+                    item(key = "running-convoy") { RunningConvoyCard(title, status, onOpenConvoy) }
                 }
                 if (interrupted != null) {
                     item(key = "interrupted-convoy") {
@@ -435,6 +440,10 @@ private fun AnswerButton(
         OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) { Text(text, maxLines = 1) }
     }
 }
+
+/** The title and status of the convoy that is running (and sharing your location), or null. */
+private fun runningConvoy(convoy: ConvoyState): Pair<String, String>? =
+    if (!convoy.isEnded && ConvoySession.isAnyRunning()) convoy.title to convoy.statusTitle else null
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable

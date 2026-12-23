@@ -42,8 +42,10 @@ data class Meet(
     val spotsLeft: Int get() = (maxCars - going.size).coerceAtLeast(0)
     val isFull: Boolean get() = spotsLeft == 0
 
-    val route: Route
-        get() = Route(path.ifEmpty { ScenicRoutes.orderedPlaces(meetingPoint.location, stops.map { it.location }, via, destination.location) })
+    // Kept once worked out: the lists and maps ask for it over and over, and a long one has thousands of points and its corners to find.
+    val route: Route by lazy {
+        Route(path.ifEmpty { ScenicRoutes.orderedPlaces(meetingPoint.location, stops.map { it.location }, via, destination.location) })
+    }
 
     /** The meeting point, each stop and the finish, for markers on the route map. */
     val routeMarkers: List<RouteMarker> get() = routeMarkersFor(meetingPoint, stops, destination)

@@ -59,6 +59,9 @@ import kotlin.math.roundToInt
 internal const val LIGHT_STYLE = "asset://map/karte-day.json"
 internal const val DARK_STYLE = "asset://map/karte-night.json"
 
+/** The map moves at most this often: 60 to 75 times a second on a 120 to 144 Hz screen, every refresh on 60 and 90 Hz ones. */
+private const val MIN_FRAME_NANOS = 10_500_000L
+
 private const val DRIVEN_SOURCE = "karte-driven"
 private const val AHEAD_SOURCE = "karte-ahead"
 private const val CONVOY_SOURCE = "karte-convoy"
@@ -415,7 +418,9 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
     // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
     private val motion = MapMotion()
     private var state: ConvoyState? = null
-    private var drawnMeters: Map<String, Double>? = null
+    private var bendsShown: List<List<LatLng>>? = null
+    private var togetherShown: Boolean? = null
+    private var lastFrame = 0L
     private var drawnCamera: MapMotion.Camera? = null
     private var running = false
     // Zoom buttons (the car screen): levels closer (or, below 0, further) than the camera would choose, eased in.
@@ -425,12 +430,17 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
     private val frames = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            tick()
             Choreographer.getInstance().postFrameCallback(this)
+            // On a 120 Hz screen every other refresh: 60 moves a second look just as smooth on a map, for half
+            // the work and heat. Touches and the rest of the screen keep the full rate.
+            if (frameTimeNanos - lastFrame < MIN_FRAME_NANOS) return
+            lastFrame = frameTimeNanos
+            tick()
         }
     }
 
     fun insets(topPx: Int, bottomPx: Int, leftPx: Int = 0, rightPx: Int = 0) {
+        if (topPx != top || bottomPx != bottom || leftPx != left || rightPx != right) drawnCamera = null // the same view, in another part of the screen
         top = topPx
         bottom = bottomPx
         left = leftPx
@@ -488,6 +498,11 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         map.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
             style = loaded
             labelsHidden = null
+            togetherShown = null
+            bendsShown = null
+            markersShown = null
+            navShown = null
+            motion.redrawAll()
             // No fade-in when labels are placed: the cars and their names are redrawn every frame, and a
             // name fading in from nothing each time could stay invisible (seen on the car screen).
             loaded.transition = TransitionOptions(300, 0, false)
@@ -633,10 +648,20 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         this.state = state
         // The driven, convoy and ahead lines end at the cars, so they are drawn with them (tick).
         motion.update(state, SystemClock.uptimeMillis())
-        style.getSourceAs<GeoJsonSource>(BENDS_SOURCE)?.setGeoJson(linesGeoJson(state.bendLines))
+        // Only what changed: every hand-over makes the map work, and a state comes in every second or so.
+        val bends = state.bendLines
+        if (bendsShown != bends) {
+            bendsShown = bends
+            style.getSourceAs<GeoJsonSource>(BENDS_SOURCE)?.setGeoJson(linesGeoJson(bends))
+        }
         val together = state.isTogether
-        style.getLayer("karte-convoy")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
-        style.getLayer("karte-convoy-glow")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD))
+        if (togetherShown != together) {
+            togetherShown = together
+            val line = PropertyFactory.lineColor(if (together) MapColors.ROUTE else MapColors.SPREAD)
+            style.getLayer("karte-convoy")?.setProperties(line)
+            style.getLayer("karte-convoy-glow")?.setProperties(line)
+            style.getLayer("karte-convoy-casing")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE_CASING else MapColors.SPREAD_CASING))
+        }
         // On the road, shop, building and water names go, so road names, the route and the cars stand out.
         val calm = DrivingMap.hidesLabels(state.phase)
         if (labelsHidden != calm) {
@@ -652,7 +677,6 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
                 PropertyFactory.fillOpacity(if (calm) DrivingMap.FLAT_BUILDINGS_OPACITY_DRIVING.toFloat() else 1f),
             )
         }
-        style.getLayer("karte-convoy-casing")?.setProperties(PropertyFactory.lineColor(if (together) MapColors.ROUTE_CASING else MapColors.SPREAD_CASING))
         val markers = state.mapMarkers
         if (markersShown != markers) {
             markersShown = markers
@@ -662,7 +686,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
             navShown = guide.line
             style.getSourceAs<GeoJsonSource>(NAV_SOURCE)?.setGeoJson(line(guide.line))
         }
-        drawnMeters = null // redraw the cars on the next frame, with the new state's colours and labels
+        motion.redrawCars() // on the next frame, with the new state's colours and labels, and where you are now
     }
 
     /**
@@ -683,13 +707,10 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         val following = guide.active && me != null && followMe != false
         motion.viewHeight = ((map.height - top - bottom) / density).toDouble()
         val frame = motion.frame(state, now, withCamera = !following)
-        if (frame.meters != drawnMeters) {
-            drawnMeters = frame.meters
-            style.getSourceAs<GeoJsonSource>(DRIVEN_SOURCE)?.setGeoJson(line(frame.drivenLine))
-            style.getSourceAs<GeoJsonSource>(AHEAD_SOURCE)?.setGeoJson(line(frame.aheadLine))
-            style.getSourceAs<GeoJsonSource>(CONVOY_SOURCE)?.setGeoJson(line(frame.convoyLine))
-            drawCars(state, frame.meters, style)
-        }
+        if (frame.drawDriven) style.getSourceAs<GeoJsonSource>(DRIVEN_SOURCE)?.setGeoJson(line(frame.drivenLine))
+        if (frame.drawAhead) style.getSourceAs<GeoJsonSource>(AHEAD_SOURCE)?.setGeoJson(line(frame.aheadLine))
+        if (frame.drawConvoy) style.getSourceAs<GeoJsonSource>(CONVOY_SOURCE)?.setGeoJson(line(frame.convoyLine))
+        if (frame.drawCars) drawCars(state, frame.meters, style)
 
         // Follow the middle of the convoy, facing the way it drives, unless you just moved the map;
         // then glide back from wherever you left it.
@@ -708,7 +729,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
             frame.camera
         }
         val camera = chosen?.let { it.copy(zoom = it.zoom + shownZoomOffset) }
-        if (camera == null || camera == drawnCamera) return
+        if (camera == null || !MapMotion.isVisibleMove(drawnCamera, camera)) return
         drawnCamera = camera
         val position = CameraPosition.Builder()
             .target(org.maplibre.android.geometry.LatLng(camera.center.lat, camera.center.lng))

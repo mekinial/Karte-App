@@ -77,7 +77,7 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
         val w = with(density) { maxWidth.roundToPx() }
         val h = with(density) { height.roundToPx() }
-        val pictureKey = "${meet.id}|${meet.path.size}|${meet.stops.size}|$dark|$w|$h"
+        val pictureKey = "${meet.id}|${meet.route.lengthMeters}|${meet.stops.size}|$dark|$w|$h"
         var picture by remember(pictureKey) { mutableStateOf(previews.get(pictureKey)) }
         var live by remember(pictureKey) { mutableStateOf(snapshotsWork == false) }
         DisposableEffect(pictureKey, live) {

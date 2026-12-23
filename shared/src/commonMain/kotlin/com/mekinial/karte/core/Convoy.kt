@@ -420,54 +420,56 @@ data class ConvoyState(
      * you're in the bunch, otherwise the front car. It hangs under the back car of the bunch, where
      * the road is clear of the other badges; the others get "". By car id.
      */
-    val mapLabels: Map<String, String>
-        get() {
-            val labels = HashMap<String, String>()
-            val hidden = mapHiddenIds
-            val bunch = ArrayList<Car>()
-            fun finish() {
-                if (bunch.isEmpty()) return
-                val named = bunch.firstOrNull { it.id == myCarId } ?: bunch.first()
-                bunch.forEach { labels[it.id] = "" }
-                // On the back car the map still draws (a stacked car isn't drawn).
-                labels[(bunch.lastOrNull { it.id !in hidden } ?: bunch.last()).id] = mapLabel(named) + if (bunch.size > 1) " +${bunch.size - 1}" else ""
-                bunch.clear()
-            }
-            for (car in cars.sortedByDescending { it.metersAlongRoute }) {
-                // A car without signal is labelled on its own, so "seen 3 min ago" always shows; so is
-                // one off the route, which isn't drawn beside the others.
-                if (isFaded(car.id) || car.offRoute != null) {
-                    labels[car.id] = mapLabel(car)
-                    continue
-                }
-                val last = bunch.lastOrNull()
-                if (last != null && last.metersAlongRoute - car.metersAlongRoute > BUNCH_METERS) finish()
-                bunch.add(car)
-            }
-            finish()
-            return labels
+    val mapLabels: Map<String, String> by lazy { findMapLabels() } // once per state: the maps ask on every frame
+
+    private fun findMapLabels(): Map<String, String> {
+        val labels = HashMap<String, String>()
+        val hidden = mapHiddenIds
+        val bunch = ArrayList<Car>()
+        fun finish() {
+            if (bunch.isEmpty()) return
+            val named = bunch.firstOrNull { it.id == myCarId } ?: bunch.first()
+            bunch.forEach { labels[it.id] = "" }
+            // On the back car the map still draws (a stacked car isn't drawn).
+            labels[(bunch.lastOrNull { it.id !in hidden } ?: bunch.last()).id] = mapLabel(named) + if (bunch.size > 1) " +${bunch.size - 1}" else ""
+            bunch.clear()
         }
+        for (car in cars.sortedByDescending { it.metersAlongRoute }) {
+            // A car without signal is labelled on its own, so "seen 3 min ago" always shows; so is
+            // one off the route, which isn't drawn beside the others.
+            if (isFaded(car.id) || car.offRoute != null) {
+                labels[car.id] = mapLabel(car)
+                continue
+            }
+            val last = bunch.lastOrNull()
+            if (last != null && last.metersAlongRoute - car.metersAlongRoute > BUNCH_METERS) finish()
+            bunch.add(car)
+        }
+        finish()
+        return labels
+    }
 
     /**
      * Cars practically on top of the car ahead (within [STACK_METERS], as at the meeting point)
      * that the map leaves out, so six cars in one car park draw as one badge labelled "+5", not a
      * pile of rings. Your car, and any car cut off or out of signal, is always drawn.
      */
-    val mapHiddenIds: Set<String>
-        get() {
-            val hidden = HashSet<String>()
-            var shown: Car? = null
-            val special = cutOffIds + signalLostIds + setOfNotNull(myCarId)
-            for (car in cars.sortedByDescending { it.metersAlongRoute }) {
-                val anchor = shown
-                if (anchor != null && car.id !in special && car.offRoute == null && anchor.metersAlongRoute - car.metersAlongRoute <= STACK_METERS) {
-                    hidden += car.id
-                } else {
-                    shown = car
-                }
+    val mapHiddenIds: Set<String> by lazy { findMapHiddenIds() }
+
+    private fun findMapHiddenIds(): Set<String> {
+        val hidden = HashSet<String>()
+        var shown: Car? = null
+        val special = cutOffIds + signalLostIds + setOfNotNull(myCarId)
+        for (car in cars.sortedByDescending { it.metersAlongRoute }) {
+            val anchor = shown
+            if (anchor != null && car.id !in special && car.offRoute == null && anchor.metersAlongRoute - car.metersAlongRoute <= STACK_METERS) {
+                hidden += car.id
+            } else {
+                shown = car
             }
-            return hidden
         }
+        return hidden
+    }
 
     /**
      * Arrows along the road ahead, for maps that can't space them along a line by themselves

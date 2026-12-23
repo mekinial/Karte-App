@@ -66,8 +66,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
     private let motion = MapMotion()
     private var link: CADisplayLink?
-    /// Where the cars were last drawn; nil when they (and the lines) have to be drawn again, also with no cars.
-    private var drawnFrame: [String: KotlinDouble]?
+    private var bendsShown: [[LatLng]]?
+    private var togetherShown: Bool?
     private var drawnCamera: MapMotion.Camera?
 
     func attach(_ map: MLNMapView, dark: Bool) {
@@ -98,13 +98,13 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         images.removeAll()
         markersShown = nil
         directionsShown = []
-        drawnFrame = nil
         map.styleURL = MapInk.styleURL(dark: value)
     }
 
     func setPadding(_ value: UIEdgeInsets) {
         guard value != padding, let map else { return }
         padding = value
+        drawnCamera = nil // the same view, but in a different part of the screen
         map.setContentInset(value, animated: false, completionHandler: nil)
     }
 
@@ -113,6 +113,11 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         self.style = style
         labelsHidden = nil
+        togetherShown = nil
+        bendsShown = nil
+        markersShown = nil
+        directionsShown = []
+        motion.redrawAll()
         // No fade-in when labels are placed: the cars and their names are redrawn every frame while the
         // camera follows them, and a name fading in from nothing each time can stay invisible (seen on
         // the CarPlay screen once the map zooms with speed). As on Android (RoadMap3D.kt).
@@ -261,14 +266,21 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
         // The driven, convoy and ahead lines end at the cars, so they are drawn with them (tick).
         motion.update(state: state, nowMs: Self.now())
-        source("karte-bends")?.shape = MapInk.lines(state.bendLines)
+        // Only what changed: every hand-over makes the map work, and a state comes in every second or so.
+        let bends = state.bendLines
+        if bendsShown != bends {
+            bendsShown = bends
+            source("karte-bends")?.shape = MapInk.lines(bends)
+        }
         let together = state.isTogether
-        (style.layer(withIdentifier: "karte-convoy") as? MLNLineStyleLayer)?.lineColor =
-            NSExpression(forConstantValue: MapInk.ui(together ? MapInk.route : MapInk.spread))
-        (style.layer(withIdentifier: "karte-convoy-casing") as? MLNLineStyleLayer)?.lineColor =
-            NSExpression(forConstantValue: MapInk.ui(together ? MapInk.routeCasing : MapInk.spreadCasing))
-        (style.layer(withIdentifier: "karte-convoy-glow") as? MLNLineStyleLayer)?.lineColor =
-            NSExpression(forConstantValue: MapInk.ui(together ? MapInk.route : MapInk.spread))
+        if togetherShown != together {
+            togetherShown = together
+            let line = NSExpression(forConstantValue: MapInk.ui(together ? MapInk.route : MapInk.spread))
+            (style.layer(withIdentifier: "karte-convoy") as? MLNLineStyleLayer)?.lineColor = line
+            (style.layer(withIdentifier: "karte-convoy-glow") as? MLNLineStyleLayer)?.lineColor = line
+            (style.layer(withIdentifier: "karte-convoy-casing") as? MLNLineStyleLayer)?.lineColor =
+                NSExpression(forConstantValue: MapInk.ui(together ? MapInk.routeCasing : MapInk.spreadCasing))
+        }
         // On the road, shop, building and water names go, so road names, the route and the cars stand out.
         let calm = DrivingMap.shared.hidesLabels(phase: state.phase)
         if labelsHidden != calm {
@@ -294,7 +306,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
             directionsShown = guidance.line
             source("karte-directions")?.shape = MapInk.line(guidance.line)
         }
-        drawnFrame = nil // redraw the cars on the next frame, with the new state's colours and labels
+        motion.redrawCars() // on the next frame, with the new state's colours and labels, and where you are now
     }
 
     private func same(_ a: [CLLocationCoordinate2D], _ b: [CLLocationCoordinate2D]) -> Bool {
@@ -312,14 +324,11 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let following = guidance.active && guidance.me != nil && followMe != false
         motion.viewHeight = Double(map.bounds.height - padding.top - padding.bottom)
         let frame = motion.frame(state: state, nowMs: now, withCamera: !following)
-        let meters = frame.meters
-        if meters != drawnFrame {
-            drawnFrame = meters
-            source("karte-driven")?.shape = MapInk.line(frame.drivenLine.map(MapInk.coordinate))
-            source("karte-ahead")?.shape = MapInk.line(frame.aheadLine.map(MapInk.coordinate))
-            source("karte-convoy")?.shape = MapInk.line(frame.convoyLine.map(MapInk.coordinate))
-            drawCars(state, meters)
-        }
+        // Every point handed over crosses from Kotlin to Swift to the map, so only the lines that moved.
+        if frame.drawDriven { source("karte-driven")?.shape = MapInk.line(frame.drivenLine.map(MapInk.coordinate)) }
+        if frame.drawAhead { source("karte-ahead")?.shape = MapInk.line(frame.aheadLine.map(MapInk.coordinate)) }
+        if frame.drawConvoy { source("karte-convoy")?.shape = MapInk.line(frame.convoyLine.map(MapInk.coordinate)) }
+        if frame.drawCars { drawCars(state, frame.meters) }
         moveCamera(frame, following: following, now: now)
     }
 
@@ -410,7 +419,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         } else {
             camera = frame.camera
         }
-        guard let camera, camera != drawnCamera else { return }
+        guard let camera, MapMotion.companion.isVisibleMove(from: drawnCamera, to: camera) else { return }
         drawnCamera = camera
         let center = CLLocationCoordinate2D(latitude: camera.center.lat, longitude: camera.center.lng)
         let pitch = CGFloat(camera.pitch)
