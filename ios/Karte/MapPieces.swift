@@ -354,8 +354,9 @@ enum MapInk {
 
 /// A small map of a meet's route with its markers, for the meet list and the meet page. It can't be
 /// moved, and taps go through to the row or page that holds it. It's a still picture, drawn once in the
-/// background, as on Android: a live map in every row makes a list stutter. Where a picture can't be
-/// made (no network, say), a small live map takes its place.
+/// background and kept (RoutePictureFiles), as on Android: a live map in every row makes a list stutter.
+/// Until it's ready the route is sketched without the map. Where a picture can't be made, a small live
+/// map takes its place.
 struct RoutePreview: View {
     let meet: Meet
     let height: CGFloat
@@ -370,6 +371,7 @@ struct RoutePreview: View {
             ZStack {
                 if let image = result?.image ?? RoutePictures.shared.ready(key) {
                     Image(uiImage: image).resizable().scaledToFill()
+                        .overlay(alignment: .bottomTrailing) { MapCredit() }
                 } else if result != nil {
                     PreviewMap(
                         points: meet.route.points.map(MapInk.coordinate),
@@ -378,7 +380,7 @@ struct RoutePreview: View {
                         dark: scheme == .dark
                     )
                 } else {
-                    Color(uiColor: .secondarySystemFill)
+                    RouteSketch(meet: meet)
                 }
             }
             .frame(width: size.width, height: height)
@@ -393,6 +395,47 @@ struct RoutePreview: View {
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Map of the route")
+    }
+}
+
+/// The credit the map's makers ask for, small and in the corner, as on Android's pictures: MapLibre's own runs right across the route.
+private struct MapCredit: View {
+    var body: some View {
+        Text(verbatim: "© OpenFreeMap / OpenMapTiles / OpenStreetMap")
+            .font(.system(size: 7))
+            .foregroundStyle(.primary.opacity(0.75))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color(uiColor: .systemBackground).opacity(0.6), in: Capsule())
+            .padding(4)
+    }
+}
+
+/// The shape of the route on a plain background, for while its map isn't there (RouteSketch on Android).
+private struct RouteSketch: View {
+    let meet: Meet
+
+    var body: some View {
+        Canvas { context, size in
+            let points = meet.route.points.map(MapInk.coordinate)
+            guard let box = MapInk.bounds(points) else { return }
+            // A degree of longitude is shorter than one of latitude, except at the equator.
+            let narrow = cos((box.sw.latitude + box.ne.latitude) / 2 * .pi / 180)
+            let w: Double = (box.ne.longitude - box.sw.longitude) * narrow
+            let h: Double = box.ne.latitude - box.sw.latitude
+            let width = Double(size.width), height = Double(size.height), pad = 24.0
+            let scale: Double = min((width - 2 * pad) / max(w, 1e-6), (height - 2 * pad) / max(h, 1e-6))
+            let left: Double = (width - w * scale) / 2
+            let top: Double = (height - h * scale) / 2
+            var path = Path()
+            path.addLines(points.map { point -> CGPoint in
+                let x: Double = left + (point.longitude - box.sw.longitude) * narrow * scale
+                let y: Double = top + (box.ne.latitude - point.latitude) * scale
+                return CGPoint(x: x, y: y)
+            })
+            context.stroke(path, with: .color(Brand.green), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        }
+        .background(Color(uiColor: .secondarySystemFill))
     }
 }
 
@@ -418,20 +461,26 @@ private final class RoutePictures {
         if let image = ready(key) { return image }
         guard work else { return nil }
         if let task = underWay[key] { return await task.value }
-        let task = Task { await RouteSnapshot(meet, size: size, dark: dark).draw() }
+        let task = Task { await savedOrDrawn(key, of: meet, size: size, dark: dark) }
         underWay[key] = task
         let image = await task.value
         underWay[key] = nil
-        guard let image else { return nil }
+        if let image { kept.setObject(image, forKey: key as NSString) }
+        return image
+    }
+
+    private func savedOrDrawn(_ key: String, of meet: Meet, size: CGSize, dark: Bool) async -> UIImage? {
+        if let image = await RoutePictureFiles.shared.saved(meetId: meet.id, key: key, scale: UIScreen.main.scale) { return image }
+        guard let image = await RouteSnapshot(meet, size: size, dark: dark).draw() else { return nil }
         if Self.looksEmpty(image) {
             work = false
             return nil
         }
-        kept.setObject(image, forKey: key as NSString)
+        await RoutePictureFiles.shared.keep(image, meetId: meet.id, key: key)
         return image
     }
 
-    /// True when a picture is one flat colour or see-through all over its middle, apart from the credit in its corner.
+    /// True when a picture is one flat colour or see-through all over its middle.
     private static func looksEmpty(_ image: UIImage) -> Bool {
         guard let cg = image.cgImage else { return true }
         let side = 24
@@ -468,7 +517,8 @@ private final class RouteSnapshot: NSObject, MLNMapSnapshotterDelegate {
         bends = meet.route.bendLines
         markers = meet.routeMarkers
         let options = MLNMapSnapshotOptions(styleURL: MapInk.styleURL(dark: dark), camera: MLNMapCamera(), size: size)
-        options.showsLogo = false // the map credit stays: OpenStreetMap asks for it
+        options.showsLogo = false
+        options.showsAttribution = false // MapCredit shows it instead
         if let box = MapInk.bounds(points) {
             // Room round the route: for a pin at the top and half of one at the sides.
             let lat = (box.ne.latitude - box.sw.latitude) / max(size.height - 52, 20)

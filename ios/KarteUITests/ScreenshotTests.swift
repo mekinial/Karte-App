@@ -40,10 +40,11 @@ final class ScreenshotTests: XCTestCase {
 
     func testMainScreens() {
         app.launch()
+        sleep(8) // the still maps of the routes take a moment here (D1 shows their sketches first)
         snap("01 Meet list")
 
         app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
-        sleep(1)
+        sleep(6)
         snap("02 Meet page")
         app.swipeUp()
         snap("03 Meet page, lower")
