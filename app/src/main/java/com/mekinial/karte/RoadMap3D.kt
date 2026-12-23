@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.Choreographer
+import android.util.DisplayMetrics
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import kotlin.math.roundToInt
 
 /**
  * The convoy on a tilted 3D road map: MapLibre (open source) drawing OpenFreeMap's vector tiles,
@@ -234,9 +236,15 @@ internal fun zoomWidth(width: Float): Expression = Expression.interpolate(
     Expression.stop(18, width * 1.9f),
 )
 
+/**
+ * Notes on the picture how sharp it was drawn. The map sizes icons by this note, and without it takes
+ * the phone screen's own sharpness, which on a car screen (usually less sharp) made the cars and markers far too small.
+ */
+internal fun Bitmap.drawnAt(density: Float): Bitmap = apply { this.density = (density * DisplayMetrics.DENSITY_DEFAULT).roundToInt() }
+
 /** Icons for the meeting point, stops and finish: an emoji on a white disc with a soft shadow. */
 internal fun markerImages(density: Float): Map<String, Bitmap> =
-    MarkerKind.entries.associate { "marker-${it.name}" to markerBitmap(markerEmoji(it), density) }
+    MarkerKind.entries.associate { "marker-${it.name}" to markerBitmap(markerEmoji(it), density).drawnAt(density) }
 
 internal fun addMarkerImages(style: Style, density: Float) {
     markerImages(density).forEach { (name, bmp) -> style.addImage(name, bmp) }
@@ -376,6 +384,8 @@ private fun line(points: List<LatLng>): FeatureCollection = FeatureCollection.fr
  * [carSize] scales the cars, their names and the markers: the car screen is read from further away.
  */
 internal class MapHolder(private val dark: Boolean, private val density: Float, private val carSize: Float = 1f) {
+    /** Cars and markers are drawn with enough detail for the size they're shown at, so enlarging them doesn't blur them. */
+    private val detail = density * carSize
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
@@ -494,10 +504,10 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         addBuildings3D(style, dark)
         addLandmarks(style, dark)
         listOf(DRIVEN_SOURCE, BENDS_SOURCE, AHEAD_SOURCE, CONVOY_SOURCE, MARKERS_SOURCE, CARS_SOURCE, NAV_SOURCE).forEach { style.addSource(GeoJsonSource(it)) }
-        style.addImage("route-arrow", arrowBitmap(density))
-        style.addImage("car-pointer", pointerBitmap(density), true)
-        style.addImage("me-puck", puckBitmap(density))
-        addMarkerImages(style, density)
+        style.addImage("route-arrow", arrowBitmap(density).drawnAt(density))
+        style.addImage("car-pointer", pointerBitmap(detail).drawnAt(detail), true)
+        style.addImage("me-puck", puckBitmap(detail).drawnAt(detail))
+        addMarkerImages(style, detail)
 
         // Road already driven by every car: thin and faded, so the eye goes to what's ahead.
         style.addLayer(
@@ -771,14 +781,14 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
             MapColors.QUIET -> CarIcons.RingStyle.DASHED
             else -> CarIcons.RingStyle.PLAIN
         }
-        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, ring?.let { android.graphics.Color.parseColor(it) }, density, ringStyle))
+        if (badges.add(name)) style.addImage(name, CarIcons.mapIcon(look, ring?.let { android.graphics.Color.parseColor(it) }, detail, ringStyle).drawnAt(detail))
         return name
     }
 
     /** The image name for a badge, drawing it the first time it's needed. */
     private fun badge(style: Style, color: String, initial: String, big: Boolean): String {
         val name = "badge-$color-$initial-$big"
-        if (badges.add(name)) style.addImage(name, badgeBitmap(android.graphics.Color.parseColor(color), initial, big, density))
+        if (badges.add(name)) style.addImage(name, badgeBitmap(android.graphics.Color.parseColor(color), initial, big, detail).drawnAt(detail))
         return name
     }
 }
