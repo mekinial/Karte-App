@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="8dp"
+    android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+    <ImageView
+        android:id="@+id/widget_badge"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/badge_quiet"
+        android:contentDescription="@null"
+        android:padding="8dp"
+        android:src="@drawable/ic_stat_karte" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="@color/widget_title"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            tools:text="Together · 3rd of 6" />
+
+        <TextView
+            android:id="@+id/widget_line"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/widget_description"
+            android:textColor="@color/widget_line"
+            android:textSize="14sp"
+            tools:text="Sunday run" />
+    </LinearLayout>
+</LinearLayout>

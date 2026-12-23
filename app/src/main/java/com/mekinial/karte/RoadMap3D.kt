@@ -392,6 +392,16 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
     private var baseLogoLeft = 0
     private val badges = HashSet<String>()
 
+    /**
+     * The car screen's choice: true follows your own car with the road ahead, false the whole convoy.
+     * Null, on the phone: the whole convoy, and your car while directions are on.
+     */
+    var followMe: Boolean? = null
+        set(value) {
+            field = value
+            motion.followMe = value == true
+        }
+
     // Smooth motion: the cars and camera are redrawn on every screen refresh (see tick).
     private val motion = MapMotion()
     private var state: ConvoyState? = null
@@ -660,7 +670,8 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         shownZoomOffset += (zoomOffset - shownZoomOffset) * step
         if (kotlin.math.abs(zoomOffset - shownZoomOffset) < 0.001) shownZoomOffset = zoomOffset
         val me = guide.me
-        val following = guide.active && me != null
+        val following = guide.active && me != null && followMe != false
+        motion.viewHeight = ((map.height - top - bottom) / density).toDouble()
         val frame = motion.frame(state, now, withCamera = !following)
         if (frame.meters != drawnMeters) {
             drawnMeters = frame.meters

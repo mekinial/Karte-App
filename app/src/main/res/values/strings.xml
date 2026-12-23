@@ -2,4 +2,5 @@
 <resources>
     <!-- Working name only; pick the real name before launch -->
     <string name="app_name">Karte</string>
+    <string name="widget_description">Your convoy, or your next meet</string>
 </resources>

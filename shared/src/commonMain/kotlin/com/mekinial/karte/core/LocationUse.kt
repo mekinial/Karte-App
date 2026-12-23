@@ -13,6 +13,8 @@ enum class LocationUse {
 }
 
 object LocationNotice {
+    private const val SHARING = "Sharing your location"
+
     /** After arriving, directions (and their GPS) stop by themselves this much later. */
     const val ARRIVED_STOP_MS = 120_000L
 
@@ -58,19 +60,24 @@ object LocationNotice {
     }
 
     /**
-     * How the convoy is doing, for the notification: "Convoy together", "1 car cut off". No distances,
-     * which would redraw it every second.
+     * How the convoy is doing, for the notification: "Together · 3rd of 6", "1 car cut off". It shows on
+     * the lock screen, so it names nobody.
      */
-    fun convoyNow(state: ConvoyState): String = when {
-        state.reconnecting -> "No signal"
-        state.cars.isEmpty() -> "Joining the convoy"
-        state.isGathering -> "Gathering, ${state.headCount}"
-        else -> state.statusTitle
+    fun convoyNow(state: ConvoyState): String =
+        if (state.cars.isEmpty() && !state.reconnecting) "Joining the convoy" else state.lockLine
+
+    /** For the few letters Android shows beside the clock: "350 m" to the turn, "Split", "3rd". Null: only the icon. */
+    fun chip(state: ConvoyState, distanceToTurn: String): String? = when {
+        distanceToTurn.isNotBlank() -> distanceToTurn
+        state.tone == ConvoyTone.SPLIT -> "Split"
+        state.tone == ConvoyTone.TOGETHER -> state.myPlace?.substringBefore(" ")
+        else -> null
     }
 
     /**
      * [endLabel] is the notification's button while sharing: "End convoy", or "Leave convoy" (see
-     * [EndConvoyText]); [convoyNow] how the convoy is doing, so it can be checked with Waze in front.
+     * [EndConvoyText]); [convoyNow] how the convoy is doing, so it can be checked with Waze in front;
+     * [nextTurn] "350 m · Turn right onto Raffles Avenue", while Karte's directions are on.
      */
     fun text(
         use: LocationUse,
@@ -78,14 +85,15 @@ object LocationNotice {
         directionsTo: String,
         endLabel: String = EndConvoyText.END_FOR_EVERYONE.button,
         convoyNow: String = "",
+        nextTurn: String = "",
     ): Text = when (use) {
-        LocationUse.SHARING -> Text(
-            "Sharing your location",
-            if (convoyNow.isBlank()) "With $convoyTitle until you end or leave the convoy" else "$convoyNow · $convoyTitle",
-            endLabel,
-        )
+        LocationUse.SHARING -> when {
+            nextTurn.isNotBlank() -> Text(nextTurn, listOf(convoyNow, SHARING).filter { it.isNotBlank() }.joinToString(" · "), endLabel)
+            convoyNow.isBlank() -> Text(SHARING, "With $convoyTitle until you end or leave the convoy", endLabel)
+            else -> Text(convoyNow, "$SHARING · $convoyTitle", endLabel)
+        }
         LocationUse.DIRECTIONS -> Text(
-            if (directionsTo.isBlank()) "Directions" else "Directions to ${directionsTo.trim()}",
+            nextTurn.ifBlank { if (directionsTo.isBlank()) "Directions" else "Directions to ${directionsTo.trim()}" },
             "Your location stays on this phone",
             "Stop directions",
         )

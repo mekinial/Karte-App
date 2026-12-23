@@ -77,6 +77,12 @@ class CarMapSurface(context: Context, mapAllowed: Boolean = true, dark: Boolean 
     /** Back to following the convoy straight away. */
     fun recenter() = map.recenter()
 
+    /** Your own car with the road ahead, or the whole convoy; straight away, also after a pan. */
+    fun follow(me: Boolean) {
+        map.follow(me)
+        map.recenter()
+    }
+
     /** The screen is gone: let the Surface go. */
     fun release() {
         map.stop()

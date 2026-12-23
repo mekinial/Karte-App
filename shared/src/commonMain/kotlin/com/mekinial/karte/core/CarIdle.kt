@@ -26,6 +26,10 @@ object CarIdle {
     /** A meet still counts as your next one this long after its start: people run late. */
     private const val LATE_MS = 3 * 60 * 60_000L
     private val singapore = LatLng(1.2834, 103.8607)
+    /** Start convoy is on the car screen this long before the meet. */
+    private const val START_EARLY_MS = 3 * 60 * 60_000L
+    const val START = "Start convoy"
+    const val NAVIGATE = "Navigate"
     /** A finished convoy stays this long, then the next meet is back. */
     internal const val KEEP_MS = 60_000L
     /** How often to look again by itself: "today" becomes "tomorrow", a meet goes by. */
@@ -53,7 +57,9 @@ object CarIdle {
         if (ConvoySession.isPractice()) ConvoySession.endConvoy()
         val meet = nextMeet(MeetStore.current(), now) { MeetStore.myRsvp(it)?.status == RsvpStatus.GOING }
         val built = last?.takeIf { it.first == meet }?.second ?: stateFor(meet).also { last = meet to it }
-        return if (meet == null) built else built.copy(idleNote = note(meet, now, TimeZone.currentSystemDefault()))
+        if (meet == null) return built
+        val canStart = canStart(meet, now)
+        return built.copy(idleNote = note(meet, now, TimeZone.currentSystemDefault(), canStart), canStart = canStart)
     }
 
     /**
@@ -77,6 +83,21 @@ object CarIdle {
         }
     }
 
+    /**
+     * Starts (or joins) your next meet's convoy from the car screen, as Start convoy on the phone does.
+     * False when there's none to start by now.
+     */
+    fun startNextMeet(): Boolean {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val meet = nextMeet(MeetStore.current(), now) { MeetStore.myRsvp(it)?.status == RsvpStatus.GOING } ?: return false
+        if (!canStart(meet, now)) return false
+        ConvoySession.startConvoy(meet)
+        return true
+    }
+
+    /** Not days ahead by a stray tap, and not from a copy saved without a connection. */
+    internal fun canStart(meet: Meet, now: Long): Boolean = !meet.savedCopy && meet.startsAtEpochMs - now < START_EARLY_MS
+
     /** Starts the practice convoy, when the driver asks for it on the car screen. */
     fun startPractice() {
         ConvoySession.startConvoy(MeetStore.current().firstOrNull { it.demo } ?: SampleMeets.sundayRun(Clock.System.now().toEpochMilliseconds()))
@@ -98,7 +119,11 @@ object CarIdle {
         }
 
     /** "Next: Sunrise run, tomorrow 7 am. Start it on your phone." */
-    internal fun note(meet: Meet, now: Long, zone: TimeZone): String {
+    internal fun note(meet: Meet, now: Long, zone: TimeZone, canStart: Boolean = false): String =
+        "Next: ${meet.title}, ${whenText(meet, now, zone)}." + if (canStart) "" else " Start it on your phone."
+
+    /** "today 7 am", "tomorrow 7 am", "Sat 9 Jan 7 am". */
+    internal fun whenText(meet: Meet, now: Long, zone: TimeZone): String {
         val at = Instant.fromEpochMilliseconds(meet.startsAtEpochMs).toLocalDateTime(zone)
         val today = Instant.fromEpochMilliseconds(now).toLocalDateTime(zone).date
         val day = when (at.date) {
@@ -106,6 +131,6 @@ object CarIdle {
             today.plus(1, DateTimeUnit.DAY) -> "tomorrow"
             else -> "${at.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${at.day} ${at.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}"
         }
-        return "Next: ${meet.title}, $day ${StartTimes.label(at.hour * 60 + at.minute)}. Start it on your phone."
+        return "$day ${StartTimes.label(at.hour * 60 + at.minute)}"
     }
 }

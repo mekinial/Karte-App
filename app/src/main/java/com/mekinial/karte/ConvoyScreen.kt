@@ -102,9 +102,11 @@ fun ConvoyScreen(onBack: () -> Unit) {
     // In-app directions need your location even when you're only watching the convoy. They keep going
     // with the screen off (LocationShareService), sharing nothing when you're only watching.
     val navigate = rememberNavigateAction { TurnByTurn.start(context, state.navigationPoints, LocationNotice.directionsTarget(state)) }
-    // Directions end with the convoy, and when you leave this screen.
-    LaunchedEffect(state.isEnded) { if (state.isEnded) TurnByTurn.stop() }
-    DisposableEffect(Unit) { onDispose { TurnByTurn.stop() } }
+    // Directions end with the convoy, and when you leave this screen (unless the car is showing them).
+    DisposableEffect(Unit) {
+        TurnByTurn.shownOn(TurnByTurn.Viewer.PHONE)
+        onDispose { TurnByTurn.goneFrom(TurnByTurn.Viewer.PHONE) }
+    }
 
     // Sat-nav layout: the 3D map fills the screen, the convoy's status floats on top,
     // and the controls sit in a panel at the bottom within thumb reach.

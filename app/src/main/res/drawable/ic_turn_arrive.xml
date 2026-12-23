@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Arriving, or the way to the start of the route: a pin -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2C7.86,2 4.5,5.36 4.5,9.5 4.5,15 12,22 12,22s7.5,-7 7.5,-12.5C19.5,5.36 16.14,2 12,2zM12,12.5a3,3 0,1 1,0 -6 3,3 0,0 1,0 6z" />
+</vector>

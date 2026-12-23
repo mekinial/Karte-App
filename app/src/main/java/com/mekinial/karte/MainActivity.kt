@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         MeetStore.load(System.currentTimeMillis())
         MeetStore.connect() // signs in as a guest the first time, then loads shared meets
         WarningVoice.start(this) // says the driving warnings of whatever convoy runs
+        KarteWidget.watch(this)
         // Keeps this phone's meet reminders in step with your answers.
         lifecycleScope.launch { MeetStore.meets.collect { MeetReminders.sync(applicationContext) } }
         if (savedInstanceState == null) {
@@ -94,7 +95,8 @@ class MainActivity : ComponentActivity() {
     /** Invite links look like karte://meet/<id>?t=<token>; the location notification opens the convoy. */
     private fun openFromLink(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_CONVOY) {
-            screen = PhoneScreen.Convoy
+            // From an old notification or widget there may be none any more.
+            screen = if (ConvoySession.wasStarted()) PhoneScreen.Convoy else PhoneScreen.Meets
             return
         }
         val uri = intent?.data ?: return

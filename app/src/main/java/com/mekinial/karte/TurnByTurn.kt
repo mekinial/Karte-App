@@ -12,6 +12,7 @@ import com.mekinial.karte.core.LatLng
 import com.mekinial.karte.core.LocationNotice
 import com.mekinial.karte.core.NavPoint
 import com.mekinial.karte.core.RouteStart
+import com.mekinial.karte.core.Turn
 import com.mekinial.karte.core.TurnByTurnText
 import com.stadiamaps.ferrostar.core.AndroidTtsObserver
 import com.stadiamaps.ferrostar.core.CorrectiveAction
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -44,8 +46,6 @@ import okhttp3.OkHttpClient
 import uniffi.ferrostar.CourseFiltering
 import uniffi.ferrostar.DeviationKind
 import uniffi.ferrostar.GeographicCoordinate
-import uniffi.ferrostar.ManeuverModifier
-import uniffi.ferrostar.ManeuverType
 import uniffi.ferrostar.NavigationControllerConfig
 import uniffi.ferrostar.RouteDeviation
 import uniffi.ferrostar.RouteDeviationTracking
@@ -93,11 +93,14 @@ object TurnByTurn {
         /** The road after, when the next turn comes quickly. */
         val then: String? = null,
         /** An arrow for the next turn. */
-        val arrow: String = "↑",
+        val turn: Turn = Turn.STRAIGHT,
         /** "350 m" to the next turn. */
         val distanceToTurn: String = "",
+        val metersToTurn: Double? = null,
         /** "12.4 km · 18 min" to go. */
         val remaining: String = "",
+        val metersLeft: Double? = null,
+        val secondsLeft: Double? = null,
         /** Where the directions lead, for the map. */
         val line: List<LatLng> = emptyList(),
         /** Your position on the road, and the way you're heading. */
@@ -112,6 +115,10 @@ object TurnByTurn {
     ) {
         /** Directions are on (or loading), so GPS fixes must keep coming with the screen off. */
         val needsLocation: Boolean get() = LocationNotice.directionsNeedLocation(active, arrived, problem)
+        val arrow: String get() = turn.arrow
+
+        /** There's a next turn to show. */
+        val hasTurn: Boolean get() = needsLocation && !loading && instruction.isNotBlank()
     }
 
     private val _guidance = MutableStateFlow(Guidance())
@@ -185,7 +192,8 @@ object TurnByTurn {
         // Directions end with the convoy, also with the screen off (the convoy screen isn't watching then).
         endJob?.cancel()
         endJob = scope.launch {
-            ConvoySession.state.first { it.isEnded }
+            // One that was already over (directions to your next meet, from the car) doesn't count.
+            ConvoySession.state.dropWhile { it.isEnded }.first { it.isEnded }
             stop()
         }
         job = scope.launch {
@@ -232,6 +240,21 @@ object TurnByTurn {
         core?.stopNavigation()
         speech?.stopAndClearQueue()
         _guidance.value = Guidance(muted = _guidance.value.muted)
+    }
+
+    /** The screens showing the directions: the phone's convoy screen, and the car's. */
+    private val viewers = HashSet<Viewer>()
+
+    enum class Viewer { PHONE, CAR }
+
+    fun shownOn(viewer: Viewer) {
+        viewers += viewer
+    }
+
+    /** Directions end when the last screen showing them is gone, so leaving the phone's doesn't stop the car's. */
+    fun goneFrom(viewer: Viewer) {
+        viewers -= viewer
+        if (viewers.isEmpty()) stop()
     }
 
     fun setMuted(muted: Boolean) {
@@ -343,15 +366,20 @@ object TurnByTurn {
                 val fix = location?.last?.let { LatLng(it.coordinates.lat, it.coordinates.lng) }
                 if (!offRoute && fix != null) start.onRoute(line, fix)
                 val toStart = if (offRoute && fix != null) start.metersToStart(line, fix) else null
+                val metersLeft = trip.progress.distanceRemaining
+                val secondsLeft = trip.progress.durationRemaining
                 val remaining = "${TurnByTurnText.distance(trip.progress.distanceRemaining)} · ${TurnByTurnText.duration(trip.progress.durationRemaining)}"
                 val me = LatLng(snapped.coordinates.lat, snapped.coordinates.lng)
                 val heading = snapped.courseOverGround?.degrees?.toDouble()
                 if (toStart != null) Guidance(
                     active = true,
                     instruction = TurnByTurnText.TO_START,
-                    arrow = "◎",
+                    turn = Turn.TO_START,
                     distanceToTurn = TurnByTurnText.distance(toStart),
+                    metersToTurn = toStart,
                     remaining = remaining,
+                    metersLeft = metersLeft,
+                    secondsLeft = secondsLeft,
                     line = line,
                     me = me,
                     heading = heading,
@@ -361,8 +389,10 @@ object TurnByTurn {
                 else if (offRoute) Guidance(
                     active = true,
                     instruction = TurnByTurnText.OFF_ROUTE,
-                    arrow = "↺",
+                    turn = Turn.OFF_ROUTE,
                     remaining = remaining,
+                    metersLeft = metersLeft,
+                    secondsLeft = secondsLeft,
                     line = line,
                     me = me,
                     heading = heading,
@@ -374,9 +404,12 @@ object TurnByTurn {
                     active = true,
                     instruction = instruction,
                     then = visual?.secondaryContent?.text?.let(TurnByTurnText::clean)?.takeIf { it.isNotBlank() },
-                    arrow = arrow(primary?.maneuverType, primary?.maneuverModifier),
+                    turn = Turn.of(primary?.maneuverType?.name, primary?.maneuverModifier?.name),
                     distanceToTurn = TurnByTurnText.distance(trip.progress.distanceToNextManeuver),
+                    metersToTurn = trip.progress.distanceToNextManeuver,
                     remaining = remaining,
+                    metersLeft = metersLeft,
+                    secondsLeft = secondsLeft,
                     line = line,
                     me = me,
                     heading = heading,
@@ -392,25 +425,9 @@ object TurnByTurn {
                     delay(LocationNotice.ARRIVED_STOP_MS)
                     if (mine == session) stop()
                 }
-                Guidance(active = true, arrived = true, instruction = "You've arrived", arrow = "◎", line = line, muted = muted, to = to)
+                Guidance(active = true, arrived = true, instruction = "You've arrived", turn = Turn.ARRIVE, line = line, muted = muted, to = to)
             }
             is TripState.Idle -> _guidance.value
-        }
-    }
-
-    /** An arrow for the turn. Plain characters, so they work in every font. */
-    private fun arrow(type: ManeuverType?, modifier: ManeuverModifier?): String = when {
-        type == ManeuverType.ARRIVE -> "◎"
-        type == ManeuverType.ROUNDABOUT || type == ManeuverType.ROTARY || type == ManeuverType.ROUNDABOUT_TURN -> "↻"
-        else -> when (modifier) {
-            ManeuverModifier.LEFT -> "←"
-            ManeuverModifier.SLIGHT_LEFT -> "↖"
-            ManeuverModifier.SHARP_LEFT -> "↙"
-            ManeuverModifier.RIGHT -> "→"
-            ManeuverModifier.SLIGHT_RIGHT -> "↗"
-            ManeuverModifier.SHARP_RIGHT -> "↘"
-            ManeuverModifier.U_TURN -> "↶"
-            else -> "↑"
         }
     }
 

@@ -1,0 +1,127 @@
+package com.mekinial.karte.core
+
+import kotlinx.datetime.TimeZone
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CarAndLockScreenTest {
+    private val hour = 60 * 60_000L
+    private val now = 1_800_000_000_000L // Friday 15 January 2027, 4 pm in Singapore
+    private val zone = TimeZone.of("Asia/Singapore")
+    private fun meet(id: String, startsAt: Long) = SampleMeets.sundayRun(startsAt).copy(id = id, title = "Run $id", demo = false)
+
+    // A straight road due east.
+    private val route = Route(listOf(LatLng(1.30, 103.60), LatLng(1.30, 103.90)))
+    private val driving = ConvoyState(
+        route,
+        listOf(Car("a", "Aisha", 7300.0, 60.0), Car("me", "Kai", 7000.0, 60.0), Car("d", "Dev", 6800.0, 60.0)),
+        600.0,
+        title = "Sunday run",
+        myCarId = "me",
+        leaderCarId = "a",
+    )
+    private val split = driving.copy(cars = driving.cars.map { if (it.id == "d") it.copy(metersAlongRoute = 4000.0) else it })
+
+    @Test
+    fun theLockScreenSaysHowTheConvoyIsAndNamesNobody() {
+        val states = listOf(
+            driving to "Together · 2nd of 3",
+            split to "1 car cut off",
+            driving.copy(phase = ConvoyPhase.GATHERING, checkedInIds = setOf("a")) to "Gathering · 1 of 3 here",
+            driving.copy(connectionLost = true) to "No signal",
+            split.copy(connectionLost = true) to "No signal",
+            driving.copy(phase = ConvoyPhase.GATHERING, cars = emptyList()) to "Joining",
+            driving.copy(phase = ConvoyPhase.ENDED) to "Convoy ended",
+            driving.copy(cars = driving.cars.map { it.copy(metersAlongRoute = route.lengthMeters) }) to "All arrived",
+            driving.copy(myCarId = null) to "Together",
+        )
+        for ((state, words) in states) {
+            val glance = Glance.ofConvoy(state)
+            assertEquals(words, glance.title)
+            assertEquals("Sunday run", glance.line)
+            for (name in listOf("Aisha", "Dev", "Kai")) assertFalse(name in glance.title + glance.line, glance.title)
+        }
+        assertEquals(ConvoyTone.TOGETHER, driving.tone)
+        assertEquals(ConvoyTone.SPLIT, split.tone)
+        assertEquals(ConvoyTone.QUIET, split.copy(connectionLost = true).tone)
+    }
+
+    @Test
+    fun withNoConvoyItSaysYourNextMeet() {
+        val soon = meet("soon", now + 15 * hour)
+        val glance = Glance.ofMeet(soon, now, zone)
+        assertEquals("Run soon", glance.title)
+        assertEquals("Tomorrow 7 am · ${soon.meetingPoint.name}", glance.line)
+        assertEquals("soon", glance.meetId)
+        assertEquals(soon.startsAtEpochMs, glance.startsAtEpochMs)
+        assertEquals(Glance.NO_MEET, Glance.ofMeet(null, now, zone).title)
+
+        val meets = listOf(meet("later", now + 48 * hour), soon, meet("gone", now - 2 * hour), meet("late", now - hour / 2), meet("maybe", now + hour), SampleMeets.sundayRun(now + hour))
+        assertEquals(listOf("late", "soon", "later"), Glance.nextMeets(meets, now) { it.id != "maybe" }.map { it.id })
+    }
+
+    @Test
+    fun aMeetStartsFromTheCarOnlyCloseToItsTimeAndOnline() {
+        assertTrue(CarIdle.canStart(meet("a", now + 2 * hour), now))
+        assertTrue(CarIdle.canStart(meet("a", now - hour), now))
+        assertFalse(CarIdle.canStart(meet("a", now + 4 * hour), now))
+        assertFalse(CarIdle.canStart(meet("a", now + hour).copy(savedCopy = true), now))
+        assertEquals("Next: Run a, today 5 pm.", CarIdle.note(meet("a", now + hour), now, zone, canStart = true))
+        assertEquals("Next: Run a, today 5 pm. Start it on your phone.", CarIdle.note(meet("a", now + hour), now, zone))
+    }
+
+    @Test
+    fun turnsFromEitherPhonesNames() {
+        assertEquals(Turn.SLIGHT_LEFT, Turn.of("TURN", "SLIGHT_LEFT"))
+        assertEquals(Turn.SLIGHT_LEFT, Turn.of("turn", "slightLeft"))
+        assertEquals(Turn.U_TURN, Turn.of("turn", "uTurn"))
+        assertEquals(Turn.ROUNDABOUT, Turn.of("ROUNDABOUT_TURN", "LEFT"))
+        assertEquals(Turn.ARRIVE, Turn.of("arrive", "right"))
+        assertEquals(Turn.STRAIGHT, Turn.of(null, null))
+    }
+
+    /** Runs the map for a few seconds, so the camera has settled. */
+    private fun camera(followMe: Boolean, state: ConvoyState, height: Double = 400.0): MapMotion.Camera {
+        val motion = MapMotion().also {
+            it.followMe = followMe
+            it.viewHeight = height
+        }
+        var last: MapMotion.Camera? = null
+        for (ms in 0L..6_000L step 50) last = motion.frame(state, ms).camera
+        return last!!
+    }
+
+    @Test
+    fun theCarMapFollowsYouWithTheRoadAhead() {
+        val stopped = split.copy(cars = split.cars.map { it.copy(speedKmh = 0.0) })
+        val mine = camera(true, stopped)
+        val whole = camera(false, stopped)
+        assertTrue(mine.zoom > whole.zoom + 1, "closer than the whole convoy: ${mine.zoom} and ${whole.zoom}")
+        val me = route.pointAt(7000.0)
+        val ahead = distanceMeters(me, mine.center)
+        assertTrue(mine.center.lng > me.lng && ahead in 50.0..300.0, "looks $ahead m up the road")
+        assertTrue(abs(mine.center.lat - me.lat) < 0.0001, "straight up the road")
+        assertTrue(abs(mine.heading!! - 90) < 1)
+        // Faster: further out, so more of the road shows.
+        val fast = camera(true, split.copy(cars = split.cars.map { it.copy(speedKmh = 100.0) }))
+        assertTrue(fast.zoom < mine.zoom - 1)
+    }
+
+    @Test
+    fun watchingOrGatheringTheCarMapShowsEveryone() {
+        for (state in listOf(split.copy(myCarId = null), split.copy(phase = ConvoyPhase.GATHERING))) {
+            assertEquals(camera(false, state), camera(true, state))
+        }
+    }
+
+    @Test
+    fun theFirstSixCallsAreTheOnesNeededMost() {
+        assertEquals(listOf("Police", "Hazard", "Accident", "Roadworks", "Pulled over", "Need fuel"), CarCall.entries.take(6).map { it.label })
+        assertEquals("Police reported to the convoy", CarCall.POLICE.told)
+        assertNull(CarCall.entries.firstOrNull { !it.color.matches(Regex("#[0-9A-F]{6}")) })
+    }
+}

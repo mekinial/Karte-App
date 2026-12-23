@@ -26,6 +26,11 @@ import com.mekinial.karte.core.EndConvoyText
 import com.mekinial.karte.core.GpsFix
 import com.mekinial.karte.core.LocationNotice
 import com.mekinial.karte.core.LocationUse
+import com.mekinial.karte.core.Turn
+import com.mekinial.karte.core.ConvoyState
+import androidx.car.app.notification.CarAppExtender
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -118,7 +123,7 @@ class LocationShareService : Service() {
         val now = currentNotice()
         // Started with startForegroundService, so Android needs startForeground even if nothing needs the
         // location any more by now. Then it says plain "Directions", never "Sharing", and stops at once.
-        if (!enterForeground(now ?: (LocationUse.DIRECTIONS to LocationNotice.text(LocationUse.DIRECTIONS, "", ""))) || now == null) {
+        if (!enterForeground(now ?: Notice(LocationUse.DIRECTIONS, LocationNotice.text(LocationUse.DIRECTIONS, "", ""))) || now == null) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -139,7 +144,10 @@ class LocationShareService : Service() {
             }
             // The notification names the convoy you're sharing with, or where directions lead.
             scope.launch {
-                notices().collect { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(it)) }
+                notices().collect {
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(it))
+                    delay(NOTICE_EVERY_MS)
+                }
             }
             // Ask the GPS for fixes less often while gathering or stopped, to save battery.
             scope.launch {
@@ -169,7 +177,7 @@ class LocationShareService : Service() {
      * permission by now), it still has to be shown once, as a short service that needs no permission,
      * or Android ends the app for not calling startForeground; the caller then stops the service.
      */
-    private fun enterForeground(notice: Pair<LocationUse, LocationNotice.Text>): Boolean {
+    private fun enterForeground(notice: Notice): Boolean {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         return try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(notice), type)
@@ -187,16 +195,26 @@ class LocationShareService : Service() {
         combine(ConvoySession.state, TurnByTurn.guidance) { _, guide -> LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation) }
             .distinctUntilChanged()
 
-    private fun notices(): Flow<Pair<LocationUse, LocationNotice.Text>> =
-        combine(ConvoySession.state, TurnByTurn.guidance) { state, guide ->
-            LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)?.let { it to LocationNotice.text(it, state.title, guide.to, EndConvoyText.forState(state, practice = !ConvoySession.isLive).button, LocationNotice.convoyNow(state)) }
-        }.filterNotNull().distinctUntilChanged()
+    /** What the notification shows. [turn] is null without directions on. */
+    private data class Notice(val use: LocationUse, val words: LocationNotice.Text, val chip: String? = null, val turn: Turn? = null)
 
-    private fun currentNotice(): Pair<LocationUse, LocationNotice.Text>? {
-        val guide = TurnByTurn.guidance.value
-        return LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation)
-            ?.let { val s = ConvoySession.current(); it to LocationNotice.text(it, s.title, guide.to, EndConvoyText.forState(s, practice = !ConvoySession.isLive).button, LocationNotice.convoyNow(s)) }
+    // Conflated: the metres to the next turn change with every fix, and Android drops notifications that change too often.
+    private fun notices(): Flow<Notice> =
+        combine(ConvoySession.state, TurnByTurn.guidance, ::notice).filterNotNull().distinctUntilChanged().conflate()
+
+    private fun notice(state: ConvoyState, guide: TurnByTurn.Guidance): Notice? {
+        val use = LocationNotice.use(ConvoySession.wantsLocation(), guide.needsLocation) ?: return null
+        val turn = if (guide.hasTurn) listOf(guide.distanceToTurn, guide.instruction).filter { it.isNotBlank() }.joinToString(" · ") else ""
+        val end = EndConvoyText.forState(state, practice = !ConvoySession.isLive).button
+        return Notice(
+            use,
+            LocationNotice.text(use, state.title, guide.to, end, LocationNotice.convoyNow(state), turn),
+            if (use == LocationUse.SHARING || guide.hasTurn) LocationNotice.chip(state, if (guide.hasTurn) guide.distanceToTurn else "") else null,
+            guide.turn.takeIf { guide.hasTurn },
+        )
     }
+
+    private fun currentNotice(): Notice? = notice(ConvoySession.current(), TurnByTurn.guidance.value)
 
     @SuppressLint("MissingPermission") // started only once permission is granted
     private fun startUpdates(ms: Long) {
@@ -230,12 +248,26 @@ class LocationShareService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun notification(notice: Pair<LocationUse, LocationNotice.Text>) = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_karte)
-        .setContentTitle(notice.second.title)
-        .setContentText(notice.second.text)
+    /**
+     * Also the lock screen's view of the drive: the next turn and how the convoy is doing. Shown there in
+     * full, as it names no other driver. Android 16 and later keep it at the top, and beside the clock.
+     */
+    private fun notification(notice: Notice) = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(notice.turn?.icon ?: R.drawable.ic_stat_karte)
+        .setContentTitle(notice.words.title)
+        .setContentText(notice.words.text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(notice.words.text))
         .setOngoing(true)
         .setOnlyAlertOnce(true)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setRequestPromotedOngoing(true)
+        .setShortCriticalText(notice.chip)
+        .apply {
+            if (notice.turn == null) return@apply
+            setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            // In the car, the next turn shows while another app has the screen.
+            extend(CarAppExtender.Builder().setImportance(NotificationManager.IMPORTANCE_LOW).setSmallIcon(notice.turn.icon).build())
+        }
         .setContentIntent(
             PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_CONVOY),
@@ -243,8 +275,8 @@ class LocationShareService : Service() {
             ),
         )
         .addAction(
-            0, notice.second.action,
-            if (notice.first == LocationUse.SHARING) {
+            0, notice.words.action,
+            if (notice.use == LocationUse.SHARING) {
                 PendingIntent.getService(
                     this, 1, Intent(this, LocationShareService::class.java).setAction(ACTION_END),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -261,6 +293,7 @@ class LocationShareService : Service() {
     companion object {
         private const val CHANNEL = "convoy_location"
         private const val NOTIFICATION_ID = 7
+        private const val NOTICE_EVERY_MS = 1_500L
         private const val ACTION_END = "com.mekinial.karte.END_CONVOY"
         private const val ACTION_STOP_DIRECTIONS = "com.mekinial.karte.STOP_DIRECTIONS"
 

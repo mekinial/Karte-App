@@ -5,8 +5,19 @@ import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.HandshakeInfo
 import androidx.car.app.model.CarColor
+import androidx.car.app.OnDoneCallback
+import androidx.car.app.model.GridItem
+import androidx.car.app.model.GridTemplate
+import androidx.car.app.navigation.model.Maneuver
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
+import androidx.car.app.testing.navigation.TestNavigationManager
+import com.mekinial.karte.core.CarCall
+import com.mekinial.karte.core.Turn
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.car.app.testing.ScreenController
 import androidx.car.app.testing.TestAppManager
 import androidx.car.app.testing.TestCarContext
@@ -54,6 +65,12 @@ class ConvoyNavScreenTest {
     private val looper = shadowOf(Looper.getMainLooper())
     private lateinit var car: TestCarContext
     private lateinit var controller: ScreenController
+
+    /** The first template, before anything on it has changed: built when the car asks. */
+    private fun redraw() {
+        controller.screen.invalidate()
+        pass(1)
+    }
 
     private fun open(level: Int) {
         car = TestCarContext.createCarContext(RuntimeEnvironment.getApplication())
@@ -104,15 +121,143 @@ class ConvoyNavScreenTest {
         assertTrue(card, card.endsWith("Dev 500 m behind"))
     }
 
+    private val turn = TurnByTurn.Guidance(
+        active = true, instruction = "Turn right onto Raffles Avenue", turn = Turn.RIGHT, distanceToTurn = "350 m", metersToTurn = 352.0,
+        remaining = "12.4 km · 18 min", metersLeft = 12_400.0, secondsLeft = 1080.0, to = "Woodlands waterfront",
+    )
+
     @Test
-    fun withDirectionsOnTheNextTurnComesFirst() {
-        open(5)
-        directions.value = TurnByTurn.Guidance(active = true, instruction = "Turn right onto Raffles Avenue", arrow = "→", distanceToTurn = "350 m")
+    fun onOldCarsTheNextTurnIsText() {
+        open(1)
+        directions.value = turn
         pass(1)
         assertEquals("→ 350 m · Turn right onto Raffles Avenue | ${together.statusDetail}", card)
         show(moved(1500.0))
         assertTrue(card, card.contains("| 1 car cut off: Dev is"))
+        assertEquals(listOf("Report", "Mute", "Exit"), buttons())
     }
+
+    @Test
+    fun theNextTurnIsOnTheCarsOwnCard() {
+        for (level in listOf(5, 6, 7)) {
+            convoy.value = together
+            directions.value = TurnByTurn.Guidance()
+            open(level)
+            redraw()
+            assertEquals(listOf("Report", "Navigate", "Maps"), buttons())
+            directions.value = TurnByTurn.Guidance(active = true, loading = true, to = "Woodlands waterfront")
+            pass(1)
+            assertTrue((templates.last().navigationInfo as RoutingInfo).isLoading)
+            directions.value = turn
+            pass(1)
+            val info = templates.last().navigationInfo as RoutingInfo
+            assertEquals("Turn right onto Raffles Avenue", info.currentStep!!.cue.toString())
+            assertEquals(Maneuver.TYPE_TURN_NORMAL_RIGHT, info.currentStep!!.maneuver!!.type)
+            assertEquals(350.0, info.currentDistance!!.displayDistance, 0.0)
+            val bar = templates.last().destinationTravelEstimate!!
+            assertEquals(12.4, bar.remainingDistance!!.displayDistance, 0.0)
+            assertEquals(1080, bar.remainingTimeSeconds)
+            // The convoy stays in view, naming nobody.
+            assertEquals("Together · 2nd of 3", bar.tripText.toString())
+            show(moved(1500.0))
+            assertEquals("1 car cut off", templates.last().destinationTravelEstimate!!.tripText.toString())
+            assertEquals(CarColor.RED, templates.last().backgroundColor)
+            assertEquals(listOf("Report", "Mute", "Exit"), buttons())
+            directions.value = turn.copy(problem = "Couldn't get directions")
+            pass(1)
+            assertEquals("Couldn't get directions", toasts.last())
+            assertTrue(card, card.startsWith("1 car cut off"))
+            assertEquals(listOf("Report", "Navigate", "Maps"), buttons())
+        }
+    }
+
+    @Test
+    fun everyKindOfTurnCanBeShown() {
+        open(5)
+        for (kind in Turn.entries) {
+            directions.value = turn.copy(turn = kind, instruction = kind.name)
+            pass(1)
+            assertEquals(kind.name, (templates.last().navigationInfo as RoutingInfo).currentStep!!.cue.toString())
+        }
+    }
+
+    @Test
+    fun theMapFollowsYouOrTheConvoy() {
+        open(5)
+        redraw()
+        fun last() = templates.last().mapActionStrip!!.actions.last()
+        val convoyIcon = last().icon
+        last().onClickDelegate!!.sendClick(done)
+        pass(1)
+        assertTrue(last().icon != convoyIcon)
+        last().onClickDelegate!!.sendClick(done)
+        pass(1)
+        assertEquals(convoyIcon, last().icon)
+    }
+
+    @Test
+    fun oneTapTellsTheConvoy() {
+        for (level in listOf(1, 2, 5, 7)) {
+            convoy.value = together
+            open(level)
+            val sent = ArrayList<CarCall>()
+            val report = ScreenController(ReportScreen(car, convoy) { sent += it }).moveToState(Lifecycle.State.RESUMED)
+            val grid = report.screen.onGetTemplate() as GridTemplate
+            val items = grid.singleList!!.items.map { it as GridItem }
+            assertTrue(items.size >= 6)
+            assertEquals(listOf("Police", "Hazard", "Accident", "Roadworks", "Pulled over", "Need fuel"), items.take(6).map { it.title.toString() })
+            items[4].onClickDelegate!!.sendClick(done)
+            pass(1)
+            assertEquals(listOf(CarCall.PULLED_OVER), sent)
+            assertEquals("Told the convoy: pulled over", toasts.last())
+        }
+    }
+
+    @Test
+    fun theCarHearsAboutTheTrip() {
+        open(5)
+        var stopped = 0
+        val navigation = CarNavigation(car, directions) { stopped++ }
+        val manager = car.getCarService(TestNavigationManager::class.java)
+        val scope = MainScope()
+        scope.launch { navigation.run() }
+        pass(1)
+        assertEquals(0, manager.navigationStartedCount)
+        directions.value = TurnByTurn.Guidance(active = true, loading = true, to = "Woodlands waterfront")
+        pass(1)
+        directions.value = turn
+        pass(1)
+        assertEquals(1, manager.navigationStartedCount)
+        val trip = manager.tripsSent.last()
+        assertEquals("Woodlands waterfront", trip.destinations.single().name.toString())
+        assertEquals("Turn right onto Raffles Avenue", trip.steps.single().cue.toString())
+        // Waze or Google Maps starts navigating. (The test car doesn't pass that on, so the callback is called directly.)
+        manager.navigationManagerCallback!!.onStopNavigation()
+        assertEquals(1, stopped)
+        directions.value = TurnByTurn.Guidance()
+        pass(1)
+        directions.value = turn
+        pass(1)
+        assertEquals(2, manager.navigationStartedCount)
+        directions.value = TurnByTurn.Guidance()
+        pass(1)
+        assertEquals(1, manager.navigationEndedCount)
+        navigation.close()
+        scope.cancel()
+    }
+
+    @Test
+    fun yourNextMeetStartsFromTheCarOnlyWhenItsTime() {
+        open(5)
+        val meet = together.copy(cars = emptyList(), phase = ConvoyPhase.GATHERING, idleNote = "Next: Sunday run, tomorrow 7 am.")
+        show(meet)
+        assertEquals(listOf("Navigate", "Maps"), buttons())
+        show(meet.copy(canStart = true))
+        assertEquals(listOf("Start convoy", "Navigate", "Maps"), buttons())
+    }
+
+    private val done = object : OnDoneCallback {}
+    private fun buttons() = templates.last().actionStrip!!.actions.map { it.title.toString() }
 
     @Test
     fun warningsPopUpOnOldAndNewCars() {
@@ -150,7 +295,6 @@ class ConvoyNavScreenTest {
 
     @Test
     fun theButtonsAtTheMeetingPoint() {
-        fun buttons() = templates.last().actionStrip!!.actions.map { it.title.toString() }
         val waiting = together.copy(phase = ConvoyPhase.GATHERING)
         for (level in listOf(1, 5)) {
             convoy.value = together
@@ -160,7 +304,7 @@ class ConvoyNavScreenTest {
             show(waiting.copy(checkedInIds = setOf("me")))
             assertTrue(buttons().toString(), "Running late" !in buttons())
             show(waiting.copy(leaderCarId = "me"))
-            assertEquals(listOf("Set off", "In 5 min"), buttons().take(2))
+            assertEquals(listOf("Set off", "In 5 min", "Navigate", "Maps"), buttons())
         }
     }
 
