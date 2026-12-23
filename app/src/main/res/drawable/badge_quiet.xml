@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind the widget's logo: no convoy, or no signal. White on it has at least 4.5:1. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#5F6368" />
+</shape>

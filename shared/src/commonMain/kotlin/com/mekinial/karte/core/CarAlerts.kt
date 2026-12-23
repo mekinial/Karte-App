@@ -1,7 +1,8 @@
 package com.mekinial.karte.core
 
 /**
- * A pop-up on the car's screen: a short [title], and one line under it. [urgent] ones replace whatever
+ * A pop-up on the car's screen: a short [title] (a small CarPlay screen fits two lines of about ten
+ * letters), and one line under it. [urgent] ones replace whatever
  * is showing. [key] stays the same for the same warning.
  */
 data class CarAlert(val key: String, val title: String, val text: String, val urgent: Boolean) {
@@ -39,12 +40,12 @@ class CarAlerts {
     }
 
     private fun title(note: DriveNote, state: ConvoyState): String = when (note.kind) {
-        DriveNoteKind.SUDDEN_STOP -> "Car stopped suddenly"
+        DriveNoteKind.SUDDEN_STOP -> "Sudden stop"
         DriveNoteKind.SLOW_CAR -> "Slow car ahead"
         DriveNoteKind.CALL -> "From the convoy"
         DriveNoteKind.SPLIT -> state.statusTitle
         DriveNoteKind.REPORT -> state.reportAhead?.let { "${it.report.kind.label} ahead" } ?: "Reported ahead"
-        DriveNoteKind.CAMERA -> "Speed camera ahead"
+        DriveNoteKind.CAMERA -> "Speed camera"
         DriveNoteKind.OFFLINE -> state.statusTitle
     }
 }

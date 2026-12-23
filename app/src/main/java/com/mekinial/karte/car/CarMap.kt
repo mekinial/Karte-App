@@ -46,6 +46,7 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
     private var state: ConvoyState? = null
     private var guide = TurnByTurn.Guidance()
     private var area: Rect? = null
+    private var followMe = true
     private var width = 0
     private var height = 0
 
@@ -67,6 +68,7 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
             presentation = shown
             val mapHolder = MapHolder(dark, shown.context.resources.displayMetrics.density, CAR_SIZE)
             holder = mapHolder
+            mapHolder.followMe = followMe
             val mapView = MapView(shown.context)
             mapView.onCreate(null)
             mapView.addOnDidFailLoadingMapListener { message -> fail("map style didn't load: $message") }
@@ -119,6 +121,12 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
     fun zoom(steps: Double, focusX: Float? = null, focusY: Float? = null) = holder?.zoom(steps, focusX, focusY)
 
     fun recenter() = holder?.recenter()
+
+    /** Your own car with the road ahead, or the whole convoy. */
+    fun follow(me: Boolean) {
+        followMe = me
+        holder?.followMe = me
+    }
 
     /** Stops drawing and lets the Surface go. Safe to call more than once. */
     fun stop() {

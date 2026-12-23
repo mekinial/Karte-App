@@ -4,9 +4,9 @@ import Shared
 import UIKit
 
 /// The CarPlay screen behind the buttons: the same convoy map as the phone (ConvoyMap.swift), in
-/// Karte's own style, with each car in its own shape and colour. It follows the convoy by itself, as
-/// on the phone; CarPlay's bars and buttons sit over its edges, so the convoy is kept in the part
-/// left uncovered (the screen's safe area).
+/// Karte's own style, with each car in its own shape and colour. On the road it follows your own car
+/// with the road ahead, as Waze does, or the whole convoy ([follow]); CarPlay's bars and buttons sit
+/// over its edges, so what matters is kept in the part left uncovered (the screen's safe area).
 final class CarPlayMapViewController: UIViewController {
     private let coordinator = ConvoyMapCoordinator()
     private var state: ConvoyState?
@@ -16,7 +16,9 @@ final class CarPlayMapViewController: UIViewController {
     override func loadView() {
         let dark = traitCollection.userInterfaceStyle != .light // CarPlay is mostly dark; light only when the car asks
         let map = MLNMapView(frame: .zero, styleURL: MapInk.styleURL(dark: dark))
+        coordinator.followMe = true
         coordinator.attach(map, dark: dark)
+        map.logoView.isHidden = true // it slid under the round buttons; the map credit (i) stays
         view = map
     }
 
@@ -37,6 +39,12 @@ final class CarPlayMapViewController: UIViewController {
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         coordinator.setPadding(view.safeAreaInsets)
+    }
+
+    /// Your own car with the road ahead, or the whole convoy.
+    func follow(me: Bool) {
+        loadViewIfNeeded()
+        coordinator.followMe = me
     }
 
     func update(_ state: ConvoyState) {

@@ -19,6 +19,7 @@ final class MeetsObserver: ObservableObject {
                 DispatchQueue.main.async {
                     self?.meets = newMeets
                     MeetReminders.sync() // keeps reminders in step with your answers
+                    WidgetMeets.sync()
                 }
             },
             MeetStore.shared.watchAccount { [weak self] newAccount in

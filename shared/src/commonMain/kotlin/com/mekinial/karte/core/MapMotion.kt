@@ -7,6 +7,8 @@ import kotlin.math.exp
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * Smooth movement for the convoy maps (phone and car screens).
@@ -51,6 +53,15 @@ class MapMotion {
         val convoyLine: List<LatLng>,
         val aheadLine: List<LatLng>,
     )
+
+    /**
+     * For the car screens: on the road, follow your own car, low on the screen with the road ahead above
+     * it, as Waze does. Off, or when you're only watching, the whole convoy is in view.
+     */
+    var followMe = false
+
+    /** How tall the visible part of the map is, in points (dp), to know how far ahead to look. */
+    var viewHeight = 0.0
 
     private val tracks = HashMap<String, Track>()
     private var last: ConvoyState? = null
@@ -145,7 +156,11 @@ class MapMotion {
      * Eases the camera towards [target] (used while following your own car with directions).
      * [frame] does the same for the convoy view.
      */
-    fun follow(target: Camera, nowMs: Long): Camera = ease(target, nowMs, CENTER_SECONDS_FOLLOWING)
+    fun follow(target: Camera, nowMs: Long): Camera {
+        if (!followMe) return ease(target, nowMs, CENTER_SECONDS_FOLLOWING)
+        val fast = last?.myCar?.let { speedFactor(easeSpeed(it.speedKmh, nowMs)) } ?: 0.0
+        return ease(lookAhead(target.copy(zoom = target.zoom - FOLLOW_ZOOM_OUT * fast)), nowMs, CENTER_SECONDS_FOLLOWING)
+    }
 
     /** Starts easing from [camera], the map's own (after you've moved it by hand). */
     fun resetCamera(camera: Camera, nowMs: Long) {
@@ -155,6 +170,8 @@ class MapMotion {
 
     private fun convoyCamera(state: ConvoyState, meters: Map<String, Double>, nowMs: Long): Camera? {
         if (meters.isEmpty()) return ease(wholeRoute(state.route), nowMs, CENTER_SECONDS)
+        val mine = if (followMe && state.phase == ConvoyPhase.DRIVING) state.myCar else null
+        if (mine != null) return ease(myCamera(state, mine, meters[mine.id] ?: mine.metersAlongRoute, nowMs), nowMs, CENTER_SECONDS)
         // Halfway between the front and back car, zoomed out to fit both, so a car cut off stays in view.
         val front = meters.values.max()
         val back = meters.values.min()
@@ -170,6 +187,34 @@ class MapMotion {
             heading = if (gathering) null else bearingDegrees(at, state.route.pointAt(middle + 120)),
         )
         return ease(target, nowMs, CENTER_SECONDS)
+    }
+
+    private fun myCamera(state: ConvoyState, car: Car, meters: Double, nowMs: Long): Camera {
+        val fast = speedFactor(easeSpeed(car.speedKmh, nowMs))
+        val at = car.offRoute ?: state.route.pointAt(meters)
+        return lookAhead(
+            Camera(
+                center = at,
+                zoom = FOLLOW_ZOOM - FOLLOW_ZOOM_OUT * fast,
+                pitch = TOWN_PITCH + (ROAD_PITCH - TOWN_PITCH) * fast,
+                // On a detour the route doesn't say which way you face: keep the map's turn.
+                heading = if (car.offRoute != null) null else state.route.headingAt(meters),
+            ),
+        )
+    }
+
+    /**
+     * [camera] moved up the road, so what was in the middle sits lower on the screen. It uses the map's
+     * turn as drawn now, not the one it's turning to, so a corner doesn't swing the map sideways.
+     */
+    private fun lookAhead(camera: Camera): Camera {
+        val heading = (eased?.heading ?: camera.heading) ?: return camera
+        val metersPerPoint = 40_075_000 * cos(camera.center.lat * PI / 180) / 512 / 2.0.pow(camera.zoom)
+        val ahead = viewHeight * LOOK_AHEAD * metersPerPoint / cos(camera.pitch * PI / 180)
+        val turn = heading * PI / 180
+        val north = ahead * cos(turn) / 111_320
+        val east = ahead * sin(turn) / (111_320 * cos(camera.center.lat * PI / 180))
+        return camera.copy(center = LatLng(camera.center.lat + north, camera.center.lng + east))
     }
 
     /** No cars to follow yet (joining, or a car screen before the drive): the whole route, from straight above. */
@@ -193,7 +238,10 @@ class MapMotion {
      */
     private fun convoySpeed(state: ConvoyState, nowMs: Long): Double {
         val speeds = state.cars.filter { it.id !in state.signalLostIds }.map { it.speedKmh }.sorted()
-        val raw = if (speeds.isEmpty()) 0.0 else speeds[speeds.size / 2]
+        return easeSpeed(if (speeds.isEmpty()) 0.0 else speeds[speeds.size / 2], nowMs)
+    }
+
+    private fun easeSpeed(raw: Double, nowMs: Long): Double {
         val from = easedSpeed
         val seconds = ((nowMs - speedAt) / 1000.0).coerceIn(0.0, 1.0)
         speedAt = nowMs
@@ -268,6 +316,13 @@ class MapMotion {
 
         /** How much further out (zoom levels) the map is at expressway speed. */
         const val SPEED_ZOOM_OUT = 1.0
+
+        /** Following your own car: closer than the whole convoy, and further out at speed. */
+        const val FOLLOW_ZOOM = 16.3
+        const val FOLLOW_ZOOM_OUT = 1.3
+
+        /** Your car sits this part of the map's height below the middle. */
+        private const val LOOK_AHEAD = 0.18
         const val TOWN_PITCH = 50.0
         const val ROAD_PITCH = 62.0
 

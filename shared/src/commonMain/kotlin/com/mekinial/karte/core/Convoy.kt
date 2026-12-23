@@ -146,6 +146,8 @@ data class ConvoyState(
     val calls: List<ConvoyCall> = emptyList(),
     /** Set only on a car screen while no convoy has been started: what it says instead (see [CarIdle]). */
     val idleNote: String? = null,
+    /** On a car screen: your next meet is close enough in time to start its convoy there. */
+    val canStart: Boolean = false,
 ) {
     // Left out of the gap check: cars parked at the end, and cars we have no fresh position for.
     val status: GapStatus =
@@ -166,6 +168,9 @@ data class ConvoyState(
     /** On a car screen with no convoy started; [hasNextMeet] when it shows your next meet. */
     val isIdle: Boolean get() = idleNote != null
     val hasNextMeet: Boolean get() = isIdle && route.lengthMeters > 0
+
+    /** Why the convoy you just started didn't start (no signal, say), else null. */
+    val startProblem: String? get() = messages.firstOrNull()?.takeIf { cars.isEmpty() && (isEnded || isIdle) }
 
     val isGathering: Boolean get() = phase == ConvoyPhase.GATHERING
     val isEnded: Boolean get() = phase == ConvoyPhase.ENDED
@@ -235,6 +240,40 @@ data class ConvoyState(
                     if (s.widest.behind.id == myCarId) "You're ${formatGap(s.widest)} behind ${s.widest.ahead.driver}"
                     else "${s.widest.behind.driver} is ${formatGap(s.widest)} behind ${if (s.widest.ahead.id == myCarId) "you" else s.widest.ahead.driver}"
             }
+        }
+
+    val tone: ConvoyTone
+        get() = when {
+            isIdle || isEnded || reconnecting -> ConvoyTone.QUIET
+            isGathering -> ConvoyTone.WAITING
+            isTogether -> ConvoyTone.TOGETHER
+            else -> ConvoyTone.SPLIT
+        }
+
+    /** "3rd of 6", or null when you're only watching or alone. */
+    val myPlace: String? get() = orderLine?.substringBefore(" · ")
+
+    /** How the convoy is in two or three words, for a car's button: "Together", "1 cut off", "3 of 6 here". */
+    val shortStatus: String
+        get() = when {
+            isIdle -> if (hasNextMeet) "Next meet" else "No convoy"
+            isEnded -> "Ended"
+            reconnecting -> "No signal"
+            cars.isEmpty() -> "Joining"
+            isGathering -> headCount
+            status is GapStatus.Spread -> "${status.cutOff.size} cut off"
+            allArrived -> "All arrived"
+            else -> "Together"
+        }
+
+    /** The same with your place, naming nobody, for the car's arrival bar and the lock screen: "Together · 3rd of 6". */
+    val lockLine: String
+        get() = when {
+            isIdle || isEnded -> statusTitle
+            isGathering && !reconnecting && cars.isNotEmpty() -> "Gathering · $headCount"
+            status is GapStatus.Spread && !reconnecting -> statusTitle
+            shortStatus == "Together" -> listOfNotNull("Together", myPlace).joinToString(" · ")
+            else -> shortStatus
         }
 
     /** What the leader should do right now, or null when nothing is needed (or the leader is the one behind). */

@@ -156,6 +156,90 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// The real CarPlay screen, on the simulator's car display (.github/scripts/carplay-pictures.sh connects
+    /// it first). CarPlay's home screen and its bars belong to apps of Apple's own, looked for by name here.
+    func testCarPlayScreen() {
+        joinPracticeDrive()
+        for id in ["com.apple.CarPlayApp", "com.apple.CarPlay", "com.apple.CarPlayTemplateUIHost"] {
+            let car = XCUIApplication(bundleIdentifier: id)
+            print("CARPLAY \(id) state \(car.state.rawValue)")
+            guard car.state != .notRunning, car.state != .unknown else { continue }
+            let icon = car.icons["Karte"].firstMatch
+            print("CARPLAY \(id) Karte icon \(icon.exists)")
+            if icon.exists { icon.tap(); sleep(5) }
+        }
+        let bars = XCUIApplication(bundleIdentifier: "com.apple.CarPlayTemplateUIHost")
+        func snapCar(_ name: String) {
+            guard XCUIScreen.screens.count > 1, let screen = XCUIScreen.screens.last else { return }
+            let shot = XCTAttachment(screenshot: screen.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+            print("CARPLAY \(name): \(bars.buttons.allElementsBoundByIndex.map(\.label))")
+        }
+        snapCar("P1 CarPlay, gathering")
+        sleep(10)
+        snapCar("P2 CarPlay, driving")
+        sleep(12)
+        snapCar("P3 CarPlay, driving on")
+
+        let report = bars.buttons["CPSMapButton1"].firstMatch
+        if report.exists {
+            report.tap()
+            sleep(2)
+            snapCar("P4 CarPlay, report")
+            let police = bars.buttons["Police"].firstMatch
+            if police.exists { police.tap() }
+            sleep(2)
+            snapCar("P5 CarPlay, reported")
+        }
+        // Directions started on the phone show in the car too (in practice the car has no button for them).
+        let navigate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Navigate to'")).firstMatch
+        if navigate.waitForExistence(timeout: 3) {
+            navigate.tap()
+            sleep(15)
+            snapCar("P6 CarPlay, directions")
+        }
+        let whole = bars.buttons["CPSMapButton4"].firstMatch
+        if whole.exists {
+            whole.tap()
+            sleep(5)
+            snapCar("P7 CarPlay, whole convoy")
+        }
+    }
+
+    /// The widget and the lock screen's look at a drive, in light and dark (LockScreenPreview).
+    func testLockScreenPieces() {
+        app.launchEnvironment["KARTE_WIDGET_PREVIEW"] = "1"
+        app.launch()
+        sleep(1)
+        snap("W1 Lock screen pieces")
+        app.terminate()
+        app.launchEnvironment["KARTE_DARK"] = "1"
+        app.launch()
+        sleep(1)
+        snap("W2 Lock screen pieces, dark")
+    }
+
+    /// The convoy on the real lock screen and in the Dynamic Island.
+    func testConvoyOnLockScreen() {
+        joinPracticeDrive()
+        sleep(14) // everyone checks in and the convoy sets off
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        snap("W3 Dynamic Island")
+        // Apple gives tests no lock button; this one is in XCUIDevice but not in its public list.
+        let lock = NSSelectorFromString("pressLockButton")
+        guard XCUIDevice.shared.responds(to: lock) else { return }
+        XCUIDevice.shared.perform(lock)
+        sleep(2)
+        XCUIDevice.shared.perform(lock) // wakes it, still locked
+        sleep(3)
+        snap("W4 Lock screen")
+        XCUIDevice.shared.press(.home) // open again for the next test
+        sleep(1)
+    }
+
     /// Driving for a while with nothing tapped, while the iPhone build films the screen (iphone.yml),
     /// to check the cars and the camera move smoothly. Skipped in the main screenshot run.
     func testDrivingVideo() {

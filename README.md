@@ -24,10 +24,10 @@ The app is called **Karte**. The app id the stores know is `com.mekinial.karte` 
   **Open in Google Maps**. Your own car follows the phone's GPS when you are on the route.
 - **Arrival:** cars that reach the finish are counted as arrived, not cut off.
 - **Live convoy, ready for a backend** (`shared/.../LiveConvoy.kt`): see `docs/BACKEND.md`.
-- **Car screens (CarPlay and Android Auto):** the convoy drawn on the dashboard (leader at
-  the top, cut-off cars in red), whether the convoy is together, and Fuel, Pulled over and **Maps** buttons.
-  Maps hands the drive to Waze or Google Maps. CarPlay also pops up an alert when the
-  convoy splits.
+- **Car screens (CarPlay and Android Auto):** the road ahead of your own car on a 3D map with the
+  convoy on it, turn-by-turn directions on the car's own turn card, whether the convoy is together, and
+  one **Report** button. **Maps** hands the drive to Waze or Google Maps instead. A pop-up says when the convoy splits.
+- **Lock screen:** the next turn and how the convoy is doing during a drive, and a widget with your next meet.
 - **Split check** (`shared/.../Convoy.kt`): the convoy counts as split when any car is
   more than 600 m behind the car in front. Tests are in `shared/src/commonTest`.
 - **Fake convoy** (`shared/.../ConvoySimulator.kt`): the cars of whoever is going drive the meet route in

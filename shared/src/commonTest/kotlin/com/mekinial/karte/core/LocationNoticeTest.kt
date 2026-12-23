@@ -62,12 +62,17 @@ class LocationNoticeTest {
             idleNote = null, phase = ConvoyPhase.DRIVING, myCarId = "me",
             cars = listOf(Car("a", "Aisha", 5000.0, 70.0), Car("me", "You", 4800.0, 70.0), Car("d", "Dev", 4600.0, 70.0)),
         )
-        assertEquals("Convoy together", LocationNotice.convoyNow(driving))
+        assertEquals("Together · 2nd of 3", LocationNotice.convoyNow(driving))
+        assertEquals("2nd", LocationNotice.chip(driving, ""))
+        assertEquals("350 m", LocationNotice.chip(driving, "350 m"))
         val apart = driving.copy(cars = driving.cars.map { if (it.id == "d") it.copy(metersAlongRoute = 2000.0) else it })
         assertEquals("1 car cut off", LocationNotice.convoyNow(apart))
+        assertEquals("Split", LocationNotice.chip(apart, ""))
         assertEquals("No signal", LocationNotice.convoyNow(apart.copy(connectionLost = true)))
-        assertEquals("Gathering, 1 of 3 here", LocationNotice.convoyNow(driving.copy(phase = ConvoyPhase.GATHERING, checkedInIds = setOf("a"))))
+        assertEquals("Gathering · 1 of 3 here", LocationNotice.convoyNow(driving.copy(phase = ConvoyPhase.GATHERING, checkedInIds = setOf("a"))))
         val text = LocationNotice.text(LocationUse.SHARING, "Sunday run", "", "Leave convoy", "Convoy together")
-        assertEquals(LocationNotice.Text("Sharing your location", "Convoy together · Sunday run", "Leave convoy"), text)
+        assertEquals(LocationNotice.Text("Convoy together", "Sharing your location · Sunday run", "Leave convoy"), text)
+        val turning = LocationNotice.text(LocationUse.SHARING, "Sunday run", "", "Leave convoy", "1 car cut off", "350 m · Turn right onto Raffles Avenue")
+        assertEquals(LocationNotice.Text("350 m · Turn right onto Raffles Avenue", "1 car cut off · Sharing your location", "Leave convoy"), turning)
     }
 }

@@ -72,10 +72,11 @@ jobs:
       # Signed "to run locally" (ad hoc, no team or certificate), as Xcode signs a simulator app, so the
       # Keychain works as on a phone. Built first on its own, so a build problem shows as its own step.
       - name: Build the app
+        id: build
         run: |
           cd ios
           set -o pipefail
-          xcodebuild build-for-testing \
+          xcodebuild build-for-testing -IDEBuildingContinueBuildingAfterErrors=YES \
             -project Karte.xcodeproj \
             -scheme Karte \
             -destination "id=$UDID" \
@@ -95,12 +96,13 @@ jobs:
             -derivedDataPath ../DerivedData \
             -resultBundlePath ../Screenshots.xcresult \
             -retry-tests-on-failure -test-iterations 3 \
-            -skip-testing:KarteUITests/ScreenshotTests/testDrivingVideo | tee ../ui-tests.log
+            -skip-testing:KarteUITests/ScreenshotTests/testDrivingVideo \
+            -skip-testing:KarteUITests/ScreenshotTests/testCarPlayScreen | tee ../ui-tests.log
 
       # A short film of a practice drive, to check the cars and the camera move smoothly.
       # The simulator has no graphics card, so it may look a little less smooth than a phone.
       - name: Film a practice drive
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p screenshots
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force screenshots/driving.mp4 &
@@ -125,10 +127,20 @@ jobs:
             ls -la driving.mp4 || true
           fi
 
+      # The real CarPlay screen, on the simulator's car display. Never fails the build.
+      - name: Try to photograph the CarPlay screen
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: bash .github/scripts/carplay-pictures.sh "$UDID" "$PWD/screenshots"
+
       - name: Show why the screen tests failed
         if: failure()
         run: |
-          cat build.log ui-tests.log 2>/dev/null | grep -E "error: |failed - " | head -10 | while read -r m; do echo "::warning title=Screen tests::$m"; done || true
+          # GitHub shows only 10 of these a step, so all the build's mistakes go into one, a line each (%0A).
+          BUILD=$(grep -E "error: " build.log 2>/dev/null | sed "s|$PWD/||" | cut -c1-300 | sort -u | head -60 | awk '{printf "%s%%0A", $0}')
+          if [ -n "$BUILD" ]; then echo "::warning title=Build::$BUILD"; fi
+          grep -E "error: |failed - " ui-tests.log 2>/dev/null | head -9 | while read -r m; do echo "::warning title=Screen tests::$m"; done || true
 
       - name: Save the screenshots
         if: always()
@@ -142,6 +154,14 @@ jobs:
             while IFS=$'\t' read -r file name; do
               clean=$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-F-]{36}//')
               mv "screenshots/$file" "screenshots/$clean" || true
+            done
+          fi
+          if [ -d CarPlay.xcresult ]; then
+            mkdir -p carplay
+            xcrun xcresulttool export attachments --path CarPlay.xcresult --output-path carplay || true
+            jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' carplay/manifest.json |
+            while IFS=$'\t' read -r file name; do
+              case "$name" in P*) mv "carplay/$file" "screenshots/$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-F-]{36}//')" || true ;; esac
             done
           fi
           ls -la screenshots
@@ -162,7 +182,8 @@ jobs:
           TARGET: ${{ github.ref == 'refs/heads/master' && 'screenshots' || 'screenshots-preview' }}
         run: |
           cd screenshots
-          rm -f manifest.json
+          # Only the pictures and the film: a failed test also leaves notes here.
+          find . -type f ! -name '*.png' ! -name '*.mp4' ! -name carplay-log.txt -delete
           {
             echo "# iPhone screenshots"
             echo

@@ -15,6 +15,7 @@ struct KarteApp: App {
             MeetStore.shared.connect()
         }
         WarningVoice.shared.start() // says the driving warnings of whatever convoy runs
+        ConvoyLive.shared.start() // and keeps it on the lock screen
         UNUserNotificationCenter.current().delegate = ReminderTapHandler.shared
         // Start times move in 15-minute steps in every time picker, as on Android (StartTimes in shared).
         UIDatePicker.appearance().minuteInterval = Int(StartTimes.shared.STEP_MINUTES)
@@ -45,9 +46,15 @@ struct KarteApp: App {
                         .background(.yellow)
                 }
             }
+            .overlay { if LockScreenPreview.on { LockScreenPreview() } }
             // Invite links look like karte://meet/<id>?t=<token>. The shared code checks the token;
             // the meet's page waits for it (or says the link is wrong).
+            // karte://convoy is a tap on the convoy on the lock screen (ConvoyLive).
             .onOpenURL { url in
+                if url.scheme == "karte", url.host == "convoy" {
+                    if !ConvoySession.shared.isAnyRunning() { router.path = [] } else if router.path.last != .convoy { router.path = [.convoy] }
+                    return
+                }
                 guard let id = MeetStore.shared.openLink(link: url.absoluteString) else { return }
                 router.path = [.meet(id)]
             }

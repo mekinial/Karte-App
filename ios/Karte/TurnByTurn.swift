@@ -16,7 +16,7 @@ import Shared
 /// someone only watching: this has its own GPS (separate from MyLocation, which alone sends your
 /// position to the convoy), allowed to run in the background while directions are on. iOS shows
 /// the blue location pill meanwhile. The GPS stops when directions stop: Cancel/End, leaving the
-/// convoy screen, the convoy ending, or a couple of minutes after arriving.
+/// convoy screen (unless the car shows them too), the convoy ending, or a couple of minutes after arriving.
 @MainActor
 final class TurnByTurn: ObservableObject {
     static let shared = TurnByTurn()
@@ -33,12 +33,15 @@ final class TurnByTurn: ObservableObject {
         var instruction = ""
         /// The road after, when the next turn comes quickly.
         var then: String?
-        /// SF Symbol for the next turn.
-        var symbol = "arrow.up"
+        /// The next turn: its picture on the phone, the car screen and the lock screen.
+        var turn = Turn.straight
         /// "350 m" to the next turn.
         var distanceToTurn = ""
+        var metersToTurn = 0.0
         /// "12.4 km · 18 min" to go.
         var remaining = ""
+        var metersLeft = 0.0
+        var secondsLeft = 0.0
         /// Where the directions lead, for the map.
         var line: [CLLocationCoordinate2D] = []
         /// Your position on the road, and the way you're heading.
@@ -48,6 +51,25 @@ final class TurnByTurn: ObservableObject {
         var arrived = false
         var problem: String?
         var muted = false
+
+        /// SF Symbol for the next turn.
+        var symbol: String { turn.symbol }
+        /// Directions are on and haven't failed: also while the way is being worked out.
+        var navigating: Bool { active && problem == nil }
+        /// There's a turn to show, or that you've arrived.
+        var hasTurn: Bool { navigating && !loading && !instruction.isEmpty }
+    }
+
+    /// The screens showing the directions: the phone's convoy screen, and the car's.
+    enum Viewer { case phone, car }
+    private var viewers = Set<Viewer>()
+
+    func shown(on viewer: Viewer) { viewers.insert(viewer) }
+
+    /// Directions end when the last screen showing them is gone, so leaving the phone's doesn't stop the car's.
+    func gone(from viewer: Viewer) {
+        viewers.remove(viewer)
+        if viewers.isEmpty { stop() }
     }
 
     @Published private(set) var guidance = Guidance()
@@ -66,6 +88,7 @@ final class TurnByTurn: ObservableObject {
     private var session = 0
     /// Stops directions when the convoy ends, also with the screen off (the convoy screen isn't watching then).
     private var convoyWatcher: Watcher?
+    private var convoyRan = false
     /// Stops directions (and their GPS) a little while after arriving.
     private var arrivedTask: Task<Void, Never>?
 
@@ -117,11 +140,15 @@ final class TurnByTurn: ObservableObject {
         guidance = Guidance(active: true, loading: true, muted: guidance.muted)
         convoyWatcher?.cancel()
         // The shared code reports from a background thread; stopping happens on the main one.
+        convoyRan = false
         convoyWatcher = ConvoySession.shared.watch { @Sendable state in
-            guard state.isEnded else { return }
+            let ended = state.isEnded
+            let failed = state.startProblem != nil
             Task { @MainActor in
                 let directions = TurnByTurn.shared
-                if directions.session == mine { directions.stop() }
+                guard directions.session == mine else { return }
+                // One that was already over (directions to your next meet, from the car) doesn't count.
+                if !ended { directions.convoyRan = true } else if directions.convoyRan && !failed { directions.stop() }
             }
         }
         // Spoken over music or a podcast, which dips meanwhile, instead of stopping it.
@@ -211,8 +238,14 @@ final class TurnByTurn: ObservableObject {
                 road: text
             )
             next.then = state.currentVisualInstruction?.secondaryContent.map { TurnByTurnText.shared.clean(text: $0.text) }
-            next.symbol = symbol(primary?.maneuverType, primary?.maneuverModifier)
+            next.turn = Turn.companion.of(
+                type: primary.flatMap { $0.maneuverType }.map { String(describing: $0) },
+                modifier: primary.flatMap { $0.maneuverModifier }.map { String(describing: $0) }
+            )
             if let progress {
+                next.metersToTurn = progress.distanceToNextManeuver
+                next.metersLeft = progress.distanceRemaining
+                next.secondsLeft = progress.durationRemaining
                 next.distanceToTurn = TurnByTurnText.shared.distance(meters: progress.distanceToNextManeuver)
                 next.remaining = "\(TurnByTurnText.shared.distance(meters: progress.distanceRemaining)) · \(TurnByTurnText.shared.duration(seconds: progress.durationRemaining))"
             }
@@ -240,13 +273,15 @@ final class TurnByTurn: ObservableObject {
             if offRoute, let toStart {
                 next.instruction = TurnByTurnText.shared.TO_START
                 next.then = nil
-                next.symbol = "mappin.and.ellipse"
+                next.turn = .toStart
+                next.metersToTurn = toStart
                 next.distanceToTurn = TurnByTurnText.shared.distance(meters: toStart)
                 next.rerouting = false
             } else if offRoute {
                 next.instruction = TurnByTurnText.shared.OFF_ROUTE
                 next.then = nil
-                next.symbol = "arrow.triangle.branch"
+                next.turn = .offRoute
+                next.metersToTurn = 0
                 next.distanceToTurn = ""
                 next.rerouting = true
             }
@@ -262,25 +297,9 @@ final class TurnByTurn: ObservableObject {
                     self.stop()
                 }
             }
-            guidance = Guidance(active: true, instruction: "You've arrived", symbol: "flag.checkered", line: line, arrived: true, muted: guidance.muted)
+            guidance = Guidance(active: true, instruction: "You've arrived", turn: .arrive, line: line, arrived: true, muted: guidance.muted)
         case .idle:
             break
-        }
-    }
-
-    private func symbol(_ type: ManeuverType?, _ modifier: ManeuverModifier?) -> String {
-        switch type {
-        case .arrive: return "flag.checkered"
-        case .roundabout, .rotary, .roundaboutTurn: return "arrow.triangle.2.circlepath"
-        default: break
-        }
-        switch modifier {
-        case .left, .sharpLeft: return "arrow.turn.up.left"
-        case .right, .sharpRight: return "arrow.turn.up.right"
-        case .slightLeft: return "arrow.up.left"
-        case .slightRight: return "arrow.up.right"
-        case .uTurn: return "arrow.uturn.left"
-        default: return "arrow.up"
         }
     }
 }
