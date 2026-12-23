@@ -42,12 +42,15 @@ import java.io.File
  * directions: the car's turn card and arrival bar, as with Karte's directions on.
  * split: the two cars behind yours are 2 km back.
  * report: only the Report button's grid (-report added to the name).
+ * width, height, dpi (--ei): another car screen's size, without the sketched card and buttons.
+ * right: with width, a right-hand-drive car, where the card is on the right and the buttons on the left.
+ * seconds: how long to wait before the picture is saved (12 if left out).
  * lost: the second car has had no signal for 3 minutes (drawn faded, "seen 3 min ago").
  */
 class CarMapPreviewActivity : Activity() {
-    private val width = 800
-    private val height = 480
-    private val visible = Rect(300, 0, 704, height) // left of the buttons, right of the info card
+    private var width = 800
+    private var height = 480
+    private var dpi = 160
     private val main = Handler(Looper.getMainLooper())
     private lateinit var reader: ImageReader
     private lateinit var car: CarMapSurface
@@ -55,6 +58,16 @@ class CarMapPreviewActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        width = intent.getIntExtra("width", width)
+        height = intent.getIntExtra("height", height)
+        dpi = intent.getIntExtra("dpi", dpi)
+        val otherSize = intent.hasExtra("width")
+        // Left of the buttons, right of the info card; on a narrow screen the card is above the map.
+        val dp = dpi / 160f
+        val visible = if (width / dp < 600) Rect(0, (130 * dp).toInt(), width, height)
+        else if (intent.getBooleanExtra("right", false)) Rect((96 * dp).toInt(), 0, width - (300 * dp).toInt(), height)
+        else Rect((300 * dp).toInt(), 0, width - (96 * dp).toInt(), height)
+        val seconds = intent.getIntExtra("seconds", 12)
         val view = ImageView(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(view)
 
@@ -90,7 +103,7 @@ class CarMapPreviewActivity : Activity() {
             return
         }
         if (idle) MeetStore.load(System.currentTimeMillis())
-        val name = "car-map-800x480" + (if (idle) "-idle" else "") + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + (if (lost) "-lost" else "") + (if (whole) "-convoy" else "") + (if (directions) "-directions" else "") + (if (split) "-split" else "") + ".png"
+        val name = "car-map-${width}x${height}" + (if (idle) "-idle" else "") + (if (day) "-day" else "") + (if (radar) "-radar" else "") + (if (zoom != 0) "-zoom$zoom" else "") + (if (lost) "-lost" else "") + (if (whole) "-convoy" else "") + (if (directions) "-directions" else "") + (if (split) "-split" else "") + (if (seconds != 12) "-${seconds}s" else "") + (if (intent.getBooleanExtra("right", false)) "-right" else "") + ".png"
         fun current(): ConvoyState {
             // You're in the middle; with split, the two cars behind you are 2 km back.
             val practice = ConvoySession.current().let { it.copy(myCarId = it.carsInOrder.getOrNull(2)?.id) }
@@ -105,7 +118,7 @@ class CarMapPreviewActivity : Activity() {
         car = CarMapSurface(this, mapAllowed = !radar, dark = !day)
         car.follow(!whole)
         car.show(current())
-        car.onSurfaceAvailable(SurfaceContainer(reader.surface, width, height, 160))
+        car.onSurfaceAvailable(SurfaceContainer(reader.surface, width, height, dpi))
         car.onVisibleAreaChanged(visible)
         Log.i(TAG, if (car.showsMap) "Drawing the map" else "Drawing the radar")
         val ticks = object : Runnable {
@@ -125,12 +138,12 @@ class CarMapPreviewActivity : Activity() {
                 Log.w(TAG, "No frame came from the car map")
                 return@postDelayed
             }
-            val picture = withTemplate(shot, current(), directions)
+            val picture = if (otherSize) outlined(shot, visible) else withTemplate(shot, current(), directions)
             val file = File(getExternalFilesDir(null), name)
             file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             view.setImageBitmap(picture)
             Log.i(TAG, "Saved ${file.absolutePath}")
-        }, 12_000 + 3_000L * flips)
+        }, seconds * 1000L + 3_000L * flips)
     }
 
     override fun onDestroy() {
@@ -147,6 +160,11 @@ class CarMapPreviewActivity : Activity() {
         textSize = size
         isFakeBoldText = bold
         textAlign = align
+    }
+
+    /** At other sizes only the map, with a line round the part the car's card and buttons leave uncovered. */
+    private fun outlined(map: Bitmap, visible: Rect): Bitmap = map.copy(Bitmap.Config.ARGB_8888, true).also {
+        Canvas(it).drawRect(visible, Paint().apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.YELLOW })
     }
 
     /** A sketch of where the car draws NavigationTemplate's card, arrival bar and buttons over the map; the car's own look differs. */

@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import com.mekinial.karte.core.ConvoyState
@@ -56,14 +57,18 @@ class ConvoyRadarRenderer : SurfaceCallback {
         if (!surface.isValid) return
         val canvas = surface.lockCanvas(null)
         try {
-            draw(canvas, state, visibleArea ?: Rect(0, 0, c.width, c.height))
+            // Everything below is measured for a 160 dpi screen; sharper car screens get it larger to match.
+            val scale = if (c.dpi > 0) c.dpi / 160f else 1f
+            val seen = visibleArea?.takeUnless { it.isEmpty } ?: Rect(0, 0, c.width, c.height)
+            canvas.drawColor(asphalt)
+            canvas.scale(scale, scale)
+            draw(canvas, state, RectF(seen.left / scale, seen.top / scale, seen.right / scale, seen.bottom / scale))
         } finally {
             surface.unlockCanvasAndPost(canvas)
         }
     }
 
-    private fun draw(canvas: Canvas, state: ConvoyState, area: Rect) {
-        canvas.drawColor(asphalt)
+    private fun draw(canvas: Canvas, state: ConvoyState, area: RectF) {
         val ordered = state.cars.sortedByDescending { it.metersAlongRoute }
         if (ordered.isEmpty()) return
 
@@ -77,10 +82,11 @@ class ConvoyRadarRenderer : SurfaceCallback {
         canvas.drawLine(x, y0 - 20f, x, y1 + 20f, road)
         canvas.drawLine(x, y0 - 20f, x, y1 + 20f, centreLine)
 
+        val ys = spread(ordered.map { y0 + ((lead - it.metersAlongRoute) / span).toFloat() * (y1 - y0) }, y1, ROW)
         var previousY: Float? = null
         var previousMeters = lead
-        ordered.forEach { car ->
-            val y = y0 + ((lead - car.metersAlongRoute) / span).toFloat() * (y1 - y0)
+        ordered.forEachIndexed { i, car ->
+            val y = ys[i]
             previousY?.let { py ->
                 val gap = previousMeters - car.metersAlongRoute
                 val tooFar = gap > state.maxGapMeters
@@ -100,4 +106,18 @@ class ConvoyRadarRenderer : SurfaceCallback {
             previousMeters = car.metersAlongRoute
         }
     }
+}
+
+/** Room for one name, so that cars close together don't print over each other. */
+private const val ROW = 44f
+
+/** Moves the cars' places [ys] (front to back, downwards) at least [row] apart, or evenly closer if they wouldn't fit above [bottom]. */
+internal fun spread(ys: List<Float>, bottom: Float, row: Float): List<Float> {
+    if (ys.size < 2) return ys
+    val step = minOf(row, ((bottom - ys.first()) / (ys.size - 1)).coerceAtLeast(0f))
+    val out = ys.toMutableList()
+    for (i in 1..out.lastIndex) out[i] = maxOf(out[i], out[i - 1] + step)
+    out[out.lastIndex] = minOf(out.last(), bottom)
+    for (i in out.lastIndex - 1 downTo 1) out[i] = minOf(out[i], out[i + 1] - step)
+    return out
 }
