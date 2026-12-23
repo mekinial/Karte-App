@@ -243,9 +243,15 @@ class LocationShareService : Service() {
     }
 
     private fun createChannel() {
-        val channel = NotificationChannel(CHANNEL, "Convoy location and directions", NotificationManager.IMPORTANCE_LOW)
+        // Not IMPORTANCE_LOW: phones may leave "silent" notifications off the lock screen. This one makes no sound either.
+        val channel = NotificationChannel(CHANNEL, "Convoy location and directions", NotificationManager.IMPORTANCE_DEFAULT)
+        channel.setSound(null, null)
+        channel.enableVibration(false)
         channel.description = "Shown while your location is shared with a convoy, or used for directions with the screen off"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        with(getSystemService(NotificationManager::class.java)) {
+            createNotificationChannel(channel)
+            deleteNotificationChannel(OLD_CHANNEL) // a channel's importance can't be raised later
+        }
     }
 
     /**
@@ -291,7 +297,8 @@ class LocationShareService : Service() {
         .build()
 
     companion object {
-        private const val CHANNEL = "convoy_location"
+        private const val CHANNEL = "convoy_drive"
+        private const val OLD_CHANNEL = "convoy_location"
         private const val NOTIFICATION_ID = 7
         private const val NOTICE_EVERY_MS = 1_500L
         private const val ACTION_END = "com.mekinial.karte.END_CONVOY"
