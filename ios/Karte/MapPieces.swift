@@ -520,11 +520,11 @@ private final class RouteSnapshot: NSObject, MLNMapSnapshotterDelegate {
         options.showsLogo = false
         options.showsAttribution = false // MapCredit shows it instead
         if let box = MapInk.bounds(points) {
-            // Room round the route: for a pin at the top and half of one at the sides.
-            let lat = (box.ne.latitude - box.sw.latitude) / max(size.height - 52, 20)
+            // Room round the route: for a pin at the top, half of one at the sides, and MapCredit below.
+            let lat = (box.ne.latitude - box.sw.latitude) / max(size.height - 63, 20)
             let lng = (box.ne.longitude - box.sw.longitude) / max(size.width - 52, 20)
             options.coordinateBounds = MLNCoordinateBounds(
-                sw: CLLocationCoordinate2D(latitude: box.sw.latitude - 10 * lat, longitude: box.sw.longitude - 26 * lng),
+                sw: CLLocationCoordinate2D(latitude: box.sw.latitude - 21 * lat, longitude: box.sw.longitude - 26 * lng),
                 ne: CLLocationCoordinate2D(latitude: box.ne.latitude + 42 * lat, longitude: box.ne.longitude + 26 * lng)
             )
         }
