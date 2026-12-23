@@ -47,12 +47,32 @@ on the phones and both car screens.
 
 ## Car screens (Android Auto and CarPlay)
 
-Both use the same queue (`CarAlerts`): the phone's notes, each once, one pop-up at a time. Those that
-are over before their turn are dropped; only a sudden stop doesn't wait. Android Auto shows a proper
-alert on cars that support it (car API level 5) and a short message on older ones; its card has the
-phone's colours (blue gathering, green together, red cut off) and shows your place in the convoy, and the next turn while Karte's directions are on. When only a distance has
-changed the card redraws at most every 5 seconds (2 with directions). CarPlay doesn't show the next
-turn yet.
+Laid out as in Waze, so there's nothing to learn, and the same on both:
+
+- **The map follows your own car**, low on the screen with the road ahead above it, closer in town and
+  further out at speed (`MapMotion.followMe`). A button switches to the whole convoy and back. If
+  you're only watching, it always shows everyone.
+- **Navigate** starts Karte's own directions on the car's own turn card and arrival bar
+  (`CarTurns`, `CarPlayDirections`), and behind the wheel in cars that show turns there. **Maps** still
+  hands over to Waze or Google Maps; when one of those starts navigating, Karte's directions stop.
+  Directions stay on until the last screen showing them closes, the phone's or the car's.
+- **One Report button** opens big pictures, one tap each (`CarCall`: police, hazard, accident,
+  roadworks, pulled over, need fuel, need a break). It closes by itself after 15 seconds, and at once
+  when a car ahead stops suddenly.
+- **How the convoy is doing is always in view**: the card's colour (blue gathering, green together, red
+  cut off), and in words on the card or arrival bar (Android Auto) or a button in the top bar that says
+  more when tapped (CarPlay).
+- **Start convoy** is on the car screen from three hours before your next meet.
+
+Android Auto allows four buttons at the top and CarPlay four on the map, so a new one has to replace one.
+On cars before car API level 5, Android Auto can't show the convoy beside the turn card, so there the
+turn is words on the convoy's card. When only a distance has changed, that card redraws at most every
+5 seconds (2 with directions).
+
+Pop-ups use the same queue (`CarAlerts`): the phone's notes, each once, one at a time. Those that are
+over before their turn are dropped; only a sudden stop doesn't wait. Android Auto shows a proper alert
+on cars that support it (car API level 5) and a short message on older ones. With another app on the
+car's screen, CarPlay shows them as a banner.
 
 With no convoy started, the car shows "No convoy running" and the route of your next meet, with
 directions to its meeting point (`CarIdle`). Without a next meet it offers a practice drive. A
@@ -62,6 +82,23 @@ also listens to your meets, so an answer on the phone shows in the car at once.
 
 `ConvoyNavScreenTest` runs the Android Auto screen without a car. In a debug build
 `CarMapPreviewActivity` draws the car's map to a picture. Neither replaces a look in a real car.
+
+On an iPhone, GitHub's Mac tries to photograph the simulator's CarPlay screen
+(`.github/scripts/carplay-pictures.sh`).
+
+## Lock screen
+
+Anyone can read a locked phone, so it never names another driver or says where one is (`Glance`,
+`ConvoyState.lockLine`).
+
+- **During a convoy**: the next turn, and "Together · 3rd of 6" or "1 car cut off". On Android it's the
+  notification the location needs anyway: no sound, but not a "silent" one, as many phones leave those
+  off the lock screen; Android 16 and later also show it beside the clock. On iPhone it's a Live
+  Activity, also in the Dynamic Island (`ConvoyLive`). iOS only lets it appear while Karte is open, so
+  after Start convoy in the car it comes when you next open the app.
+- **Before one**: a widget with your next meet. On iPhone for the lock and home screen
+  (`ios/KarteWidgets`); on Android for the home screen, and the lock screen on phones that take widgets
+  there. Android's shows the running convoy too; iOS updates widgets too rarely for that.
 
 ## With no signal
 

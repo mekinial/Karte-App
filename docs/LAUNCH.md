@@ -19,6 +19,12 @@ Things to sort out before Karte is in the app stores. Checked 12 December 2026.
 - [ ] **Real accounts.** Today everyone is a guest on their phone; reinstalling loses your meets.
       Consider "Sign in with Apple" / Google so drivers keep their meets across phones (Apple
       requires Sign in with Apple if any other third-party sign-in is offered).
+- [ ] **Car screens.** Google and Apple both review them. Google's rules for navigation apps also ask for
+      taking directions from other apps and voice ("Navigate to…"), and a test drive mode the reviewer
+      can start by command: neither is built yet. Apple has to grant the CarPlay navigation entitlement
+      first (developer.apple.com/carplay).
+- [ ] **iPhone App Group.** The next-meet widget needs `group.com.mekinial.karte` registered in the Apple
+      developer account, for both the app and the widget.
 - [ ] **Store forms:** Data safety / App Privacy, background location declaration, age rating
       (drafts in docs/STORE_LISTING.md).
 
