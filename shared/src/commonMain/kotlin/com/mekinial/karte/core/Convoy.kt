@@ -169,6 +169,9 @@ data class ConvoyState(
     val isIdle: Boolean get() = idleNote != null
     val hasNextMeet: Boolean get() = isIdle && route.lengthMeters > 0
 
+    /** Why the convoy you just started didn't start (no signal, say), else null. */
+    val startProblem: String? get() = messages.firstOrNull()?.takeIf { cars.isEmpty() && (isEnded || isIdle) }
+
     val isGathering: Boolean get() = phase == ConvoyPhase.GATHERING
     val isEnded: Boolean get() = phase == ConvoyPhase.ENDED
 

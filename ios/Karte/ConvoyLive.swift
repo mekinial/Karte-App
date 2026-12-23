@@ -17,8 +17,8 @@ final class ConvoyLive {
     private static let staleAfter: TimeInterval = 5 * 60
 
     private var activity: Activity<ConvoyActivity>?
-    /// Swiped off the lock screen: it stays off for the rest of this convoy.
-    private var dismissed = false
+    /// The convoy (its meet) that was swiped off the lock screen: it stays off until another one starts.
+    private var dismissed: String?
     private var shown: ConvoyActivity.ContentState?
     private var sentAt = Date.distantPast
     private var guidance = TurnByTurn.Guidance()
@@ -64,7 +64,7 @@ final class ConvoyLive {
         guard activity.activityState == .active || activity.activityState == .stale else {
             self.activity = nil
             heartbeat?.cancel()
-            dismissed = true
+            dismissed = ConvoySession.shared.startedMeetId()
             return
         }
         guard next != shown else { return }
@@ -82,7 +82,7 @@ final class ConvoyLive {
     }
 
     private func begin(_ content: ConvoyActivity.ContentState) {
-        guard !dismissed, UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard dismissed != ConvoySession.shared.startedMeetId(), UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         activity = try? Activity.request(attributes: ConvoyActivity(), content: Self.fresh(content))
         guard activity != nil else { return }
         shown = content
@@ -108,7 +108,7 @@ final class ConvoyLive {
     }
 
     private func end() {
-        dismissed = false
+        dismissed = nil
         heartbeat?.cancel()
         heartbeat = nil
         guard let ending = activity, var last = shown else { return }

@@ -18,7 +18,6 @@ import androidx.car.app.versioning.CarAppApiLevels
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.lifecycleScope
 import com.mekinial.karte.core.CarCall
-import com.mekinial.karte.core.ConvoyPhase
 import com.mekinial.karte.core.ConvoyState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -27,7 +26,7 @@ import kotlinx.coroutines.launch
 
 /**
  * What the Report button opens: big pictures, one tap, and back to the map. It covers the map, so it
- * also closes by itself: after a while, or at once when a car ahead stops suddenly.
+ * also closes by itself: after a while, or at once when a car ahead stops suddenly ([CarCall.inTheWay]).
  */
 class ReportScreen(
     carContext: CarContext,
@@ -40,7 +39,8 @@ class ReportScreen(
             finish()
         }
         lifecycleScope.launch {
-            convoy.first { it.phase != ConvoyPhase.DRIVING || it.suddenStopAhead != null }
+            var opened: ConvoyState? = null
+            convoy.first { now -> CarCall.inTheWay(opened ?: now.also { opened = it }, now) }
             finish()
         }
     }

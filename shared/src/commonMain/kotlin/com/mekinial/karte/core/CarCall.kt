@@ -34,5 +34,15 @@ enum class CarCall(
 
         /** Nothing tapped for this long: the map comes back by itself. */
         const val CLOSE_AFTER_MS = 15_000L
+
+        /**
+         * Whether the pictures should give the map back: the drive is over, or a car ahead stopped suddenly
+         * since they were [opened]. Not for a stop from before: that may be what you're reporting.
+         */
+        fun inTheWay(opened: ConvoyState, now: ConvoyState): Boolean {
+            val stop = now.suddenStopAhead?.stop
+            val before = opened.suddenStopAhead?.stop
+            return now.phase != ConvoyPhase.DRIVING || (stop != null && (stop.carId != before?.carId || stop.atEpochMs != before.atEpochMs))
+        }
     }
 }

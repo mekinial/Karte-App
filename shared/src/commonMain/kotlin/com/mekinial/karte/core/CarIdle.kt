@@ -52,14 +52,21 @@ object CarIdle {
     /** What the car shows for [convoy], the convoy the phone is showing. */
     private fun onCar(convoy: ConvoyState): ConvoyState {
         val now = Clock.System.now().toEpochMilliseconds()
-        if (ConvoySession.wasStarted() && !finished.isOld(convoy, ConvoySession.isPractice(), now)) return convoy
+        val recent = ConvoySession.wasStarted() && !finished.isOld(convoy, ConvoySession.isPractice(), now)
+        // One that couldn't start isn't "ended": your meet stays, with the reason, to try again.
+        val problem = convoy.startProblem.takeIf { recent }
+        if (recent && problem == null) return convoy
         // Everyone's been at the finish for a while: a practice drive nobody ended would use the GPS for ever.
         if (ConvoySession.isPractice()) ConvoySession.endConvoy()
         val meet = nextMeet(MeetStore.current(), now) { MeetStore.myRsvp(it)?.status == RsvpStatus.GOING }
         val built = last?.takeIf { it.first == meet }?.second ?: stateFor(meet).also { last = meet to it }
         if (meet == null) return built
         val canStart = canStart(meet, now)
-        return built.copy(idleNote = note(meet, now, TimeZone.currentSystemDefault(), canStart), canStart = canStart)
+        return built.copy(
+            idleNote = problem ?: note(meet, now, TimeZone.currentSystemDefault(), canStart),
+            canStart = canStart,
+            messages = listOfNotNull(problem),
+        )
     }
 
     /**

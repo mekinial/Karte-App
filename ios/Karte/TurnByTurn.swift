@@ -88,6 +88,7 @@ final class TurnByTurn: ObservableObject {
     private var session = 0
     /// Stops directions when the convoy ends, also with the screen off (the convoy screen isn't watching then).
     private var convoyWatcher: Watcher?
+    private var convoyRan = false
     /// Stops directions (and their GPS) a little while after arriving.
     private var arrivedTask: Task<Void, Never>?
 
@@ -139,11 +140,15 @@ final class TurnByTurn: ObservableObject {
         guidance = Guidance(active: true, loading: true, muted: guidance.muted)
         convoyWatcher?.cancel()
         // The shared code reports from a background thread; stopping happens on the main one.
+        convoyRan = false
         convoyWatcher = ConvoySession.shared.watch { @Sendable state in
-            guard state.isEnded else { return }
+            let ended = state.isEnded
+            let failed = state.startProblem != nil
             Task { @MainActor in
                 let directions = TurnByTurn.shared
-                if directions.session == mine { directions.stop() }
+                guard directions.session == mine else { return }
+                // One that was already over (directions to your next meet, from the car) doesn't count.
+                if !ended { directions.convoyRan = true } else if directions.convoyRan && !failed { directions.stop() }
             }
         }
         // Spoken over music or a podcast, which dips meanwhile, instead of stopping it.

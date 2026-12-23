@@ -30,6 +30,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// The map follows your own car (Waze's way), or shows the whole convoy.
     private var followMe = true
     private var report: CPGridTemplate?
+    /// The convoy when the report grid was opened.
+    private var reportOpened: ConvoyState?
+    /// Why Start convoy didn't work, once said.
+    private var toldProblem: String?
     private var reportTimer: Task<Void, Never>?
     /// Start convoy was tapped here: sharing your location starts once the convoy has your car.
     private var startedHere = false
@@ -83,6 +87,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         reportTimer?.cancel()
         reportTimer = nil
         report = nil
+        reportOpened = nil
+        toldProblem = nil
         self.interfaceController = nil
         carWindow = nil
         map = nil
@@ -106,10 +112,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         guard templateUp else { return }
         mapTemplate?.guidanceBackgroundColor = Self.color(state.tone)
         directions?.show(guidance, state: state)
-        // The report grid covers the map: it gives way when a car ahead stops suddenly, or the drive is over.
-        if report != nil, state.suddenStopAhead != nil || state.phase != .driving { closeReport() }
+        if let opened = reportOpened, CarCall.companion.inTheWay(opened: opened, now: state) { closeReport() }
         if let alert = alerts.next(state: state, now: Int64(ProcessInfo.processInfo.systemUptime * 1000)) {
             present(alert)
+        }
+        if state.startProblem != toldProblem {
+            toldProblem = state.startProblem
+            if let problem = state.startProblem { say("Not started", problem) }
         }
         // CarPlay has no status card, so it's said when the car connects, and once your next meet has loaded.
         if state.isIdle && toldNextMeet != state.hasNextMeet {
@@ -281,6 +290,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
         })
         report = grid
+        reportOpened = shown
         interfaceController.pushTemplate(grid, animated: true, completion: nil)
         reportTimer?.cancel()
         reportTimer = Task { @MainActor [weak self] in
@@ -294,6 +304,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         reportTimer = nil
         guard let grid = report else { return }
         report = nil
+        reportOpened = nil
         // The driver may have gone back already.
         if interfaceController?.topTemplate === grid { interfaceController?.popTemplate(animated: true, completion: nil) }
     }

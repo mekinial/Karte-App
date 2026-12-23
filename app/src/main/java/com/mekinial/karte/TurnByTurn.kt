@@ -193,7 +193,7 @@ object TurnByTurn {
         endJob?.cancel()
         endJob = scope.launch {
             // One that was already over (directions to your next meet, from the car) doesn't count.
-            ConvoySession.state.dropWhile { it.isEnded }.first { it.isEnded }
+            ConvoySession.state.dropWhile { it.isEnded }.first { it.isEnded && it.startProblem == null }
             stop()
         }
         job = scope.launch {

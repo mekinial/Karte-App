@@ -58,6 +58,9 @@ object ConvoySession {
      */
     fun wasStarted(): Boolean = runningMeetId != null
 
+    /** The meet whose convoy was started last, to tell one convoy from the next. */
+    fun startedMeetId(): String? = runningMeetId
+
     /** True while a practice convoy you started is running. */
     fun isPractice(): Boolean = isAnyRunning() && mode == Mode.DEMO
 

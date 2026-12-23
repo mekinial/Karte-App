@@ -209,7 +209,9 @@ class LocationShareService : Service() {
         return Notice(
             use,
             LocationNotice.text(use, state.title, guide.to, end, LocationNotice.convoyNow(state), turn),
-            if (use == LocationUse.SHARING || guide.hasTurn) LocationNotice.chip(state, if (guide.hasTurn) guide.distanceToTurn else "") else null,
+            // On the way to your next meet there's no convoy yet, only the turn.
+            if (ConvoySession.isAnyRunning()) LocationNotice.chip(state, if (guide.hasTurn) guide.distanceToTurn else "")
+            else guide.distanceToTurn.takeIf { guide.hasTurn && it.isNotBlank() },
             guide.turn.takeIf { guide.hasTurn },
         )
     }

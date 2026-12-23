@@ -84,6 +84,26 @@ class CarAndLockScreenTest {
         assertEquals(Turn.STRAIGHT, Turn.of(null, null))
     }
 
+    @Test
+    fun theReportPicturesGiveWayOnlyToSomethingNew() {
+        val stop = SuddenStop("a", "Aisha", 7300.0, now)
+        val stopped = driving.copy(suddenStops = listOf(stop))
+        assertTrue(CarCall.inTheWay(driving, stopped), "a car ahead stops while they're open")
+        assertFalse(CarCall.inTheWay(driving, driving))
+        assertFalse(CarCall.inTheWay(stopped, stopped), "reporting why that car stopped")
+        assertFalse(CarCall.inTheWay(stopped, driving), "it drives on")
+        assertTrue(CarCall.inTheWay(stopped, driving.copy(suddenStops = listOf(stop.copy(atEpochMs = now + 60_000)))), "it stops again")
+        assertTrue(CarCall.inTheWay(driving, driving.copy(phase = ConvoyPhase.ENDED)))
+    }
+
+    @Test
+    fun aConvoyThatCouldNotStartSaysWhy() {
+        val failed = ConvoyState(route, emptyList(), 600.0, phase = ConvoyPhase.ENDED, messages = listOf("Couldn't join the live convoy: no connection"))
+        assertEquals("Couldn't join the live convoy: no connection", failed.startProblem)
+        assertNull(driving.copy(phase = ConvoyPhase.ENDED, messages = listOf("Dev: need fuel")).startProblem, "a drive that ended")
+        assertNull(failed.copy(phase = ConvoyPhase.GATHERING, messages = listOf("Joining the convoy…")).startProblem, "still joining")
+    }
+
     /** Runs the map for a few seconds, so the camera has settled. */
     private fun camera(followMe: Boolean, state: ConvoyState, height: Double = 400.0): MapMotion.Camera {
         val motion = MapMotion().also {

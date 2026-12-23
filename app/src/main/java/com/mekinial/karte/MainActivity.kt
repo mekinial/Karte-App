@@ -62,6 +62,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // A convoy started in the car with the phone locked: Android may only let sharing start from here.
+    override fun onResume() {
+        super.onResume()
+        if (ConvoySession.wantsLocation() && !LocationShareService.running.value && hasPermission(this)) LocationShareService.start(this)
+    }
+
     // Android may close the app while it is in the background (opening a file picker on a small phone,
     // say); coming back then shows the same screen.
     override fun onSaveInstanceState(outState: Bundle) {
