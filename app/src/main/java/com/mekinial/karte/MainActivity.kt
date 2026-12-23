@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import com.mekinial.karte.core.ConvoySession
 import com.mekinial.karte.core.MeetStore
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Which screen the phone shows. Kept as simple state; a handful of screens don't need a navigation library. */
@@ -50,6 +52,9 @@ class MainActivity : ComponentActivity() {
         KarteWidget.watch(this)
         // Keeps this phone's meet reminders in step with your answers.
         lifecycleScope.launch { MeetStore.meets.collect { MeetReminders.sync(applicationContext) } }
+        lifecycleScope.launch {
+            MeetStore.meets.map { meets -> meets.map { it.id } }.distinctUntilChanged().collect { RoutePictures.keepOnly(applicationContext, it) }
+        }
         if (savedInstanceState == null) {
             openFromLink(intent)
         } else {
