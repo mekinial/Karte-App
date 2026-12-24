@@ -167,6 +167,18 @@ Made for people who drive for fun:
   800 m away, or 25 s at your speed if that's further (about 1.4 km at 200 km/h). Only cameras within
   25 m of the route count, and cameras within 150 m of each other (a pair, one per carriageway) show
   as one. Mobile cameras aren't in OpenStreetMap, and a camera facing the other way may still show.
+- **The speed limit** where you are, as the road sign it is, in the bottom left of the map with your own
+  speed beside it; the speed turns red from 3 km/h over (`SpeedSign`). No sound: a convoy at the limit
+  would never hear the end of it. From OpenStreetMap, matched to the route road by road by Valhalla
+  (`RoadSections`), so an expressway and the street beside it aren't mixed up. It is hidden when the
+  limit isn't mapped, more than 40 m off the route, and without GPS (a tunnel): a wrong limit is worse
+  than none. Checked in December 2026: 95 to 100% of three routes across Singapore had a limit, 84% of
+  KL to Genting, but only 8% of Ipoh to Cameron Highlands.
+- **Petrol and rest stops ahead.** The next of each with its distance, under the distance to go ("⛽ Shell
+  3.2 km · ☕ R&R Pagoh 14.5 km"); on Android Auto over the speed limit, on CarPlay when you tap the
+  convoy's status. The next three are small pins on the map. A driver's "Need fuel" call names the first
+  station both of you can still reach. Only places you can turn into (`RoadStops`): your side of a dual
+  carriageway, and beside an expressway rather than on the street next to it. When unsure, it's left out.
 
 Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
 `node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white

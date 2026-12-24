@@ -11,6 +11,7 @@ import com.mekinial.karte.DARK_STYLE
 import com.mekinial.karte.LIGHT_STYLE
 import com.mekinial.karte.MapFrame
 import com.mekinial.karte.MapHolder
+import com.mekinial.karte.SpeedSignView
 import com.mekinial.karte.TurnByTurn
 import com.mekinial.karte.core.ConvoyState
 import org.maplibre.android.MapLibre
@@ -20,6 +21,8 @@ private const val TAG = "CarMap"
 
 /** Cars, names and markers on the car screen, relative to the phone: it is read from further away. */
 private const val CAR_SIZE = 1.4f
+/** The speed limit sign, which is large already. */
+private const val CAR_SIGN_SIZE = 1.15f
 
 /**
  * The convoy map, drawn into a car screen's [Surface]: the same MapLibre map as the phone
@@ -78,6 +81,7 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
             }
             val mapFrame = MapFrame(shown.context, mapView)
             frame = mapFrame
+            mapHolder.sign = SpeedSignView(shown.context, CAR_SIGN_SIZE, showsStop = true).also(mapFrame::addView)
             shown.setContentView(mapFrame)
             shown.show()
             mapView.onStart()

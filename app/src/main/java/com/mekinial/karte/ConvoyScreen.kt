@@ -339,6 +339,8 @@ private fun MyLine(state: ConvoyState, gps: MyLocationStatus, large: Boolean) {
             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
+    // Where you could stop next, should someone need to.
+    state.roadStopsLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

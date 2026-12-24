@@ -46,11 +46,11 @@ class SpeedCamerasTest {
 
     @Test
     fun theQueryFollowsTheRoute() {
-        val q = SpeedCameras.query(route)
+        val q = RoadPlaces.query(route)
         assertTrue(q.startsWith("[out:json]"))
-        assertTrue("node[\"highway\"=\"speed_camera\"](around:25," in q)
-        val points = q.substringAfter("around:25,").substringBefore(");").split(",").size / 2
-        assertTrue(points in (route.lengthMeters / 100).toInt()..(route.lengthMeters / 100).toInt() + 2)
+        // Every point of the route is inside one of the boxes asked for.
+        val boxes = Regex("speed_camera\"\\]\\(([^)]*)\\)").findAll(q).map { m -> m.groupValues[1].split(",").map(String::toDouble) }.toList()
+        assertTrue(boxes.isNotEmpty() && route.points.all { p -> boxes.any { (s, w, n, e) -> p.lat in s..n && p.lng in w..e } })
     }
 
     @Test

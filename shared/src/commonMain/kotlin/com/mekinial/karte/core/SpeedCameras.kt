@@ -1,11 +1,5 @@
 package com.mekinial.karte.core
 
-import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.submitForm
-import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.isSuccess
-import io.ktor.http.parameters
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
@@ -31,18 +25,14 @@ data class CameraAhead(val camera: SpeedCamera, val metersAhead: Double) {
 }
 
 /**
- * Fixed speed cameras along a route, from OpenStreetMap (nodes tagged highway=speed_camera), asked
- * once per route from the public Overpass API: free, no account. Only the route's shape is sent,
- * never anyone's location. Any failure leaves the route without cameras.
+ * Fixed speed cameras along a route, from OpenStreetMap (nodes tagged highway=speed_camera),
+ * asked for with the petrol stations (see [RoadPlaces]). Any failure leaves the route without cameras.
  *
  * OpenStreetMap is mapped by volunteers, so a camera may be missing or gone; mobile cameras aren't
  * in it. Cameras often come in pairs, one for each side of a dual carriageway, so only cameras
- * within [ON_ROUTE_METERS] of the route are kept and cameras close together count as one. Before
- * release, think about a self-hosted Overpass (the public one asks for modest use; see docs/LAUNCH.md).
+ * within [ON_ROUTE_METERS] of the route are kept and cameras close together count as one.
  */
 object SpeedCameras {
-    var baseUrl = "https://overpass-api.de/api/interpreter"
-
     /** A camera further than this from the route is on another road (or the other carriageway). */
     const val ON_ROUTE_METERS = 25.0
     /** Cameras closer together than this along the route are shown as one. */
@@ -55,35 +45,14 @@ object SpeedCameras {
     /** How far ahead to tell you about a camera when you're doing [speedKmh]: 800 m, about 1.4 km at 200 km/h. */
     fun warnMeters(speedKmh: Double): Double = max(WARN_METERS, speedKmh / 3.6 * WARN_SECONDS)
 
-    private val client by lazy { HttpClient() }
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** The cameras on [route], in route order, or null if they couldn't be fetched. */
-    suspend fun fetch(route: Route): List<SpeedCamera>? = try {
-        val response = client.submitForm(baseUrl, parameters { append("data", query(route)) }) {
-            header("User-Agent", "Karte (convoy app)")
-        }
-        if (response.status.isSuccess()) parse(response.bodyAsText(), route) else null
-    } catch (e: Throwable) {
-        null
-    }
-
-    /**
-     * The Overpass query: speed cameras within [ON_ROUTE_METERS] of the route, which is sent as a
-     * line through points every 100 m or so (at most 1500 points). Internal for tests.
-     */
-    internal fun query(route: Route): String {
-        val step = max(100.0, route.lengthMeters / 1500)
-        val along = generateSequence(0.0) { it + step }.takeWhile { it < route.lengthMeters }.toList() + route.lengthMeters
-        val line = along.joinToString(",") { m -> route.pointAt(m).let { "${round6(it.lat)},${round6(it.lng)}" } }
-        return "[out:json][timeout:25];node[\"highway\"=\"speed_camera\"](around:${ON_ROUTE_METERS.roundToInt()},$line);out;"
-    }
-
-    /** Reads cameras out of an Overpass answer, placed on [route]. Internal for tests. */
-    internal fun parse(body: String, route: Route): List<SpeedCamera>? {
+    /** The cameras in [RoadPlaces]' answer, in route order; null if it can't be read. */
+    fun parse(body: String, route: Route): List<SpeedCamera>? {
         val elements = runCatching { json.parseToJsonElement(body).jsonObject["elements"]?.jsonArray }.getOrNull() ?: return null
         val found = elements.mapNotNull { e ->
             val o = e.jsonObject
+            if (o["tags"]?.jsonObject?.get("highway")?.jsonPrimitive?.content != "speed_camera") return@mapNotNull null
             val lat = o["lat"]?.jsonPrimitive?.double ?: return@mapNotNull null
             val lng = o["lon"]?.jsonPrimitive?.double ?: return@mapNotNull null
             val at = LatLng(lat, lng)
@@ -111,6 +80,4 @@ object SpeedCameras {
         val n = t.takeWhile { it.isDigit() }.toIntOrNull() ?: return null
         return if (t.endsWith("mph")) (n * 1.609344).roundToInt() else n
     }
-
-    private fun round6(d: Double) = (d * 1_000_000).roundToInt() / 1_000_000.0
 }

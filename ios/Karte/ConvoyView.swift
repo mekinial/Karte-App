@@ -252,6 +252,10 @@ struct ConvoyView: View {
                     .font(.headline)
                     .lineLimit(1)
             }
+            // Where you could stop next, should someone need to.
+            if let stops = state.roadStopsLine {
+                Text(stops).font(.subheadline).lineLimit(1)
+            }
             if let note = WhereYouStand.shared.note(
                 state: state, denied: location.status == .denied, waiting: location.status == .waiting,
                 live: ConvoySession.shared.isLive

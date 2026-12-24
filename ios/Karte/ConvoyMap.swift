@@ -46,6 +46,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     private static let sources = ["karte-driven", "karte-bends", "karte-ahead", "karte-convoy", "karte-markers", "karte-cars", "karte-directions"]
 
     private weak var map: MLNMapView?
+    /// The speed limit in the map's corner, kept clear of what covers the map.
+    private let sign = SpeedSignView()
     private var style: MLNStyle?
     private var dark = false
     private var padding = UIEdgeInsets.zero
@@ -80,6 +82,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         map.allowsRotating = true
         map.allowsTilting = true
         map.accessibilityLabel = "Convoy map"
+        map.addSubview(sign)
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
@@ -262,6 +265,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     func show(_ state: ConvoyState, guidance: TurnByTurn.Guidance) {
         self.state = state
         self.guidance = guidance
+        sign.show(state.speedSign)
         guard let style, map != nil else { return }
 
         // The driven, convoy and ahead lines end at the cars, so they are drawn with them (tick).
@@ -319,6 +323,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     /// Every screen refresh: the cars where MapMotion says they are now, the lines that end at
     /// them, and the camera following them. Skipped when nothing on the map would change.
     @objc private func tick() {
+        placeSign()
         guard let state, style != nil, let map, map.bounds.width > 0 else { return }
         let now = Self.now()
         let following = guidance.active && guidance.me != nil && followMe != false
@@ -330,6 +335,14 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         if frame.drawConvoy { source("karte-convoy")?.shape = MapInk.line(frame.convoyLine.map(MapInk.coordinate)) }
         if frame.drawCars { drawCars(state, frame.meters) }
         moveCamera(frame, following: following, now: now)
+    }
+
+    /// In the bottom left of the part of the map that isn't covered, above the map's logo.
+    private func placeSign() {
+        guard let map, !sign.isHidden else { return }
+        let above: CGFloat = map.logoView.isHidden ? 12 : 40
+        let corner = CGPoint(x: padding.left + 12, y: map.bounds.height - padding.bottom - above - SpeedSignView.size.height)
+        if sign.frame.origin != corner { sign.frame.origin = corner }
     }
 
     private func drawCars(_ state: ConvoyState, _ meters: [String: KotlinDouble]) {

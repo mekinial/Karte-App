@@ -114,7 +114,7 @@ private fun RoadMapView(
             onCreate(null)
             getMapAsync { map -> holder.attach(map, if (dark) DARK_STYLE else LIGHT_STYLE) }
         }
-        MapFrame(context, view)
+        MapFrame(context, view).also { SpeedSignView(context).let { sign -> it.addView(sign); holder.sign = sign } }
     }
 
     // The map follows the screen's lifecycle and is torn down cleanly when it leaves (MapViewHost.kt).
@@ -263,6 +263,8 @@ internal fun markerEmoji(kind: MarkerKind) = when (kind) {
     MarkerKind.ACCIDENT -> "💥"
     MarkerKind.ROADWORKS -> "🚧"
     MarkerKind.SPEED_CAMERA -> "📷"
+    MarkerKind.ROAD_FUEL -> "⛽"
+    MarkerKind.ROAD_REST -> "☕"
 }
 
 internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = FeatureCollection.fromFeatures(
@@ -270,14 +272,18 @@ internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = Fea
         Feature.fromGeometry(Point.fromLngLat(m.location.lng, m.location.lat)).apply {
             addStringProperty("icon", "marker-${m.kind.name}")
             addStringProperty("name", m.name)
+            addNumberProperty("size", if (m.isSmall) SMALL_MARKER else 1f)
         }
     },
 )
 
+/** A petrol station or rest stop on the way, next to the convoy's own stops. */
+private const val SMALL_MARKER = 0.7f
+
 internal fun markerLayer(id: String, source: String, size: Float = 1f): SymbolLayer =
     SymbolLayer(id, source).withProperties(
         PropertyFactory.iconImage(Expression.get("icon")),
-        PropertyFactory.iconSize(size),
+        PropertyFactory.iconSize(Expression.product(Expression.literal(size), Expression.get("size"))),
         PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
         PropertyFactory.iconAllowOverlap(true),
         PropertyFactory.iconIgnorePlacement(true),
@@ -389,6 +395,8 @@ private fun line(points: List<LatLng>): FeatureCollection = FeatureCollection.fr
 internal class MapHolder(private val dark: Boolean, private val density: Float, private val carSize: Float = 1f) {
     /** Cars and markers are drawn with enough detail for the size they're shown at, so enlarging them doesn't blur them. */
     private val detail = density * carSize
+    /** The speed limit in the map's corner, kept clear of what covers the map. */
+    var sign: SpeedSignView? = null
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
@@ -445,6 +453,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         bottom = bottomPx
         left = leftPx
         right = rightPx
+        sign?.place(leftPx, bottomPx)
         map?.uiSettings?.let { ui ->
             // OpenStreetMap's credit must stay readable: keep it just above the bottom panel.
             if (baseAttrLeft < 0) { baseAttrLeft = ui.attributionMarginLeft; baseLogoLeft = ui.logoMarginLeft }
@@ -639,6 +648,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
 
     fun show(state: ConvoyState, guide: TurnByTurn.Guidance) {
         this.guide = guide
+        sign?.show(state.speedSign, state.roadStopsLine)
         val map = map
         val style = style
         if (map == null || style == null) {

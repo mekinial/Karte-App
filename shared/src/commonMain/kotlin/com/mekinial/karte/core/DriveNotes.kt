@@ -10,6 +10,7 @@ import kotlin.math.roundToInt
  */
 data class ConvoyCall(val carId: String, val from: String, val text: String, val atEpochMs: Long) {
     val line: String get() = listOf(emojiFor(text), if (from.isEmpty()) text else "$from: $text").filter { it.isNotEmpty() }.joinToString(" ")
+    internal val asksForFuel: Boolean get() = "need fuel" in text.lowercase()
 
     companion object {
         /** How long a call stays over the map. */
@@ -71,7 +72,13 @@ internal object DriveNotes {
         }
         if (!s.isEnded) {
             s.calls.asReversed().forEach { // the newest first
-                add(DriveNote(DriveNoteKind.CALL, it.line, "call-${it.carId}-${it.atEpochMs}", if (it.from.isEmpty()) "${it.text}." else "${shortName(it.from)}: ${it.text}."))
+                // Someone low on fuel: where the convoy can next stop for it.
+                val station = if (it.asksForFuel) s.fuelFor(it.carId) else null
+                val said = if (it.from.isEmpty()) "${it.text}." else "${shortName(it.from)}: ${it.text}."
+                add(DriveNote(
+                    DriveNoteKind.CALL, it.line + station?.let { f -> " · ${f.stop.name} in ${roughDistance(f.metersAhead)}" }.orEmpty(),
+                    "call-${it.carId}-${it.atEpochMs}", said + station?.let { f -> " ${f.stop.name}, ${spokenAhead(f.metersAhead)}." }.orEmpty(),
+                ))
             }
         }
         val split = s.myPrompt?.let { DriveNote(DriveNoteKind.SPLIT, it, splitKey(s), spokenSplit(s)) }

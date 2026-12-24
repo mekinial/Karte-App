@@ -45,9 +45,12 @@ Things to sort out before Karte is in the app stores. Checked 12 December 2026.
   `hillshade` layer and `terrain` source can be dropped from both styles, or the tiles self-hosted.
 - Place search in New meet uses komoot's public Photon server (`photon.komoot.io`), asked once per
   search. It allows occasional use only; with many users, run our own Photon (open source).
-- Speed cameras come from the public Overpass API (`overpass-api.de`), asked once per convoy for
-  its route. It's run by volunteers and asks for modest use; with many users, run our own Overpass
-  or ship a camera list with the app. If it's down, convoys simply show no cameras.
+- Speed limits come from the same public Valhalla server as the directions, asked once per convoy for its
+  route. Running our own Valhalla (above) covers both; change `baseUrl` in `RoadSections.kt` too.
+- Speed cameras, petrol stations and rest stops come from the public Overpass API (`overpass-api.de`),
+  asked once per convoy for its route. It's run by volunteers and asks for modest use; with many users,
+  run our own Overpass or ship the lists with the app. It does go down (it did on 24 December 2026):
+  Karte then keeps asking, less and less often, for the first hour, and shows none until it answers.
 - **Speed camera alerts are illegal to use in some countries** (France, Germany, Switzerland and
   others; fine in Singapore and Malaysia). Before launching outside Singapore: add a switch to turn
   them off, and turn them off by default (or leave them out) where they're banned. Check the

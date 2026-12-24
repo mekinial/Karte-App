@@ -76,9 +76,12 @@ The app runs on these services, which handle data on our behalf:
 - **Road routes for meets:** while a meet is being planned or edited, and when it is saved, its meeting point, stops,
   pass-through points and finish are sent to OSRM's public route server (`router.project-osrm.org`)
   to work out the road between them. Nothing about you or where you are is sent, only those places.
-- **Speed cameras:** when a convoy starts, the shape of its route (not your position) is sent to the
-  public **Overpass API** (`overpass-api.de`, run by volunteers in Germany) to find the speed cameras
-  on it in OpenStreetMap. Like any website, it also sees your internet address.
+- **Speed cameras, petrol stations and rest stops:** when a convoy starts, the areas its route
+  crosses (not your position) are sent to the public **Overpass API** (`overpass-api.de`, run by volunteers
+  in Germany) to find what's mapped there in OpenStreetMap. Like any website, it also sees your internet address.
+- **Speed limits:** when a convoy starts, the shape of its route (not your position) is also sent to the
+  public **Valhalla** server below, to look up the speed limits along it. Your speed is compared with them
+  on your phone.
 - **Place search:** when you search for a place in New meet, the words you typed and the rough area to
   look in first (a place you've already chosen for that meet, or Singapore) are sent to komoot's public
   **Photon** search (`photon.komoot.io`). Your own location isn't sent. Like any

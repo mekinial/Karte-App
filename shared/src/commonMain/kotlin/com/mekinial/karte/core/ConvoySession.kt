@@ -2,6 +2,7 @@ package com.mekinial.karte.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,8 +38,10 @@ object ConvoySession {
     private val attempt = MutableStateFlow(0)
     private val trip = TripRecorder { Clock.System.now().toEpochMilliseconds() }
     private val attendance = AttendanceTracker()
-    // Speed cameras for the last route asked about: its points, and the cameras (null while fetching).
-    @Volatile private var cameras: Pair<List<LatLng>, List<SpeedCamera>?>? = null
+    /** What's known of the road for the last route asked about, filled in as the answers come. */
+    private class RoadFacts(val points: List<LatLng>, val cameras: List<SpeedCamera> = emptyList(), val roads: List<RoadSection> = emptyList(), val stops: List<RoadStop> = emptyList())
+    @Volatile private var road: RoadFacts? = null
+    @Volatile private var myFix: MyFix? = null
 
     /** True while showing a convoy with real drivers. */
     val isLive: Boolean get() = mode != Mode.DEMO
@@ -87,7 +90,7 @@ object ConvoySession {
         if (mode == Mode.DEMO) {
             ConvoySimulator.start()
             follow(ConvoySimulator.state)
-            fetchCameras(ConvoySimulator.current().route)
+            fetchRoad(ConvoySimulator.current().route)
         }
     }
 
@@ -101,7 +104,8 @@ object ConvoySession {
         val mine = attempt.value + 1
         attempt.value = mine
         leaveLive()
-        fetchCameras(meet.route)
+        myFix = null
+        fetchRoad(meet.route)
         if (meet.savedCopy) {
             // A real meet with no connection: never a simulated convoy of real drivers.
             mode = Mode.DEMO
@@ -183,10 +187,17 @@ object ConvoySession {
      * [ageMs] ago.
      * Returns false when it isn't used (see [LiveConvoy.updateMyPosition]).
      */
-    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double, ageMs: Long): Boolean = when (mode) {
-        Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }, ageMs) ?: false
-        Mode.CONNECTING -> false
-        Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
+    fun updateMyFix(position: LatLng, gpsSpeedKmh: Double, ageMs: Long): Boolean {
+        val s = _state.value
+        if (s.phase == ConvoyPhase.DRIVING) {
+            val off = s.route.projectNear(position, s.myCar?.metersAlongRoute).metersOffRoute
+            myFix = MyFix(off, gpsSpeedKmh.takeIf { it >= 0.0 }, Clock.System.now().toEpochMilliseconds() - ageMs.coerceAtLeast(0))
+        }
+        return when (mode) {
+            Mode.LIVE -> live?.updateMyPosition(position, gpsSpeedKmh.takeIf { it >= 0.0 }, ageMs) ?: false
+            Mode.CONNECTING -> false
+            Mode.DEMO -> ConvoySimulator.updateMyPosition(position)
+        }
     }
 
     /**
@@ -260,31 +271,62 @@ object ConvoySession {
     fun watch(onChange: (ConvoyState) -> Unit): Watcher =
         Watcher(sharedScope.launch { state.collect { onChange(it) } })
 
-    /** Asks once per route for its speed cameras; they're added to the state as it comes in. */
-    private fun fetchCameras(route: Route) {
-        if (cameras?.first == route.points) return
-        cameras = route.points to null
-        sharedScope.launch {
-            val found = SpeedCameras.fetch(route) ?: return@launch
-            if (cameras?.first != route.points) return@launch // another route since
-            cameras = route.points to found
-            _state.value = withCameras(_state.value)
+    /**
+     * Asks once per route for its speed limits, cameras, petrol stations and rest stops; they're added
+     * to the state as they come in. Tried again a little later on a weak signal.
+     */
+    private fun fetchRoad(route: Route) {
+        if (road?.points == route.points) return
+        road = RoadFacts(route.points)
+        // One thread, so the two answers below never overwrite each other.
+        sharedScope.launch(Dispatchers.Default.limitedParallelism(1)) {
+            var roads: List<RoadSection>? = null
+            var places: String? = null
+            // Which stops can be reached depends on the road, so they're worked out again when it's known.
+            fun show() {
+                if (road?.points != route.points) return // another route since
+                road = RoadFacts(
+                    route.points,
+                    cameras = places?.let { SpeedCameras.parse(it, route) }.orEmpty(),
+                    roads = roads.orEmpty(),
+                    stops = places?.let { RoadStops.parse(it, route, roads.orEmpty()) }.orEmpty(),
+                )
+                _state.value = withRoad(_state.value)
+            }
+            for (wait in ROAD_TRIES_MS) {
+                delay(wait)
+                if (road?.points != route.points) return@launch
+                // At the same time: one slow server doesn't hold up the other's answer.
+                coroutineScope {
+                    if (roads == null) launch { RoadSections.fetch(route)?.let { roads = it; show() } }
+                    if (places == null) launch { RoadPlaces.fetch(route)?.let { places = it; show() } }
+                }
+                if (roads != null && places != null) return@launch
+            }
         }
     }
 
-    private fun withCameras(s: ConvoyState): ConvoyState {
-        val (points, found) = cameras ?: return s
-        return if (found != null && s.cameras !== found && s.route.points == points) s.copy(cameras = found) else s
+    /** Adds what only this phone knows: the road along the route, and your own GPS. */
+    private fun withRoad(s: ConvoyState): ConvoyState {
+        val r = road?.takeIf { it.points == s.route.points }
+        // A phone that stands still may get no new position; one that was moving has lost the GPS (a tunnel).
+        val fix = myFix?.takeIf { s.myPositionFromGps && ((it.speedKmh ?: 0.0) < SendPacer.STOPPED_KMH || Clock.System.now().toEpochMilliseconds() - it.atEpochMs < FIX_FRESH_MS) }
+        val fromGps = s.myPositionFromGps
+        if (r == null && fix == s.myFix) return s
+        return s.copy(
+            cameras = r?.cameras ?: s.cameras, roads = r?.roads ?: s.roads, roadStops = r?.stops ?: s.roadStops,
+            myFix = if (fromGps) fix else null,
+        )
     }
 
     private fun follow(source: StateFlow<ConvoyState>) {
         following?.cancel()
-        _state.value = trip.record(withCameras(source.value))
+        _state.value = trip.record(withRoad(source.value))
         following = sharedScope.launch {
             source.collect {
                 // However it ended (End here, the organiser, the car screen), there's nothing to resume.
                 if (it.isEnded && mode != Mode.DEMO) Interrupted.forget()
-                _state.value = trip.record(withCameras(it))
+                _state.value = trip.record(withRoad(it))
                 noteAttendance(it)
             }
         }
@@ -327,6 +369,9 @@ object ConvoySession {
         }
     }
 
+    private val ROAD_TRIES_MS = listOf(0L, 10_000L, 60_000L, 180_000L, 300_000L, 600_000L, 900_000L, 1_800_000L)
+    /** Your speed is shown for this long after the GPS last gave it. */
+    private const val FIX_FRESH_MS = 6_000L
     private const val END_RETRY_MS = 30_000L
     private const val END_RETRY_FOR_MS = 2 * 60 * 60_000L
 

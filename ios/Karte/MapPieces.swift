@@ -42,6 +42,7 @@ enum MapInk {
         if kind == MarkerKind.accident { return "💥" }
         if kind == MarkerKind.roadworks { return "🚧" }
         if kind == MarkerKind.speedCamera { return "📷" }
+        if kind == MarkerKind.roadFuel { return "⛽" }
         return "☕"
     }
 
@@ -174,7 +175,7 @@ enum MapInk {
             if style.image(forName: name) == nil { style.setImage(markerImage(marker.kind), forName: name) }
             let feature = MLNPointFeature()
             feature.coordinate = coordinate(marker.location)
-            feature.attributes = ["icon": name, "name": marker.name]
+            feature.attributes = ["icon": name, "name": marker.name, "markerSize": marker.isSmall ? 0.7 : 1.0]
             return feature
         }
         return MLNShapeCollectionFeature(shapes: features)
@@ -183,7 +184,7 @@ enum MapInk {
     static func markerLayer(id: String, source: MLNSource, scale: Double = 1) -> MLNSymbolStyleLayer {
         let layer = MLNSymbolStyleLayer(identifier: id, source: source)
         layer.iconImageName = NSExpression(forKeyPath: "icon")
-        layer.iconScale = NSExpression(forConstantValue: scale)
+        layer.iconScale = NSExpression(format: "%@ * markerSize", NSNumber(value: scale)) // a station on the way is smaller than the convoy's own stops
         layer.iconAnchor = NSExpression(forConstantValue: "bottom")
         layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
         layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
