@@ -23,7 +23,8 @@ import kotlin.math.sin
  * streets show, and further out and more tilted on the expressway, so more of the road ahead shows.
  *
  * The maps call [update] with each new state and [frame] on every screen refresh, with times
- * from the same clock (in milliseconds).
+ * from the same clock (in milliseconds). Handing the map its lines and cars is the heavy part, so each
+ * [Frame] says what has moved enough to see; the maps leave the rest as it is.
  */
 class MapMotion {
     private class Track(
@@ -44,15 +45,25 @@ class MapMotion {
 
     /**
      * One frame: where each car is drawn (metres along the route), where the camera looks, and the
-     * route lines that end at the front and back cars, so they keep pace with the cars.
+     * route lines that end at the front and back cars. The draw… flags say what has to be drawn again;
+     * a frame counts as drawn once it's given out (after a new map style, call [redrawAll]).
      */
-    class Frame(
+    class Frame internal constructor(
         val meters: Map<String, Double>,
         val camera: Camera?,
-        val drivenLine: List<LatLng>,
-        val convoyLine: List<LatLng>,
-        val aheadLine: List<LatLng>,
-    )
+        val drawCars: Boolean,
+        val drawDriven: Boolean,
+        val drawConvoy: Boolean,
+        val drawAhead: Boolean,
+        private val route: Route,
+        private val tail: Double?, // the back and front car on the road; null before and after the drive
+        private val front: Double?,
+    ) {
+        // As in ConvoyState (drivenLine, convoyLine, aheadLine), from the cars as drawn. Cut only when asked for.
+        val drivenLine: List<LatLng> get() = tail?.let { route.slice(0.0, it) }.orEmpty()
+        val convoyLine: List<LatLng> get() = if (front != null && tail != null) route.slice(tail, front) else emptyList()
+        val aheadLine: List<LatLng> get() = front?.let { route.slice(it, route.lengthMeters) } ?: route.points
+    }
 
     /**
      * For the car screens: on the road, follow your own car, low on the screen with the road ahead above
@@ -71,10 +82,32 @@ class MapMotion {
     private var speedAt = 0L
     private var shownRoute: Pair<Route, Camera>? = null
 
+    // What the map shows now: the cars' places, and where each line starts or ends (metres along the route).
+    private var carsDrawn: Map<String, Double>? = null
+    private var before: Map<String, Double>? = null // the previous frame's cars
+    private var linesOn: Route? = null
+    private var linesDriving = false
+    private var drivenTo = 0.0
+    private var convoyFrom = 0.0
+    private var convoyTo = 0.0
+    private var aheadFrom = 0.0
+
+    /** The next frame draws the cars again (their labels or colours may have changed). A new state does this by itself. */
+    fun redrawCars() {
+        carsDrawn = null
+    }
+
+    /** The next frame draws everything again: the map has a new style, so it's empty. */
+    fun redrawAll() {
+        carsDrawn = null
+        linesOn = null
+    }
+
     /** Takes in a new convoy state. Calling it again with the same state changes nothing. */
     fun update(state: ConvoyState, nowMs: Long) {
         if (state === last) return
         last = state
+        redrawCars()
         val ids = state.cars.mapTo(HashSet()) { it.id }
         tracks.keys.retainAll(ids)
         for (car in state.cars) {
@@ -143,13 +176,41 @@ class MapMotion {
         val driving = state.phase == ConvoyPhase.DRIVING && meters.isNotEmpty()
         val front = if (driving) meters.values.max() else null
         val tail = if (driving) meters.values.min() else null
-        return Frame(
-            meters = meters,
-            camera = if (withCamera) convoyCamera(state, meters, nowMs) else null,
-            drivenLine = tail?.let { route.slice(0.0, it) }.orEmpty(),
-            convoyLine = if (front != null && tail != null) route.slice(tail, front) else emptyList(),
-            aheadLine = front?.let { route.slice(it, route.lengthMeters) } ?: route.points,
-        )
+        val camera = if (withCamera) convoyCamera(state, meters, nowMs) else null
+        val point = metersPerPoint(eased?.center?.lat ?: route.start.lat, eased?.zoom ?: FOLLOW_ZOOM)
+        val still = meters == before
+        before = meters
+
+        val shown = carsDrawn
+        val drawCars = shown == null || shown.size != meters.size ||
+            meters.any { (id, m) -> shown[id].let { it == null || abs(it - m) > point * SEEN_POINTS } }
+        if (drawCars) carsDrawn = meters
+
+        // The lines end under the cars, so their ends may trail a little while the cars move; once the
+        // cars stand still they're put exactly right. The road ahead may also start further back, as
+        // long as the convoy's own line, wider and on top, covers it: it's by far the longest to redraw.
+        var drawDriven = false
+        var drawConvoy = false
+        var drawAhead = false
+        if (linesOn !== route || linesDriving != driving) {
+            drawDriven = true
+            drawConvoy = true
+            drawAhead = true
+        } else if (front != null && tail != null) {
+            val slack = point * if (still) SEEN_POINTS else LINE_POINTS
+            drawDriven = abs(tail - drivenTo) > slack
+            drawAhead = aheadFrom < tail - slack || aheadFrom > front + slack || front - aheadFrom > slack * AHEAD_SLACK
+            drawConvoy = drawDriven || drawAhead || abs(tail - convoyFrom) > slack || abs(front - convoyTo) > slack
+        }
+        linesOn = route
+        linesDriving = driving
+        if (drawDriven) drivenTo = tail ?: 0.0
+        if (drawAhead) aheadFrom = front ?: 0.0
+        if (drawConvoy) {
+            convoyFrom = tail ?: 0.0
+            convoyTo = front ?: 0.0
+        }
+        return Frame(meters, camera, drawCars, drawDriven, drawConvoy, drawAhead, route, tail, front)
     }
 
     /**
@@ -209,8 +270,7 @@ class MapMotion {
      */
     private fun lookAhead(camera: Camera): Camera {
         val heading = (eased?.heading ?: camera.heading) ?: return camera
-        val metersPerPoint = 40_075_000 * cos(camera.center.lat * PI / 180) / 512 / 2.0.pow(camera.zoom)
-        val ahead = viewHeight * LOOK_AHEAD * metersPerPoint / cos(camera.pitch * PI / 180)
+        val ahead = viewHeight * LOOK_AHEAD * metersPerPoint(camera.center.lat, camera.zoom) / cos(camera.pitch * PI / 180)
         val turn = heading * PI / 180
         val north = ahead * cos(turn) / 111_320
         val east = ahead * sin(turn) / (111_320 * cos(camera.center.lat * PI / 180))
@@ -325,6 +385,34 @@ class MapMotion {
         private const val LOOK_AHEAD = 0.18
         const val TOWN_PITCH = 50.0
         const val ROAD_PITCH = 62.0
+
+        /** A move smaller than this many points (a sixth of a pixel on a sharp phone) can't be seen, so it isn't drawn. */
+        private const val SEEN_POINTS = 0.05
+
+        /** How far a line's end may trail the car on top of it, in points; a car is about 30 long. */
+        private const val LINE_POINTS = 6.0
+
+        /** How many times that the road ahead may start behind the front car, under the convoy's line. */
+        private const val AHEAD_SLACK = 4.0
+
+        /** How many metres one point on the screen covers, at the middle of a map at [zoom]. */
+        private fun metersPerPoint(lat: Double, zoom: Double): Double = 40_075_000 * cos(lat * PI / 180) / 512 / 2.0.pow(zoom)
+
+        /**
+         * Whether moving the map from [from] to [to] would show. Every move draws the whole map again, so a
+         * map that has all but settled (at a red light, say) is left to rest: cooler phone, longer battery.
+         */
+        fun isVisibleMove(from: Camera?, to: Camera): Boolean {
+            if (from == null) return true
+            val point = metersPerPoint(to.center.lat, to.zoom)
+            val north = abs(to.center.lat - from.center.lat) * 111_320
+            val east = abs(to.center.lng - from.center.lng) * 111_320 * cos(to.center.lat * PI / 180)
+            val a = from.heading
+            val b = to.heading
+            val turn = if (a == null || b == null) (if (a == b) 0.0 else 360.0) else abs((b - a + 540.0) % 360.0 - 180.0)
+            // Zoom, tilt and turn: about as much as SEEN_POINTS near the edge of a phone's map.
+            return north + east > point * SEEN_POINTS || abs(to.zoom - from.zoom) > 0.0002 || abs(to.pitch - from.pitch) > 0.01 || turn > 0.01
+        }
 
         /** 0 at town speed, 1 at expressway speed, in between in between. */
         fun speedFactor(kmh: Double): Double = ((kmh - TOWN_KMH) / (ROAD_KMH - TOWN_KMH)).coerceIn(0.0, 1.0)

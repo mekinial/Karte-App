@@ -198,6 +198,20 @@ enum MapInk {
         }
     }
 
+    /// What a small map of a route shows: the route on its corners, and its markers.
+    static func addPreview(_ style: MLNStyle, points: [CLLocationCoordinate2D], bends: [[LatLng]], markers pinsAt: [RouteMarker]) {
+        hidePlaceNames(style, keeping: "preview-")
+        let route = MLNShapeSource(identifier: "preview-route", shape: line(points), options: nil)
+        let pins = MLNShapeSource(identifier: "preview-markers", shape: markers(pinsAt, style: style), options: nil)
+        let kerbs = MLNShapeSource(identifier: "preview-bends", shape: lines(bends), options: nil)
+        style.addSource(route)
+        style.addSource(pins)
+        style.addSource(kerbs)
+        addKerbLayers(style, id: "preview-bends", source: kerbs, routeWidth: 4)
+        addRouteLayers(style, id: "preview-route", source: route, color: self.route, casing: routeCasing, width: 4)
+        style.addLayer(markerLayer(id: "preview-markers", source: pins, scale: 0.75))
+    }
+
     /// The smallest box round [points], or nil when there are none.
     static func bounds(_ points: [CLLocationCoordinate2D]) -> MLNCoordinateBounds? {
         guard let first = points.first else { return nil }
@@ -339,23 +353,204 @@ enum MapInk {
 }
 
 /// A small map of a meet's route with its markers, for the meet list and the meet page. It can't be
-/// moved, and taps go through to the row or page that holds it.
+/// moved, and taps go through to the row or page that holds it. It's a still picture, drawn once in the
+/// background and kept (RoutePictureFiles), as on Android: a live map in every row makes a list stutter.
+/// Until it's ready the route is sketched without the map. Where a picture can't be made, a small live
+/// map takes its place.
 struct RoutePreview: View {
     let meet: Meet
     let height: CGFloat
     @Environment(\.colorScheme) private var scheme
+    @State private var made: (key: String, image: UIImage?)?
 
     var body: some View {
-        PreviewMap(
-            points: meet.route.points.map(MapInk.coordinate),
-            bends: meet.route.bendLines,
-            markers: meet.routeMarkers,
-            dark: scheme == .dark
-        )
+        GeometryReader { box in
+            let size = CGSize(width: box.size.width.rounded(.down), height: height)
+            let key = RoutePictures.key(meet, size: size, dark: scheme == .dark)
+            let result = made?.key == key ? made : nil
+            ZStack {
+                if let image = result?.image ?? RoutePictures.shared.ready(key) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .overlay(alignment: .bottomTrailing) { MapCredit() }
+                } else if result != nil {
+                    PreviewMap(
+                        points: meet.route.points.map(MapInk.coordinate),
+                        bends: meet.route.bendLines,
+                        markers: meet.routeMarkers,
+                        dark: scheme == .dark
+                    )
+                } else {
+                    RouteSketch(meet: meet)
+                }
+            }
+            .frame(width: size.width, height: height)
+            .clipped()
+            .task(id: key) {
+                guard size.width > 60 else { return } // not laid out yet
+                let image = await RoutePictures.shared.picture(key, of: meet, size: size, dark: scheme == .dark)
+                if !Task.isCancelled { made = (key, image) }
+            }
+        }
         .frame(height: height)
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Map of the route")
+    }
+}
+
+/// The credit the map's makers ask for, small and in the corner, as on Android's pictures: MapLibre's own runs right across the route.
+private struct MapCredit: View {
+    var body: some View {
+        Text(verbatim: "© OpenFreeMap / OpenMapTiles / OpenStreetMap")
+            .font(.system(size: 7))
+            .foregroundStyle(.primary.opacity(0.75))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color(uiColor: .systemBackground).opacity(0.6), in: Capsule())
+            .padding(4)
+    }
+}
+
+/// The shape of the route on a plain background, for while its map isn't there (RouteSketch on Android).
+private struct RouteSketch: View {
+    let meet: Meet
+
+    var body: some View {
+        Canvas { context, size in
+            let points = meet.route.points.map(MapInk.coordinate)
+            guard let box = MapInk.bounds(points) else { return }
+            // A degree of longitude is shorter than one of latitude, except at the equator.
+            let narrow = cos((box.sw.latitude + box.ne.latitude) / 2 * .pi / 180)
+            let w: Double = (box.ne.longitude - box.sw.longitude) * narrow
+            let h: Double = box.ne.latitude - box.sw.latitude
+            let width = Double(size.width), height = Double(size.height), pad = 24.0
+            let scale: Double = min((width - 2 * pad) / max(w, 1e-6), (height - 2 * pad) / max(h, 1e-6))
+            let left: Double = (width - w * scale) / 2
+            let top: Double = (height - h * scale) / 2
+            var path = Path()
+            path.addLines(points.map { point -> CGPoint in
+                let x: Double = left + (point.longitude - box.sw.longitude) * narrow * scale
+                let y: Double = top + (box.ne.latitude - point.latitude) * scale
+                return CGPoint(x: x, y: y)
+            })
+            context.stroke(path, with: .color(Brand.green), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        }
+        .background(Color(uiColor: .secondarySystemFill))
+    }
+}
+
+/// The still pictures of routes, each drawn once and kept, so scrolling back up the list doesn't draw them again.
+@MainActor
+private final class RoutePictures {
+    static let shared = RoutePictures()
+    private let kept = NSCache<NSString, UIImage>()
+    private var underWay: [String: Task<UIImage?, Never>] = [:]
+    /// False once a picture came back empty (some simulators can't draw them): live maps from then on.
+    private var work = true
+
+    private init() { kept.countLimit = 24 }
+
+    static func key(_ meet: Meet, size: CGSize, dark: Bool) -> String {
+        "\(meet.id)|\(meet.route.lengthMeters)|\(meet.stops.count)|\(dark)|\(size.width)|\(size.height)"
+    }
+
+    func ready(_ key: String) -> UIImage? { kept.object(forKey: key as NSString) }
+
+    /// The picture, or nil when it can't be made. A row that scrolls away doesn't stop it: it's there when the row comes back.
+    func picture(_ key: String, of meet: Meet, size: CGSize, dark: Bool) async -> UIImage? {
+        if let image = ready(key) { return image }
+        guard work else { return nil }
+        if let task = underWay[key] { return await task.value }
+        let task = Task { await savedOrDrawn(key, of: meet, size: size, dark: dark) }
+        underWay[key] = task
+        let image = await task.value
+        underWay[key] = nil
+        if let image { kept.setObject(image, forKey: key as NSString) }
+        return image
+    }
+
+    private func savedOrDrawn(_ key: String, of meet: Meet, size: CGSize, dark: Bool) async -> UIImage? {
+        if let image = await RoutePictureFiles.shared.saved(meetId: meet.id, key: key, scale: UIScreen.main.scale) { return image }
+        guard let image = await RouteSnapshot(meet, size: size, dark: dark).draw() else { return nil }
+        if Self.looksEmpty(image) {
+            work = false
+            return nil
+        }
+        await RoutePictureFiles.shared.keep(image, meetId: meet.id, key: key)
+        return image
+    }
+
+    /// True when a picture is one flat colour or see-through all over its middle.
+    private static func looksEmpty(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return true }
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(
+            data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var low = 255, high = 0
+        for y in 4..<(side - 6) {
+            for x in 2..<(side - 2) {
+                let at = (y * side + x) * 4
+                let light = Int(pixels[at]) + Int(pixels[at + 1]) + Int(pixels[at + 2])
+                low = min(low, light / 3)
+                high = max(high, light / 3)
+            }
+        }
+        return high - low < 6
+    }
+}
+
+/// Draws one still picture of a meet's route on Karte's map.
+@MainActor
+private final class RouteSnapshot: NSObject, MLNMapSnapshotterDelegate {
+    private let points: [CLLocationCoordinate2D]
+    private let bends: [[LatLng]]
+    private let markers: [RouteMarker]
+    private let snapshotter: MLNMapSnapshotter
+    private var finish: ((UIImage?) -> Void)?
+
+    init(_ meet: Meet, size: CGSize, dark: Bool) {
+        points = meet.route.points.map(MapInk.coordinate)
+        bends = meet.route.bendLines
+        markers = meet.routeMarkers
+        let options = MLNMapSnapshotOptions(styleURL: MapInk.styleURL(dark: dark), camera: MLNMapCamera(), size: size)
+        options.showsLogo = false
+        options.showsAttribution = false // MapCredit shows it instead
+        if let box = MapInk.bounds(points) {
+            // Room round the route: for a pin at the top, half of one at the sides, and MapCredit below.
+            let lat = (box.ne.latitude - box.sw.latitude) / max(size.height - 63, 20)
+            let lng = (box.ne.longitude - box.sw.longitude) / max(size.width - 52, 20)
+            options.coordinateBounds = MLNCoordinateBounds(
+                sw: CLLocationCoordinate2D(latitude: box.sw.latitude - 21 * lat, longitude: box.sw.longitude - 26 * lng),
+                ne: CLLocationCoordinate2D(latitude: box.ne.latitude + 42 * lat, longitude: box.ne.longitude + 26 * lng)
+            )
+        }
+        snapshotter = MLNMapSnapshotter(options: options)
+        super.init()
+        snapshotter.delegate = self
+    }
+
+    func draw() async -> UIImage? {
+        await withCheckedContinuation { done in
+            finish = { [weak self] image in
+                self?.finish = nil // whichever comes first
+                done.resume(returning: image)
+            }
+            snapshotter.start { [self] snapshot, _ in finish?(snapshot?.image) }
+            // With a poor signal the map's pieces may never all arrive.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                guard let self, let finish = self.finish else { return }
+                self.snapshotter.cancel()
+                finish(nil)
+            }
+        }
+    }
+
+    nonisolated func mapSnapshotter(_ snapshotter: MLNMapSnapshotter, didFinishLoading style: MLNStyle) {
+        MainActor.assumeIsolated { MapInk.addPreview(style, points: points, bends: bends, markers: markers) }
     }
 }
 
@@ -432,16 +627,7 @@ final class PreviewMapView: UIView, MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-        MapInk.hidePlaceNames(style, keeping: "preview-")
-        let route = MLNShapeSource(identifier: "preview-route", shape: MapInk.line(points), options: nil)
-        let pins = MLNShapeSource(identifier: "preview-markers", shape: MapInk.markers(markers, style: style), options: nil)
-        style.addSource(route)
-        style.addSource(pins)
-        let kerbs = MLNShapeSource(identifier: "preview-bends", shape: MapInk.lines(bends), options: nil)
-        style.addSource(kerbs)
-        MapInk.addKerbLayers(style, id: "preview-bends", source: kerbs, routeWidth: 4)
-        MapInk.addRouteLayers(style, id: "preview-route", source: route, color: MapInk.route, casing: MapInk.routeCasing, width: 4)
-        style.addLayer(MapInk.markerLayer(id: "preview-markers", source: pins, scale: 0.75))
+        MapInk.addPreview(style, points: points, bends: bends, markers: markers)
         fit()
     }
 }

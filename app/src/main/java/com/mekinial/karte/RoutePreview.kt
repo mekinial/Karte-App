@@ -3,7 +3,6 @@ package com.mekinial.karte
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.util.LruCache
 import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -16,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mekinial.karte.core.Meet
+import kotlinx.coroutines.awaitCancellation
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
@@ -49,9 +49,6 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import kotlin.math.cos
 
-/** Pictures already drawn, so scrolling back up the list doesn't draw them again. */
-private val previews = LruCache<String, Bitmap>(24)
-
 /**
  * Whether MapLibre's still pictures come out right on this phone. Some graphics drivers (the
  * Android emulator's, at least) hand back an empty picture; after the first one, every preview
@@ -66,7 +63,7 @@ private const val EDGE_DP = 10f
 
 /**
  * A map of a meet's route (the same quiet style as the convoy map), with markers for the meeting
- * point, stops and finish. Drawn once as a still picture in the background; until it's
+ * point, stops and finish. Drawn once as a still picture in the background and kept ([RoutePictures]); until it's
  * ready (or while there's no network) the route is sketched without the map. Taps go through to whatever holds it (the meet card opens the meet).
  */
 @Composable
@@ -77,32 +74,35 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
         val w = with(density) { maxWidth.roundToPx() }
         val h = with(density) { height.roundToPx() }
-        val pictureKey = "${meet.id}|${meet.path.size}|${meet.stops.size}|$dark|$w|$h"
-        var picture by remember(pictureKey) { mutableStateOf(previews.get(pictureKey)) }
+        val pictureKey = "${meet.id}|${meet.route.lengthMeters}|${meet.stops.size}|$dark|$w|$h"
+        var picture by remember(pictureKey) { mutableStateOf(RoutePictures.ready(pictureKey)) }
         var live by remember(pictureKey) { mutableStateOf(snapshotsWork == false) }
-        DisposableEffect(pictureKey, live) {
-            var snapshotter: MapSnapshotter? = null
-            if (!live && picture == null && w > 0 && h > 0) {
-                val pixelRatio = density.density
-                val options = MapSnapshotter.Options((w / pixelRatio).toInt(), (h / pixelRatio).toInt())
-                    .withPixelRatio(pixelRatio)
-                    .withStyleBuilder(previewStyle(meet, dark, pixelRatio))
-                    .withRegion(previewBounds(meet, w / pixelRatio, h / pixelRatio))
-                    .withLogo(false)
-                snapshotter = MapSnapshotter(context, options).also { s ->
-                    s.start({ snap ->
-                        if (looksEmpty(snap.bitmap)) {
-                            snapshotsWork = false
-                            live = true
-                        } else {
-                            snapshotsWork = true
-                            previews.put(pictureKey, snap.bitmap)
-                            picture = snap.bitmap
-                        }
-                    }, { /* no network: the sketch stays */ })
+        LaunchedEffect(pictureKey, live) {
+            if (live || picture != null || w <= 0 || h <= 0) return@LaunchedEffect
+            picture = RoutePictures.saved(context, meet.id, pictureKey)
+            if (picture != null) return@LaunchedEffect
+            val pixelRatio = density.density
+            val options = MapSnapshotter.Options((w / pixelRatio).toInt(), (h / pixelRatio).toInt())
+                .withPixelRatio(pixelRatio)
+                .withStyleBuilder(previewStyle(meet, dark, pixelRatio))
+                .withRegion(previewBounds(meet, w / pixelRatio, h / pixelRatio))
+                .withLogo(false)
+            val snapshotter = MapSnapshotter(context, options)
+            snapshotter.start({ snap ->
+                if (looksEmpty(snap.bitmap)) {
+                    snapshotsWork = false
+                    live = true
+                } else {
+                    snapshotsWork = true
+                    RoutePictures.keep(context, meet.id, pictureKey, snap.bitmap)
+                    picture = snap.bitmap
                 }
+            }, { /* no network: the sketch stays */ })
+            try {
+                awaitCancellation()
+            } finally {
+                snapshotter.cancel() // off the screen; does nothing once the picture is there
             }
-            onDispose { snapshotter?.cancel() }
         }
         val shown = picture
         when {

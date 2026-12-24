@@ -19,6 +19,9 @@ final class MeetsObserver: ObservableObject {
                 DispatchQueue.main.async {
                     self?.meets = newMeets
                     MeetReminders.sync() // keeps reminders in step with your answers
+                    let ids = newMeets.map(\.id)
+                    // Empty only before the meets are loaded: that says nothing about which are gone.
+                    if !ids.isEmpty { Task { await RoutePictureFiles.shared.keepOnly(ids) } }
                     WidgetMeets.sync()
                 }
             },
