@@ -1,0 +1,56 @@
+Disabledmissing value640×480720×4801024×7681280×720 (720p)1920×1080 (1080p)3840×2160 (4K)missing valueCarPlay
+iPhone 16 Pro – CarPlayiPhone 16 Pro – iOS 18.5
+Port:
+    UUID: F93C3514-FEB1-44BB-98F7-5C2F4A91C921
+    Port Identifier: com.apple.display.captureservice
+Port:
+    UUID: AAE75846-BEFE-490B-9537-0DEAB127FE7F
+    Port Identifier: com.apple.framebuffer.display
+    Display class: 0
+    Default width: 1206
+    Default height: 2622
+Port:
+    UUID: 6383BA14-EF50-4010-8BEC-8BB274E0A889
+    Port Identifier: com.apple.framebuffer.display
+    Display class: 1
+    Default width: 720
+    Default height: 480
+Port:
+    UUID: BC3C0CA1-EBDE-4600-B6C6-2FF77A03E6AB
+    Port Identifier: com.apple.framebuffer.server
+Port:
+    UUID: 4F44CBDA-9E40-4D44-B2CE-BF3933EBC9C5
+    Port Identifier: com.apple.accelerator.metal
+Port:
+    UUID: 1B53C5DA-C22F-48F6-A41A-9B4B668233C5
+    Port Identifier: com.apple.accelerator.iosurface
+Port:
+    UUID: 7ECD0307-B615-46A4-807B-90FB4A185CAB
+    Port Identifier: com.apple.CoreSimulator.HID.LegacyHID
+Port:
+    UUID: 50995D1F-71B6-4951-A34F-AD131D337948
+    Port Identifier: com.apple.SimStreamProcessor.default
+Port:
+    UUID: 7AB49987-E1CE-406F-AF46-F8EE03BDF004
+    Port Identifier: com.apple.SimStreamProcessor.default
+Port:
+    UUID: 835F5DDA-EAAD-418A-AFBA-43F33C80530A
+    Port Identifier: com.apple.CoreSimulator.Audio.HostRoute
+Port:
+    UUID: 3A2F6AB8-FB46-48FB-9875-2907AA7E97BB
+    Port Identifier: com.apple.gputools.service.simulator
+Port:
+Detected file type 'PNG' from extension
+Wrote screenshot to: /Users/runner/work/Karte-App/Karte-App/screenshots/zy-carplay-home.png
+CARPLAY com.apple.CarPlayApp state 4
+CARPLAY com.apple.CarPlayApp Karte icon true
+CARPLAY com.apple.CarPlay state 1
+CARPLAY com.apple.CarPlayTemplateUIHost state 4
+CARPLAY com.apple.CarPlayTemplateUIHost Karte icon false
+CARPLAY P1 CarPlay, gathering: ["🔵 5 of 6 here", "End", "", "CPSMapButton1"]
+CARPLAY P2 CarPlay, driving: ["🟢 Together", "End", "", "CPSMapButton1", "CPSMapButton2"]
+CARPLAY P3 CarPlay, driving on: ["🔴 1 cut off", "End", "", "CPSMapButton1", "CPSMapButton2", "Close"]
+CARPLAY P4 CarPlay, report: ["Back", "5E2670A6 A5F8 4503 B135 13ABEB", "5853EA95 963F 45F8 AF3E 4A0A00", "9DBE3C88 9224 40CD 9D92 2202D6", "922F0217 8A80 475A 8D7D 03E810", "168E48E4 7DBC 42CD B266 91A2AB", "4203EC3A F559 455A 9BCF DE7A4B", "0BC15CD2 703A 4D25 9952 83A5AC"]
+CARPLAY P5 CarPlay, reported: ["Back", "5E2670A6 A5F8 4503 B135 13ABEB", "5853EA95 963F 45F8 AF3E 4A0A00", "9DBE3C88 9224 40CD 9D92 2202D6", "922F0217 8A80 475A 8D7D 03E810", "168E48E4 7DBC 42CD B266 91A2AB", "4203EC3A F559 455A 9BCF DE7A4B", "0BC15CD2 703A 4D25 9952 83A5AC"]
+CARPLAY P6 CarPlay, directions: ["🔴 1 cut off", "End", "", "CPSMapButton1", "CPSMapButton2", "CPSMapButton3", "CPSMapButton4"]
+CARPLAY P7 CarPlay, whole convoy: ["🔴 1 cut off", "End", "", "CPSMapButton1", "CPSMapButton2", "CPSMapButton3", "CPSMapButton4"]
