@@ -239,7 +239,6 @@ enum MapInk {
             ui(kind.color).setFill()
             c.fillEllipse(in: CGRect(x: 4, y: 4, width: size - 8, height: size - 8))
             draw(kind.icon.symbol, points: 16, color: ivory, in: CGRect(x: 0, y: 0, width: size, height: size))
-            text.draw(at: CGPoint(x: r - textSize.width / 2, y: r - textSize.height / 2), withAttributes: attributes)
         }
     }
 
