@@ -241,13 +241,29 @@ class MapMotion {
         val gathering = state.isGathering
         val at = state.route.pointAt(middle)
         val fast = speedFactor(convoySpeed(state, nowMs))
+        val pitch = if (gathering) 45.0 else if (span > 900) 40.0 else TOWN_PITCH + (ROAD_PITCH - TOWN_PITCH) * fast
+        val roomy = max(11.0, 15.5 - log2(max(1.0, span / 450)) - SPEED_ZOOM_OUT * fast)
         val target = Camera(
             center = at,
-            zoom = if (gathering) 16.5 else max(11.0, 15.5 - log2(max(1.0, span / 450)) - SPEED_ZOOM_OUT * fast),
-            pitch = if (gathering) 45.0 else if (span > 900) 40.0 else TOWN_PITCH + (ROAD_PITCH - TOWN_PITCH) * fast,
+            zoom = if (gathering) 16.5 else min(roomy, max(MIN_ZOOM, zoomToFit(span, at.lat, pitch))),
+            pitch = pitch,
             heading = if (gathering) null else bearingDegrees(at, state.route.pointAt(middle + 120)),
         )
         return ease(target, nowMs, CENTER_SECONDS)
+    }
+
+    /**
+     * The closest zoom at which a convoy [span] metres long, with the camera at its middle, fits the height
+     * of the map. A phone has room to spare; a car screen can be less than half as tall.
+     */
+    private fun zoomToFit(span: Double, lat: Double, pitch: Double): Double {
+        val room = viewHeight / 2 - EDGE_POINTS
+        if (room <= 0 || span <= 0) return Double.MAX_VALUE // no size yet, or one car
+        // The map's eye is 1.5 heights away. On a tilted map what's nearer looks bigger, so the back of the convoy needs the most room.
+        val eye = viewHeight * 1.5
+        val tilt = pitch * PI / 180
+        val half = room * eye / (eye * cos(tilt) + room * sin(tilt)) // half the convoy, in points on the ground
+        return log2(half / (span / 2) * metersPerPoint(lat, 0.0))
     }
 
     private fun myCamera(state: ConvoyState, car: Car, meters: Double, nowMs: Long): Camera {
@@ -376,6 +392,12 @@ class MapMotion {
 
         /** How much further out (zoom levels) the map is at expressway speed. */
         const val SPEED_ZOOM_OUT = 1.0
+
+        /** Zoomed out no further than this, however far behind a car is. */
+        private const val MIN_ZOOM = 9.0
+
+        /** Room kept above the front car and below the back one, in points: half a car and its name. */
+        private const val EDGE_POINTS = 32.0
 
         /** Following your own car: closer than the whole convoy, and further out at speed. */
         const val FOLLOW_ZOOM = 16.3

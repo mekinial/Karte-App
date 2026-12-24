@@ -41,6 +41,9 @@ targets:
       properties:
         CFBundleDisplayName: Karte
         UILaunchScreen: {}
+        # Instrument Sans SemiBold, for titles (SIL Open Font License, docs/licences).
+        UIAppFonts:
+          - InstrumentSans.ttf
         # The convoy on the lock screen and in the Dynamic Island (ConvoyLive.swift).
         NSSupportsLiveActivities: true
         # Portrait and sideways (many phones sit sideways in a car mount); not upside down.

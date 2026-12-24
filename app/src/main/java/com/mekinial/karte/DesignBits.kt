@@ -1,11 +1,14 @@
 package com.mekinial.karte
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -16,7 +19,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +40,45 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** The one main action of a screen: pine by day, ivory at night. */
+@Composable
+fun MainButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    content: @Composable RowScope.() -> Unit,
+) = Button(onClick, modifier, enabled, Brand.Control, colors, contentPadding = ButtonPadding, content = content)
+
+/** Any other action beside it: a hairline, and the text's own colour. */
+@Composable
+fun LineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    OutlinedButton(
+        onClick, modifier, enabled, Brand.Control,
+        ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.6f else 0.25f)),
+        contentPadding = ButtonPadding, content = content,
+    )
+
+/** A quiet filled button, for the quick calls. */
+@Composable
+fun SoftButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface,
+    ),
+    contentPadding: PaddingValues = ButtonPadding,
+    content: @Composable RowScope.() -> Unit,
+) = FilledTonalButton(onClick, modifier, enabled, Brand.Control, colors, contentPadding = contentPadding, content = content)
+
+private val ButtonPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+
+/** The thin line round every card and panel, in place of a shadow. */
+@Composable
+fun hairline(): BorderStroke = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
 /** The day of a meet as a small calendar tile: "SUN / 14". */
 @Composable
 fun DateBlock(meet: Meet, modifier: Modifier = Modifier) {
@@ -39,7 +86,7 @@ fun DateBlock(meet: Meet, modifier: Modifier = Modifier) {
     Column(
         modifier
             .width(56.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(Brand.Control)
             .background(MaterialTheme.colorScheme.primaryContainer)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -52,8 +99,8 @@ fun DateBlock(meet: Meet, modifier: Modifier = Modifier) {
         )
         Text(
             SimpleDateFormat("d", Locale.getDefault()).format(date),
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Black,
+            style = MaterialTheme.typography.titleLarge,
+            fontSize = 25.sp,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
         Text(
@@ -119,10 +166,10 @@ fun RouteTimeline(start: String, stops: List<String>, finish: String) {
     }
 }
 
-/** A driver's initials in a circle, coloured by name so each driver keeps their colour. */
+/** A driver's initials in a circle, coloured by name so each driver keeps their colour (deep tones: the bright ones are the convoy's). */
 @Composable
 fun Initials(name: String, size: Int = 36) {
-    val palette = listOf(0xFF1E7A3C, 0xFF2F6FD6, 0xFF9C4DCC, 0xFFB86E00, 0xFF00838F, 0xFFC2185B, 0xFF5D4037)
+    val palette = listOf(0xFF2F5D4A, 0xFF3E5C76, 0xFF6B4E71, 0xFF87573A, 0xFF3F6266, 0xFF7A4B52, 0xFF5E5A3E)
     val color = Color(palette[(name.lowercase().hashCode() and 0x7fffffff) % palette.size])
     Box(Modifier.size(size.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
         Text(

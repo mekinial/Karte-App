@@ -45,7 +45,7 @@ class ReviewFixesTest {
 
     @Test
     fun aReportWithoutARealPlaceIsIgnored() {
-        assertNull(RoadReports.decode("Ben", "🚓 Police reported|POLICE|NaN", 0))
+        assertNull(RoadReports.decode("Ben", "Police reported|POLICE|NaN", 0))
         assertNull(RoadReports.decode("Ben", RoadReports.encode(ReportKind.POLICE, 100.0).replace("100", "Infinity"), 0))
     }
 

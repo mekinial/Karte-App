@@ -1,5 +1,8 @@
 package com.mekinial.karte.car
 
+import com.mekinial.karte.draw
+import com.mekinial.karte.core.PinColors
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -74,19 +77,15 @@ class ReportScreen(
             .getOrDefault(6).coerceAtLeast(1)
     }
 
-    private fun picture(call: CarCall): CarIcon = CarIcon.Builder(IconCompat.createWithBitmap(callPicture(call))).build()
+    private fun picture(call: CarCall): CarIcon = CarIcon.Builder(IconCompat.createWithBitmap(callPicture(carContext, call))).build()
 }
 
-/** The call's emoji on a round badge, as large as the car draws it. */
-internal fun callPicture(call: CarCall, size: Int = 160): Bitmap {
+/** The call's icon on a round badge, as large as the car draws it. */
+internal fun callPicture(context: Context, call: CarCall, size: Int = 160): Bitmap {
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val middle = size / 2f
     canvas.drawCircle(middle, middle, middle, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(call.color) })
-    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = size * 0.52f
-        textAlign = Paint.Align.CENTER
-    }
-    canvas.drawText(call.emoji, middle, middle - (text.ascent() + text.descent()) / 2, text)
+    call.icon.draw(context, canvas, middle, middle, size * 0.56f, Color.parseColor(PinColors.ICON))
     return bitmap
 }

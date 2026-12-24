@@ -8,6 +8,7 @@ struct KarteApp: App {
     @StateObject private var router = Router()
 
     init() {
+        OfflineMaps.shared.load()
         MeetStore.shared.load(nowEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
         // Signs in as a guest the first time, then loads shared meets.
         // The screenshot tests run with practice meets only, so they never make accounts in the real backend.
@@ -18,6 +19,7 @@ struct KarteApp: App {
         ConvoyLive.shared.start() // and keeps it on the lock screen
         UNUserNotificationCenter.current().delegate = ReminderTapHandler.shared
         // Start times move in 15-minute steps in every time picker, as on Android (StartTimes in shared).
+        Brand.dressNavigationBar()
         UIDatePicker.appearance().minuteInterval = Int(StartTimes.shared.STEP_MINUTES)
     }
 
@@ -35,7 +37,7 @@ struct KarteApp: App {
                     }
             }
             .environmentObject(router)
-            .tint(Brand.green)
+            .tint(Brand.accent)
             // Lets the screenshot test take the same pictures in dark mode.
             .preferredColorScheme(ProcessInfo.processInfo.environment["KARTE_DARK"] == "1" ? .dark : nil)
             // The iPhone CI checks the sign-in's Keychain steps inside the signed app (KeychainCheck in shared).

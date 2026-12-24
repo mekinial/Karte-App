@@ -46,21 +46,21 @@ class SpeedCamerasTest {
 
     @Test
     fun theQueryFollowsTheRoute() {
-        val q = SpeedCameras.query(route)
+        val q = RoadPlaces.query(route)
         assertTrue(q.startsWith("[out:json]"))
-        assertTrue("node[\"highway\"=\"speed_camera\"](around:25," in q)
-        val points = q.substringAfter("around:25,").substringBefore(");").split(",").size / 2
-        assertTrue(points in (route.lengthMeters / 100).toInt()..(route.lengthMeters / 100).toInt() + 2)
+        // Every point of the route is inside one of the boxes asked for.
+        val boxes = Regex("speed_camera\"\\]\\(([^)]*)\\)").findAll(q).map { m -> m.groupValues[1].split(",").map(String::toDouble) }.toList()
+        assertTrue(boxes.isNotEmpty() && route.points.all { p -> boxes.any { (s, w, n, e) -> p.lat in s..n && p.lng in w..e } })
     }
 
     @Test
     fun theNextCameraAheadIsShown() {
         val cams = listOf(SpeedCamera(route.pointAt(1500.0), 1500.0, 90), SpeedCamera(route.pointAt(4000.0), 4000.0, null))
         fun state(me: Double, kmh: Double) = ConvoyState(route, listOf(Car("me", "You", me, kmh)), 600.0, myCarId = "me", cameras = cams)
-        assertEquals("📷 Speed camera 500 m ahead · 90 km/h", state(1000.0, 70.0).cameraAhead?.text)
+        assertEquals("Speed camera 500 m ahead · 90 km/h", state(1000.0, 70.0).cameraAhead?.text)
         assertNull(state(500.0, 70.0).cameraAhead) // 1 km off at 70 km/h: not yet
-        assertEquals("📷 Speed camera 1.0 km ahead · 90 km/h", state(500.0, 200.0).cameraAhead?.text) // sooner at 200 km/h
-        assertEquals("📷 Speed camera 600 m ahead", state(3400.0, 70.0).cameraAhead?.text) // the first is behind; no limit known
+        assertEquals("Speed camera 1.0 km ahead · 90 km/h", state(500.0, 200.0).cameraAhead?.text) // sooner at 200 km/h
+        assertEquals("Speed camera 600 m ahead", state(3400.0, 70.0).cameraAhead?.text) // the first is behind; no limit known
         assertTrue(state(1000.0, 70.0).mapMarkers.any { it.kind == MarkerKind.SPEED_CAMERA && it.name == "Speed camera, 90 km/h" })
     }
 }

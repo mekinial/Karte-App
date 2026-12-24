@@ -6,19 +6,19 @@ package com.mekinial.karte.core
  * only the first six.
  */
 enum class CarCall(
-    val emoji: String,
+    val icon: KarteIcon,
     val label: String,
-    /** Its picture's background, "#RRGGBB". */
+    /** Its picture's background, "#RRGGBB": amber for the road, pine for you. */
     val color: String,
     private val kind: ReportKind?,
 ) {
-    POLICE("🚓", "Police", "#2F6FD6", ReportKind.POLICE),
-    HAZARD("⚠️", "Hazard", "#5A4300", ReportKind.HAZARD),
-    ACCIDENT("💥", "Accident", "#7A1F1F", ReportKind.ACCIDENT),
-    ROADWORKS("🚧", "Roadworks", "#4A4F55", ReportKind.ROADWORKS),
-    PULLED_OVER("🅿️", "Pulled over", "#DDE6F7", null),
-    FUEL("⛽", "Need fuel", "#1E5C38", null),
-    BREAK("☕", "Need a break", "#5B4636", null),
+    POLICE(KarteIcon.POLICE, "Police", PinColors.WATCH, ReportKind.POLICE),
+    HAZARD(KarteIcon.HAZARD, "Hazard", PinColors.WATCH, ReportKind.HAZARD),
+    ACCIDENT(KarteIcon.ACCIDENT, "Accident", PinColors.WATCH, ReportKind.ACCIDENT),
+    ROADWORKS(KarteIcon.ROADWORKS, "Roadworks", PinColors.WATCH, ReportKind.ROADWORKS),
+    PULLED_OVER(KarteIcon.PULLED_OVER, "Pulled over", PinColors.PINE, null),
+    FUEL(KarteIcon.FUEL, "Need fuel", PinColors.PINE, null),
+    BREAK(KarteIcon.REST, "Need a break", PinColors.PINE, null),
     ;
 
     /** What the car answers after the tap. */

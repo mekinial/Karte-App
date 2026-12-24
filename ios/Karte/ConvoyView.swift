@@ -67,8 +67,9 @@ struct ConvoyView: View {
                     .frame(maxWidth: .infinity)
                     // The panel runs down under the home indicator, so the map doesn't show through a gap below it.
                     .background {
-                        UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous)
-                            .fill(.regularMaterial)
+                        UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+                            .fill(Brand.surface)
+                            .stroke(Brand.hairline, lineWidth: 1)
                             .ignoresSafeArea(edges: .bottom)
                     }
             }
@@ -83,15 +84,20 @@ struct ConvoyView: View {
                 .contentMargins(.bottom, 28, for: .scrollContent)
                 .frame(width: Self.sidePanelWidth)
                 .background {
-                    UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous)
-                        .fill(.regularMaterial)
+                    UnevenRoundedRectangle(bottomTrailingRadius: 20, topTrailingRadius: 20, style: .continuous)
+                        .fill(Brand.surface)
+                        .stroke(Brand.hairline, lineWidth: 1)
                         .ignoresSafeArea(edges: .vertical)
                 }
             }
         }
+        // The strip behind the title bar, over the map. Not .toolbarBackground: that rebuilds the bar without
+        // Karte's title font, here and on every screen opened afterwards.
+        .overlay(alignment: .top) {
+            Rectangle().fill(Brand.hairline).frame(height: 0.5).background(.bar)
+        }
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             if !state.isEnded {
                 // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
@@ -139,7 +145,7 @@ struct ConvoyView: View {
         let driving = !state.isEnded && !state.isGathering
         // On the road only what a driver needs at a glance; the rest is one tap away. Sideways there is room for all of it.
         let showAll = !driving || sideways || expanded
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 if state.trip == nil { myLine(state, large: driving) }
                 Spacer(minLength: 0)
@@ -158,20 +164,19 @@ struct ConvoyView: View {
                     TripCard(trip: trip)
                     RecapShare(state: state)
                 }
-                Button { router.path = [] } label: { Text("Back to meets").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                Button { router.path = [] } label: { Text("Back to meets").frame(maxWidth: .infinity, minHeight: 34) }
+                    .buttonStyle(MainButtonStyle())
             } else if state.isGathering {
                 HStack {
-                    Button { ConvoySession.shared.setOff() } label: { Text("Set off now").foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
+                    Button { ConvoySession.shared.setOff() } label: { Text("Set off now").frame(maxWidth: .infinity, minHeight: 34) }
+                        .buttonStyle(MainButtonStyle())
                     if !nav.guidance.active {
-                        Button("Directions") { nav.start(targets: state.navigationPoints) }.buttonStyle(.bordered)
+                        Button { nav.start(targets: state.navigationPoints) } label: { Text("Directions").frame(minHeight: 34) }
+                            .buttonStyle(LineButtonStyle())
                     }
                 }
-                .controlSize(.large)
                 if let label = GatherCall.shared.label(state: state) {
-                    QuickCallButton(icon: GatherCall.shared.EMOJI, title: label) { GatherCall.shared.send() }
+                    QuickCallButton(icon: GatherCall.shared.ICON, title: label) { GatherCall.shared.send() }
                 }
                 otherApps(waze: NavigationHandoff.waze(to: state.route.start)) {
                     openURL(NavigationHandoff.googleMapsWeb(to: state.route.start))
@@ -187,28 +192,27 @@ struct ConvoyView: View {
                             Button { nav.start(targets: state.navigationPoints) } label: {
                                 Text("Navigate to \(state.nextTargetName)").lineLimit(2).minimumScaleFactor(0.8)
                                     .multilineTextAlignment(.center)
-                                    .foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
+                                    .frame(maxWidth: .infinity, minHeight: 34)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(MainButtonStyle())
                         }
                         Button { withAnimation { reporting = true } } label: {
-                            Text("🚨  Report").lineLimit(1).fixedSize()
+                            Label("Report", systemImage: KarteIcon.hazard.symbol).lineLimit(1).fixedSize()
                                 .frame(maxWidth: nav.guidance.active ? .infinity : nil, minHeight: 34)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(LineButtonStyle())
                         .accessibilityLabel("Report police or a hazard")
                     }
-                    .controlSize(.large)
                 }
 
                 // Quick calls: one tap, big targets, the same order as on the car screen. In the
                 // narrower side panel they go two to a row, so no word is shrunk or cut off.
-                let grid = sideways ? [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
-                    : Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
-                LazyVGrid(columns: grid, spacing: 6) {
-                    QuickCallButton(icon: "⛽", title: "Fuel") { quickCall("Need fuel") }
-                    QuickCallButton(icon: "☕", title: "Break") { quickCall("Need a break") }
-                    QuickCallButton(icon: "🅿️", title: "Pulled over") { quickCall("Pulled over") }
+                let grid = sideways ? [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                    : Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+                LazyVGrid(columns: grid, spacing: 8) {
+                    QuickCallButton(icon: .fuel, title: "Fuel") { quickCall("Need fuel") }
+                    QuickCallButton(icon: .rest, title: "Break") { quickCall("Need a break") }
+                    QuickCallButton(icon: .pulledOver, title: "Pulled over") { quickCall("Pulled over") }
                 }
                 if showAll {
                     otherApps(waze: URL(string: state.wazeUrl)!) { openGoogleMaps(state.googleMapsUrl) }
@@ -249,8 +253,22 @@ struct ConvoyView: View {
         VStack(alignment: .leading, spacing: 2) {
             if large, let remaining = state.myRemainingMeters?.doubleValue {
                 Text("\(ConvoyKt.formatDistance(meters: remaining)) to \(state.destinationName)")
-                    .font(.headline)
+                    .font(.headline).monospacedDigit()
                     .lineLimit(1)
+            }
+            // Where you could stop next, should someone need to.
+            if !state.nextRoadStops.isEmpty {
+                HStack(spacing: 14) {
+                    ForEach(Array(state.nextRoadStops.enumerated()), id: \.offset) { _, next in
+                        HStack(spacing: 5) {
+                            Image(systemName: next.stop.kind.icon.symbol).imageScale(.small).foregroundStyle(Brand.quietText)
+                            Text(next.text)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(next.words)
+                    }
+                }
+                .font(.subheadline).lineLimit(1)
             }
             if let note = WhereYouStand.shared.note(
                 state: state, denied: location.status == .denied, waiting: location.status == .waiting,
@@ -282,29 +300,35 @@ private struct StatusBanner: View {
     var compact = false
 
     var body: some View {
-        Group {
+        // Only trouble fills the panel. When all is well a dot in the convoy's colour is enough, so red stands out.
+        HStack(spacing: 12) {
+            if let dot {
+                Circle().fill(dot).frame(width: 12, height: 12)
+                    .padding(5).background(dot.opacity(0.2), in: Circle())
+            }
             if compact {
                 Text(state.isTogether ? state.orderLine ?? state.statusTitle : state.statusTitle)
                     .font(.subheadline.weight(.semibold)).lineLimit(1)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(state.statusTitle).font(.title3.bold())
-                    Text(state.statusDetail).font(.body)
+                    Text(state.statusTitle).font(.title3.bold()).monospacedDigit()
+                    Text(state.statusDetail).font(.body).foregroundStyle(dot == nil ? .white : Brand.quietText)
                 }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(dot == nil ? .white : Brand.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+        .panel(dot == nil ? Brand.cutOff : Brand.surface, line: dot == nil ? nil : Brand.hairline)
+        .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
     }
 
-    private var background: Color {
+    /// nil when someone is cut off.
+    private var dot: Color? {
         if state.isEnded { return state.trip?.everyoneArrived == true ? Brand.together : Brand.ended }
         if state.isGathering { return Brand.gathering }
-        return state.isTogether ? Brand.together : Brand.cutOff
+        return state.isTogether ? Brand.together : nil
     }
 }
 
@@ -351,7 +375,10 @@ private struct NoteCard: View {
     let onMore: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
+            if let icon = note.icon {
+                Image(systemName: icon.symbol).font(.system(size: 20, weight: .semibold)).accessibilityHidden(true)
+            }
             Text(note.text)
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -367,26 +394,24 @@ private struct NoteCard: View {
         .padding(.leading, 16)
         .padding(.trailing, 10)
         .foregroundStyle(ink)
-        .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+        .panel(fill, line: note.kind == .call ? Brand.hairline : nil)
+        .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
     }
 
     private var fill: Color {
         switch note.kind {
-        case .suddenStop: return Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255)
-        case .split: return Brand.warningSurface
+        case .suddenStop: return Brand.cutOff
         case .offline: return Brand.ended
-        case .call: return Color(.systemBackground)
-        default: return Color(red: 1, green: 0xE0 / 255, blue: 0x8A / 255)
+        case .call: return Brand.surface
+        default: return Brand.warningSurface
         }
     }
 
     private var ink: Color {
         switch note.kind {
         case .suddenStop, .offline: return .white
-        case .split: return Brand.onWarning
-        case .call: return .primary
-        default: return Color(red: 0x3A / 255, green: 0x2A / 255, blue: 0)
+        case .call: return Brand.ink
+        default: return Brand.onWarning
         }
     }
 }
@@ -404,6 +429,7 @@ private struct SpokenWarningsSwitch: View {
                     .foregroundStyle(Brand.quietText)
             }
         }
+        .tint(Brand.toggle)
         .frame(minHeight: 48)
         .onChange(of: on) { _, now in WarningVoice.shared.setOn(now) }
     }
@@ -430,16 +456,16 @@ private struct DirectionsCard: View {
                 HStack(spacing: 14) {
                     Image(systemName: guidance.symbol)
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Color(red: 0.36, green: 0.84, blue: 0.54))
+                        .foregroundStyle(Brand.directions)
                         .frame(width: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         if !guidance.arrived && !guidance.distanceToTurn.isEmpty {
-                            Text(guidance.distanceToTurn).font(.title2.bold())
+                            Text(guidance.distanceToTurn).font(.title2.bold()).monospacedDigit()
                         }
                         Text(guidance.instruction).font(.headline).lineLimit(2)
                         let footer = guidance.rerouting ? TurnByTurnText.shared.FINDING_ROUTE : guidance.then.map { "Then \($0)" } ?? guidance.remaining
                         if !footer.isEmpty {
-                            Text(footer).font(.subheadline).foregroundStyle(Color(white: 0.75)).lineLimit(1)
+                            Text(footer).font(.subheadline).foregroundStyle(Brand.nightQuiet).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -452,12 +478,12 @@ private struct DirectionsCard: View {
                 }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Brand.ivory)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color(red: 0.067, green: 0.078, blue: 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+        .panel(Brand.night, line: Brand.nightLine)
+        .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
     }
 }
 
@@ -469,10 +495,10 @@ private func cardPill(_ title: String, action: @escaping () -> Void) -> some Vie
             .lineLimit(1)
             .frame(minWidth: 72, minHeight: 44)
             .padding(.horizontal, 4)
-            .background(.white.opacity(0.14), in: Capsule())
+            .background(.white.opacity(0.1), in: Brand.control)
     }
     .buttonStyle(.plain)
-    .foregroundStyle(.white)
+    .foregroundStyle(Brand.ivory)
 }
 
 /// "Waze ↗": the text first, then a small arrow saying it leaves the app.
@@ -488,7 +514,7 @@ struct TrailingIcon: LabelStyle {
 /// A quick call: an icon you can find without reading, and its word. After a tap it turns green
 /// and says "Sent" for two seconds, with a tap you can feel, so a driver needn't look twice.
 private struct QuickCallButton: View {
-    let icon: String
+    let icon: KarteIcon
     let title: String
     let action: () -> Void
     @State private var sent = false
@@ -502,17 +528,19 @@ private struct QuickCallButton: View {
                 withAnimation(.easeOut(duration: 0.3)) { sent = false }
             }
         } label: {
-            VStack(spacing: 2) {
-                Text(sent ? "✓" : icon).font(.title3)
+            VStack(spacing: 4) {
+                Image(systemName: sent ? "checkmark" : icon.symbol)
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(height: 24)
                 Text(sent ? "Sent" : title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, -12) // four in a row: "Roadworks" needs nearly the whole width
         }
-        .buttonStyle(.bordered)
-        .tint(sent ? Brand.together : nil)
+        .buttonStyle(MainButtonStyle(fill: sent ? Brand.together : Brand.quiet, ink: sent ? .white : Brand.ink))
         .accessibilityLabel(sent ? "\(title), sent" : title)
     }
 }
@@ -523,8 +551,12 @@ private struct TripCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(trip.everyoneArrived ? "🏁  \(trip.headline)" : trip.headline)
-                .font(.headline)
+            HStack(spacing: 10) {
+                if trip.everyoneArrived {
+                    Image(systemName: KarteIcon.flag.symbol).font(.title3).foregroundStyle(Brand.togetherText).accessibilityHidden(true)
+                }
+                Text(trip.headline).font(Brand.title(20, .title3))
+            }
             HStack(spacing: 8) {
                 stat(trip.distanceValue, "driven")
                 stat(trip.durationValue, "on the road")
@@ -536,17 +568,17 @@ private struct TripCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .panel()
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(Brand.title(20, .title3)).lineLimit(1).minimumScaleFactor(0.7)
             Text(label).font(.caption).foregroundStyle(Brand.quietText)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Brand.quiet, in: Brand.control)
         .accessibilityElement(children: .combine)
     }
 }
@@ -561,10 +593,10 @@ private struct ReportChoices: View {
     private let kinds = [ReportKind.police, ReportKind.hazard, ReportKind.accident, ReportKind.roadworks]
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize >= .xxLarge ? 2 : columns), spacing: 6) {
+        VStack(alignment: .trailing, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: textSize >= .xxLarge ? 2 : columns), spacing: 8) {
                 ForEach(kinds, id: \.name) { kind in
-                    QuickCallButton(icon: kind.emoji, title: kind.label) {
+                    QuickCallButton(icon: kind.icon, title: kind.label) {
                         ConvoySession.shared.report(kind: kind)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { onClose() }
                     }

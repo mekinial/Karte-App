@@ -140,7 +140,7 @@ object ConvoySimulator {
             val at = (s.myCar ?: s.carsInOrder.firstOrNull())?.metersAlongRoute ?: return@update s
             s.copy(
                 reports = RoadReports.add(s.reports, RoadReport(kind, from, at, now())),
-                messages = (listOf("$from: ${kind.emoji} ${kind.label} reported") + s.messages).take(5),
+                messages = (listOf("$from: ${kind.label} reported") + s.messages).take(5),
             )
         }
     }
@@ -162,7 +162,7 @@ object ConvoySimulator {
         val name = leader.driver.removeSuffix(" (leader)")
         return s.copy(
             reports = RoadReports.add(s.reports, RoadReport(ReportKind.HAZARD, name, at, now())),
-            messages = (listOf("$name: ${ReportKind.HAZARD.emoji} ${ReportKind.HAZARD.label} reported") + s.messages).take(5),
+            messages = (listOf("$name: ${ReportKind.HAZARD.label} reported") + s.messages).take(5),
         )
     }
 

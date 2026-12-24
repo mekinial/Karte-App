@@ -24,13 +24,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +51,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.CardDefaults
@@ -88,6 +87,10 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreate,
+                shape = Brand.Control,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
                 // The button only reads its icon aloud, so the icon carries the words for TalkBack.
                 icon = { Text("+", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clearAndSetSemantics { contentDescription = "New meet" }) },
                 text = { Text("New meet") },
@@ -110,8 +113,8 @@ fun MeetListScreen(onOpen: (String) -> Unit, onCreate: () -> Unit, onOpenConvoy:
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             LazyColumn(
-                Modifier.fillMaxSize().readableWidth().padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.fillMaxSize().readableWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
             ) {
                 item {
@@ -158,9 +161,10 @@ private fun InterruptedConvoyCard(title: String, onOpen: () -> Unit, onDismiss: 
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        border = hairline(),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("Sharing stopped", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Sharing stopped", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Karte was closed during \"$title\". Open it and tap Start convoy to rejoin.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -191,10 +195,11 @@ private fun RunningConvoyCard(title: String, detail: String, onOpen: () -> Unit)
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        border = hairline(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Convoy running", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Convoy running", style = MaterialTheme.typography.titleMedium)
                 Text("$title · $detail", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(12.dp))
@@ -245,7 +250,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     Scaffold(
         // The main action stays at the bottom of the screen, within thumb reach.
         bottomBar = {
-            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+            BottomBar {
                 Row(
                     Modifier.fillMaxWidth().navigationBarsPadding().readableWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -255,14 +260,14 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                     val convoyState by ConvoySession.state.collectAsStateWithLifecycle()
                     val running = !convoyState.isEnded && ConvoySession.isRunning(meet.id)
                     // A shared meet's convoy is for drivers who are going; practice meets can be watched.
-                    Button(
+                    MainButton(
                         enabled = meet.demo || (mine == RsvpStatus.GOING && !meet.savedCopy),
                         onClick = { onStartConvoy(meet) },
                         modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    ) { Text(if (running) "Back to convoy" else "Start convoy", style = MaterialTheme.typography.titleMedium) }
+                    ) { Text(if (running) "Back to convoy" else "Start convoy", fontSize = 16.sp) }
                     // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
                     if (meet.demo || MeetStore.isMine(meet)) {
-                        OutlinedButton(
+                        LineButton(
                             enabled = meet.canShareInvite,
                             onClick = {
                                 val text = "Join \"${meet.title}\" on Karte: ${meet.inviteLink}"
@@ -278,7 +283,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).readableWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹ All meets") }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -329,8 +334,9 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
 
             SectionCard {
                 SectionLabel("Route · ${meet.routeSummary}")
-                RoutePreview(meet, height = 170.dp, modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)))
+                RoutePreview(meet, height = 170.dp, modifier = Modifier.clip(Brand.Control))
                 RouteTimeline(meet.meetingPoint.name, meet.stops.map { it.name }, meet.destination.name)
+                OfflineMapRow(meet)
                 OtherApps(
                     onWaze = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) },
                     onMaps = { NavigationHandoff.openGoogleMaps(context, meet.meetingPoint.location) },
@@ -410,14 +416,26 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
     }
 }
 
+/** The bar the main action sits in: a hairline above it, no shadow. */
+@Composable
+internal fun BottomBar(content: @Composable () -> Unit) {
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surface) {
+        Column {
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            content()
+        }
+    }
+}
+
 @Composable
 internal fun SectionCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = Brand.Panel,
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = hairline(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -432,12 +450,12 @@ private fun AnswerButton(
     onClick: () -> Unit,
 ) {
     if (selected) {
-        Button(
+        MainButton(
             onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
         ) { Text("✓ $text", maxLines = 1) }
     } else {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) { Text(text, maxLines = 1) }
+        LineButton(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp)) { Text(text, maxLines = 1) }
     }
 }
 
@@ -451,9 +469,9 @@ private fun MeetCard(meet: Meet, onOpen: () -> Unit) {
     val mine = MeetStore.myRsvp(meet)?.status
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onOpen),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = Brand.Panel,
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = hairline(),
     ) {
         RoutePreview(meet, height = 112.dp)
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -497,7 +515,7 @@ private fun MissingMeet(text: String, canRetry: Boolean, onRetry: () -> Unit, on
         Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = onBack) { Text("‹ All meets") }
             Text(text)
-            if (canRetry) OutlinedButton(onClick = onRetry) { Text("Try again") }
+            if (canRetry) LineButton(onClick = onRetry) { Text("Try again") }
         }
     }
 }
@@ -507,11 +525,12 @@ private fun MissingMeet(text: String, canRetry: Boolean, onRetry: () -> Unit, on
 private fun NoMeetsYet() {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = Brand.Panel,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = hairline(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(MeetLinks.EMPTY_TITLE, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(MeetLinks.EMPTY_TITLE, style = MaterialTheme.typography.titleMedium)
             Text(MeetLinks.EMPTY_TEXT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -524,12 +543,13 @@ private fun PastDrivesRow(onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = Brand.Panel,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = hairline(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Past drives", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Past drives", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Who came on meets you organised",
                     style = MaterialTheme.typography.bodyMedium,

@@ -21,42 +21,46 @@ struct PlaceSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 10) {
-                        TextField(PlaceSearch.shared.HINT, text: $query)
-                            .submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .onSubmit(search)
-                        if searching {
-                            ProgressView()
-                        } else {
-                            Button("Search", action: search)
-                                .buttonStyle(.borderless)
-                                .disabled(!PlaceSearch.shared.canSearch(query: query))
-                        }
-                    }
-                    .frame(minHeight: 36)
-                    if let message { Text(message).font(.subheadline) }
-                }
-                if found.isEmpty {
-                    if optional {
-                        Section { row("No stop", "") { pick(nil) } }
-                    }
-                    Section(PlaceSearch.shared.POPULAR) {
-                        ForEach(KnownPlaces.shared.all, id: \.name) { place in
-                            row(place.name, "") { pick(place) }
-                        }
-                    }
-                } else {
+                Group {
                     Section {
-                        ForEach(Array(found.enumerated()), id: \.offset) { _, result in
-                            row(result.title, result.detail) { pick(result.place) }
+                        HStack(spacing: 10) {
+                            TextField(PlaceSearch.shared.HINT, text: $query)
+                                .submitLabel(.search)
+                                .autocorrectionDisabled()
+                                .onSubmit(search)
+                            if searching {
+                                ProgressView()
+                            } else {
+                                Button("Search", action: search)
+                                    .buttonStyle(.borderless)
+                                    .disabled(!PlaceSearch.shared.canSearch(query: query))
+                            }
                         }
-                    } footer: {
-                        Text(PlaceSearch.shared.CREDIT)
+                        .frame(minHeight: 36)
+                        if let message { Text(message).font(.subheadline) }
+                    }
+                    if found.isEmpty {
+                        if optional {
+                            Section { row("No stop", "") { pick(nil) } }
+                        }
+                        Section(PlaceSearch.shared.POPULAR) {
+                            ForEach(KnownPlaces.shared.all, id: \.name) { place in
+                                row(place.name, "") { pick(place) }
+                            }
+                        }
+                    } else {
+                        Section {
+                            ForEach(Array(found.enumerated()), id: \.offset) { _, result in
+                                row(result.title, result.detail) { pick(result.place) }
+                            }
+                        } footer: {
+                            Text(PlaceSearch.shared.CREDIT)
+                        }
                     }
                 }
+                .listRowBackground(Brand.surface)
             }
+            .onPaper()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -70,7 +74,7 @@ struct PlaceSheet: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).foregroundStyle(Color.primary)
-                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.secondary) }
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Brand.quietText) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -113,12 +117,12 @@ struct PlaceField: View {
         Button { choosing = true } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.caption).foregroundStyle(Color.secondary)
+                    Text(label).font(.caption).foregroundStyle(Brand.quietText)
                     Text(chosen?.name ?? (optional ? "None" : "Choose a place"))
-                        .foregroundStyle(chosen == nil ? Color.secondary : Color.primary)
+                        .foregroundStyle(chosen == nil ? Brand.quietText : Color.primary)
                 }
                 Spacer()
-                Text(chosen == nil ? "Choose" : "Change").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.green)
+                Text(chosen == nil ? "Choose" : "Change").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
             }
             .contentShape(Rectangle())
         }

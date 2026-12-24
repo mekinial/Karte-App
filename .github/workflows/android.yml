@@ -18,6 +18,14 @@ jobs:
           # Keeps the downloaded libraries between runs: faster, and no "too many requests" from their server.
           cache: gradle
 
+      # The Android the tests run in (Robolectric). It fetches it from Maven by itself, without trying again
+      # when that fails, so keep it between runs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       - name: Test and build
         run: |
           chmod +x gradlew

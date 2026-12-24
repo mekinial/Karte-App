@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         // Change this to the real app name and contact before release.
         // Sets up the 3D map library once, before any map is shown.
         org.maplibre.android.MapLibre.getInstance(this)
+        OfflineMaps.load(this)
         MeetStore.load(System.currentTimeMillis())
         MeetStore.connect() // signs in as a guest the first time, then loads shared meets
         WarningVoice.start(this) // says the driving warnings of whatever convoy runs

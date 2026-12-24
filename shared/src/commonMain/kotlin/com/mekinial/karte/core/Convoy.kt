@@ -142,6 +142,12 @@ data class ConvoyState(
     val suddenStops: List<SuddenStop> = emptyList(),
     /** Fixed speed cameras on the route, from OpenStreetMap (see [SpeedCameras]); empty until fetched. */
     val cameras: List<SpeedCamera> = emptyList(),
+    /** The roads along the route with their speed limits (see [RoadSections]); empty until fetched. */
+    val roads: List<RoadSection> = emptyList(),
+    /** Petrol stations and rest stops you can turn into from the route (see [RoadStops]); empty until fetched. */
+    val roadStops: List<RoadStop> = emptyList(),
+    /** Your latest GPS position; null while your car isn't placed from it. Never leaves this phone from here. */
+    val myFix: MyFix? = null,
     /** What other drivers said in the last few seconds (see [ConvoyCall]), oldest first. */
     val calls: List<ConvoyCall> = emptyList(),
     /** Set only on a car screen while no convoy has been started: what it says instead (see [CarIdle]). */
@@ -495,6 +501,52 @@ data class ConvoyState(
             RouteMarker("${it.kind.label}, reported by ${it.from}", route.pointAt(it.metersAlongRoute), it.kind.marker)
         } + cameras.map {
             RouteMarker("Speed camera" + it.maxspeedKmh?.let { k -> ", $k km/h" }.orEmpty(), it.location, MarkerKind.SPEED_CAMERA)
+        } + pinnedRoadStops.map { RouteMarker(it.name, it.location, it.kind.marker) }
+
+    /** The next few petrol stations and rest stops, except where the convoy is stopping anyway. */
+    private val pinnedRoadStops: List<RoadStop>
+        get() = roadStopsAhead.map { it.stop }.filter { s -> stops.none { distanceMeters(it.location, s.location) < RoadStops.SAME_METERS } }.take(RoadStops.PINS)
+
+    /** Petrol stations and rest stops still ahead of you, nearest first. None while you're off the route. */
+    val roadStopsAhead: List<RoadStopAhead>
+        get() {
+            if (phase != ConvoyPhase.DRIVING || roadStops.isEmpty() || myCar?.offRoute != null) return emptyList()
+            val at = referenceMeters
+            return roadStops.map { RoadStopAhead(it, it.metersAlongRoute - at) }.filter { it.metersAhead > RoadStops.TOO_CLOSE_METERS }
+        }
+
+    /** The next petrol station and the next rest stop, nearest first; empty when none is known. */
+    val nextRoadStops: List<RoadStopAhead>
+        get() {
+            val ahead = roadStopsAhead
+            return RoadStopKind.entries.mapNotNull { kind -> ahead.firstOrNull { it.stop.kind == kind } }.sortedBy { it.metersAhead }
+        }
+
+    /** "Petrol: Shell 3.2 km  ·  Rest stop: R&R Pagoh 14.5 km", in words; null when none is known. */
+    val roadStopsLine: String?
+        get() = nextRoadStops.joinToString("  ·  ") { it.words }.ifEmpty { null }
+
+    /**
+     * The first petrol station both you and the car that asked for fuel can still turn into, from where
+     * you are.
+     */
+    internal fun fuelFor(carId: String): RoadStopAhead? {
+        val asking = cars.firstOrNull { it.id == carId }?.metersAlongRoute ?: return null
+        return roadStopsAhead.firstOrNull { it.stop.kind == RoadStopKind.FUEL && it.stop.metersAlongRoute - asking > RoadStops.TOO_CLOSE_METERS }
+    }
+
+    /**
+     * The speed limit where you are and your speed, or null when either isn't known: you're watching,
+     * off the route, out of GPS (a tunnel), or on a road whose limit nobody has mapped.
+     */
+    val speedSign: SpeedSign?
+        get() {
+            if (phase != ConvoyPhase.DRIVING || roads.isEmpty()) return null
+            val me = myCar?.takeIf { it.id !in signalLostIds && it.metersAlongRoute < route.lengthMeters } ?: return null
+            if (myPositionFromGps != (myFix != null)) return null
+            if (myFix != null && myFix.metersOffRoute > RoadSections.ON_ROAD_METERS) return null
+            val limit = RoadSections.at(roads, me.metersAlongRoute)?.limitKmh ?: return null
+            return SpeedSign(limit, (myFix?.speedKmh ?: me.speedKmh).roundToInt())
         }
 
     /** The nearest report ahead of you (or of the leader, when you're only watching), within [RoadReports.WARN_METERS]. */
@@ -691,10 +743,13 @@ internal fun roughDistance(meters: Double): String = TurnByTurnText.distance((me
 /** "1 car", "3 cars". */
 internal fun cars(n: Int): String = if (n == 1) "1 car" else "$n cars"
 
-enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS, SPEED_CAMERA }
+enum class MarkerKind { MEETING_POINT, FUEL, STOP, FINISH, POLICE, HAZARD, ACCIDENT, ROADWORKS, SPEED_CAMERA, ROAD_FUEL, ROAD_REST }
 
 /** A place on the route the maps mark with an icon: a pin, a fuel pump, a flag. */
-data class RouteMarker(val name: String, val location: LatLng, val kind: MarkerKind)
+data class RouteMarker(val name: String, val location: LatLng, val kind: MarkerKind) {
+    /** Drawn smaller: something you may want on the way, not where the convoy is going. */
+    val isSmall: Boolean get() = kind == MarkerKind.ROAD_FUEL || kind == MarkerKind.ROAD_REST
+}
 
 fun routeMarkersFor(meetingPoint: Place, stops: List<Place>, finish: Place): List<RouteMarker> =
     listOf(RouteMarker(meetingPoint.name, meetingPoint.location, MarkerKind.MEETING_POINT)) +

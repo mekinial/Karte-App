@@ -25,19 +25,23 @@ struct EditMeetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                Stepper("Car limit: \(maxCars)", value: $maxCars, in: 2...50)
-                Section("Notes for drivers") {
-                    TextField("Notes", text: $notes, axis: .vertical)
-                    // The same limit as Android and the backend.
-                    .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
+                Group {
+                    DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                    Stepper("Car limit: \(maxCars)", value: $maxCars, in: 2...50)
+                    Section("Notes for drivers") {
+                        TextField("Notes", text: $notes, axis: .vertical)
+                        // The same limit as Android and the backend.
+                        .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
+                    }
+                    Section {
+                        ForEach(problems, id: \.self) { Text($0).foregroundStyle(.red) }
+                    } footer: {
+                        Text("Everyone going sees the change straight away.")
+                    }
                 }
-                Section {
-                    ForEach(problems, id: \.self) { Text($0).foregroundStyle(.red) }
-                } footer: {
-                    Text("Everyone going sees the change straight away.")
-                }
+                .listRowBackground(Brand.surface)
             }
+            .onPaper()
             .navigationTitle("Edit meet")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

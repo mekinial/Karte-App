@@ -112,8 +112,8 @@ struct CarLookSection: View {
                             }
                             .frame(width: boxWidth)
                             .frame(minHeight: 84)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground)))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
+                            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Brand.soft : Brand.quiet))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Brand.accent : .clear, lineWidth: 2))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(b.label)
@@ -131,7 +131,7 @@ struct CarLookSection: View {
                         } label: {
                             Circle()
                                 .fill(Color(hex: p.hex))
-                                .overlay(Circle().stroke(selected ? Color.accentColor : Color.black.opacity(0.2), lineWidth: selected ? 3 : 1))
+                                .overlay(Circle().stroke(selected ? Brand.accent : Color.black.opacity(0.2), lineWidth: selected ? 3 : 1))
                                 .frame(width: 34, height: 34)
                                 .frame(width: 48, height: 48)
                         }

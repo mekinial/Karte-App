@@ -16,7 +16,7 @@ class RoadReportsTest {
     @Test
     fun aMessageRoundTrips() {
         val text = RoadReports.encode(ReportKind.POLICE, 1234.6)
-        assertEquals("🚓 Police reported", RoadReports.note(text))
+        assertEquals("Police reported", RoadReports.note(text))
         assertEquals(RoadReport(ReportKind.POLICE, "Aisha", 1234.0, 5L), RoadReports.decode("Aisha", text, 5L))
         assertNull(RoadReports.decode("Aisha", "Need fuel", 5L))
         assertNull(RoadReports.decode("Aisha", "x|NOT_A_KIND|5", 5L))
@@ -29,7 +29,7 @@ class RoadReportsTest {
         val behind = RoadReport(ReportKind.HAZARD, "Ben", 500.0, 0L)
         val ahead = state(1000.0, far, near, behind).reportAhead!!
         assertEquals(ReportKind.POLICE, ahead.report.kind)
-        assertEquals("🚓 Police 800 m ahead, reported by Aisha", ahead.text)
+        assertEquals("Police 800 m ahead, reported by Aisha", ahead.text)
         assertNull(state(1000.0, behind).reportAhead)
         assertNull(state(1000.0, RoadReport(ReportKind.HAZARD, "A", 9000.0, 0L)).reportAhead) // too far to matter yet
     }
@@ -68,13 +68,13 @@ class RoadReportsTest {
         assertEquals(ReportKind.POLICE, got.kind)
         assertEquals("Aisha", got.from)
         assertTrue(kotlin.math.abs(got.metersAlongRoute - 1500.0) < 30)
-        assertEquals("Aisha: 🚓 Police reported", b.state.value.messages.first())
+        assertEquals("Aisha: Police reported", b.state.value.messages.first())
     }
 
     @Test
     fun aReportRightAheadDoesNotSayZeroMetres() {
         val r = RoadReport(ReportKind.HAZARD, "Aisha", 100.0, 0)
-        assertEquals("⚠️ Hazard just ahead, reported by Aisha", ReportAhead(r, 40.0).text)
-        assertEquals("⚠️ Hazard 50 m ahead, reported by Aisha", ReportAhead(r, 60.0).text)
+        assertEquals("Hazard just ahead, reported by Aisha", ReportAhead(r, 40.0).text)
+        assertEquals("Hazard 50 m ahead, reported by Aisha", ReportAhead(r, 60.0).text)
     }
 }

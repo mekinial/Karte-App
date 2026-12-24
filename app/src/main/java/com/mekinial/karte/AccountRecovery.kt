@@ -9,10 +9,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,7 +55,7 @@ fun KeepAccountSection(account: Account, onSwitched: () -> Unit) {
             )
             SignOutOtherPhonesButton()
         } else if (account.online && !account.needsProfile) {
-            OutlinedButton(onClick = { flow = EmailFlow.KEEP }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            LineButton(onClick = { flow = EmailFlow.KEEP }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Keep my account")
             }
             Text(
@@ -178,7 +176,7 @@ fun EmailCodeDialog(flow: EmailFlow, onDismiss: () -> Unit, onFinished: () -> Un
                     SignOutOtherPhonesButton()
                 }
             },
-            confirmButton = { Button(onClick = onFinished, modifier = Modifier.heightIn(min = 48.dp)) { Text("Done") } },
+            confirmButton = { MainButton(onClick = onFinished, modifier = Modifier.heightIn(min = 48.dp)) { Text("Done") } },
         )
         return
     }
@@ -239,7 +237,7 @@ fun EmailCodeDialog(flow: EmailFlow, onDismiss: () -> Unit, onFinished: () -> Un
             }
         },
         confirmButton = {
-            Button(
+            MainButton(
                 enabled = !busy && if (codeSent) AccountEmail.codeReady(code) else AccountEmail.looksValid(email),
                 onClick = { if (codeSent) confirm() else send() },
                 modifier = Modifier.heightIn(min = 48.dp),

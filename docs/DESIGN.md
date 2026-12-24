@@ -2,13 +2,29 @@
 
 ## Look
 
+The look is called **Deep Pine**: pine and ivory, quiet surfaces, and colour kept for the convoy.
+
+- **Everything that isn't the convoy is quiet.** Paper and white by day, near-black pine at night. The main
+  button is pine by day and ivory at night; the others have a thin line round them. The map is drawn in
+  greyed greens, so the convoy's line, the cars and the directions are the only strong colours on it.
+- **Only trouble fills a panel.** Together, gathering and ended are a dot in their colour on a plain panel;
+  red covers the whole panel only when someone is cut off (or a car stops suddenly ahead). Reports, cameras
+  and slow cars are amber.
+- **Hairlines, not shadows.** Cards and panels have a thin line and 20 dp corners, what you tap 12 dp. Only
+  what floats over the map has a small shadow.
+- **Two fonts.** Titles are in Instrument Sans SemiBold; everything read while driving is in the phone's own
+  font, with figures that keep their width as they change (`Glance` in Theme.kt).
+- **Drawn icons, no emoji.** Emoji look different on every phone. `KarteIcon` (shared) names each one once:
+  Android draws it from `res/drawable/ic_k_*`, the iPhone and CarPlay with the system's symbols. The same icon
+  is on the map pin, the button, the warning and the car screen. Pins are pine for places, amber for what to
+  watch out for. (CarPlay's top bar can't colour its words, so there the status keeps a 🔵 🟢 🔴 dot.)
 - **Colours have fixed meanings** on every screen, phone and car:
   green = together / go, amber = watch the gap / maybe, red = someone's cut off, blue = you
   (and gathering), grey = ended or no signal. Amber is never used for plain selection.
 - **Never colour alone**: about 1 in 12 men can't tell red from green, so a car's ring is also thick
   when it's cut off and dashed when it has no signal or hasn't arrived. White text on a colour has at
   least 4.5:1 contrast.
-- **Dark mode follows the phone**. Many meets happen at night, so the dark theme ("asphalt" greys)
+- **Dark mode follows the phone**. Many meets happen at night, so the dark theme
   is a first-class look, not an afterthought, and the map switches to a dark style too.
 - Colours live in one place per platform: `app/.../Theme.kt` (Android) and `ios/Karte/Brand.swift`
   (iPhone). Shared bits (date tile, tags, driver initials, route timeline) are in
@@ -109,9 +125,9 @@ as a plain line until its map picture can load.
 
 ## Logo
 
-A road in perspective winding away, two cars together ahead and a third (amber) closer and catching
-up: regrouping. `docs/brand/make-logo.ps1` draws it and writes every copy (SVG master, Android
-icon, iPhone 1024 px icon), so they never drift apart. Change the shapes there and run it again.
+A K whose leg is a road coming towards you, in ivory on deep pine. The road's three dashes are the
+convoy: three cars in line. `docs/brand/make-logo.ps1` draws it and writes every copy (SVG master, Android
+icon and notification icon, iPhone 1024 px icon), so they never drift apart. Change the shapes there and run it again.
 
 ## 3D maps
 
@@ -167,11 +183,30 @@ Made for people who drive for fun:
   800 m away, or 25 s at your speed if that's further (about 1.4 km at 200 km/h). Only cameras within
   25 m of the route count, and cameras within 150 m of each other (a pair, one per carriageway) show
   as one. Mobile cameras aren't in OpenStreetMap, and a camera facing the other way may still show.
+- **The speed limit** where you are, as the road sign it is, in the bottom left of the map with your own
+  speed beside it; the speed turns red from 3 km/h over (`SpeedSign`). No sound: a convoy at the limit
+  would never hear the end of it. From OpenStreetMap, matched to the route road by road by Valhalla
+  (`RoadSections`), so an expressway and the street beside it aren't mixed up. It is hidden when the
+  limit isn't mapped, more than 40 m off the route, and without GPS (a tunnel): a wrong limit is worse
+  than none. Checked in December 2026: 95 to 100% of three routes across Singapore had a limit, 84% of
+  KL to Genting, but only 8% of Ipoh to Cameron Highlands.
+- **Petrol and rest stops ahead.** The next of each with its distance, under the distance to go ("Shell
+  3.2 km", "R&R Pagoh 14.5 km", each with its icon); on Android Auto over the speed limit, on CarPlay when you tap the
+  convoy's status. The next three are small pins on the map. A driver's "Need fuel" call names the first
+  station both of you can still reach. Only places you can turn into (`RoadStops`): your side of a dual
+  carriageway, and beside an expressway rather than on the street next to it. When unsure, it's left out.
+- **Save map for offline** (a meet's page, under its route). Only when the driver taps it: the map 1.2 km
+  either side of the route in full detail, day and night, plus the speed limits, cameras and stops
+  (`OfflineRoute`, `RoadCache`, `OfflineMaps` on each phone). Johor Bahru to Desaru is 13 MB, of which
+  half is lettering that's shared by every saved map. OpenFreeMap puts the week's version in each tile's
+  address, so while a map is saved every map keeps to that version, or next week the phone would look for
+  tiles it hasn't got. Deleted with "Remove", or a month after the drive. It works on Android Auto and
+  CarPlay too. Not without a signal: the other cars' positions, and new turn-by-turn directions.
 
 Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
-`node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white
-streets, yellow main roads, orange motorways, green parks, blue water; at night a dark blue-grey
-with muted amber main roads, both with soft terrain shading. To change a colour, edit the palette in the script, run it, and commit
+`node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our Deep Pine palettes:
+by day warm paper, white streets, grey-green main roads and quiet water; at night near-black pine with
+grey roads, both with soft terrain shading. Railways and borders are hidden while driving. To change a colour, edit the palette in the script, run it, and commit
 both files. Credits: Liberty (MIT, OpenFreeMap) from OSM Liberty / OSM Bright (code BSD 3-Clause,
 design CC BY 4.0); map data © OpenStreetMap contributors (shown on the map); terrain: Mapzen, AWS
 Open Data (shown on the map; sources include SRTM, GMTED, ETOPO1 and others).
@@ -193,8 +228,8 @@ Notes:
 - **Route progress:** road every car has passed is grey; the road ahead is bright green with white
   arrows; the stretch the convoy covers (last car to front car) is wider, green when together and
   amber when spread out.
-- **Markers:** 📍 meeting point, ⛽ fuel stop (a stop whose name says fuel, petrol, Shell, Esso…),
-  ☕ other stops, 🏁 finish. The shared code decides which (`routeMarkersFor` in `Convoy.kt`).
+- **Markers:** a pin for the meeting point, a pump for a fuel stop (its name says fuel, petrol, Shell, Esso…),
+  a cup for other stops, a chequered flag for the finish. The shared code decides which (`routeMarkersFor` in `Convoy.kt`).
 - **Cars:** a badge with the driver's initial in their colour, an arrowhead the way they drive
   (none while parked at the meeting point), and "lead" / "last" under the front and back cars.
   Cars glide between updates (about 1 s) instead of jumping.
@@ -308,26 +343,25 @@ bottom. `ConvoyState.viewCenterMeters` and `viewSpanMeters` drive both phones' c
 
 ## Quick calls you can feel and see
 
-Fuel, Stop and Pulled over each carry an icon (⛽ ☕ 🅿️) so they can be found without
+Fuel, Stop and Pulled over each carry an icon so they can be found without
 reading. They are taller (64 dp / 52 pt), and after a tap the button turns green and reads "✓ Sent"
 for two seconds, on top of the buzz, so a driver knows it went without looking twice.
 
 ## The end of the drive
 
 Ending a convoy that set off shows a trip card: a headline ("Everyone made it to …"), distance,
-time on the road, cars, and how often the convoy split. When everyone arrived, the banner turns green
+time on the road, cars, and how often the convoy split. When everyone arrived, the banner has a green dot
 and reads "Everyone made it". `TripRecorder` (shared) builds it from the convoy's states as they
 happen; nothing extra is sent or stored.
 
 ## Police and hazard reports, for this convoy only
 
-Under the quick calls, "Report police or a hazard" opens four choices: 🚓 Police, ⚠️ Hazard,
-💥 Accident, 🚧 Roadworks. A report goes to this convoy only (like a quick call), is pinned on the
-route where the reporting car was, and the cars behind see a yellow "⚠️ Hazard 800 m ahead, reported
+Under the quick calls, "Report police or a hazard" opens four choices: Police, Hazard,
+Accident, Roadworks. A report goes to this convoy only (like a quick call), is pinned on the
+route where the reporting car was, and the cars behind see an amber "Hazard 800 m ahead, reported
 by Aisha" card with a buzz from 3 km out. The same thing reported twice nearby is one pin. Pins fade
 after 45 minutes or once every car is 300 m past. We don't use Waze's reports: there is no public API
-for them, and Waze's terms don't allow showing them in another app. (Pulled over's icon is now 🅿️ so
-it doesn't look like Hazard.) In a practice drive, the leader reports a hazard 1.5 km ahead of you.
+for them, and Waze's terms don't allow showing them in another app. In a practice drive, the leader reports a hazard 1.5 km ahead of you.
 
 ## Choosing places
 
@@ -362,7 +396,7 @@ scenic route the convoy screen says "Karte and Google Maps follow it, Waze takes
 
 At the end of a drive, under the trip card: a small preview and "Share recap". It makes a
 1080 × 1350 picture (the portrait shape social apps show uncropped): the meet's name and date, the
-route drawn on a dark green panel with the part the convoy drove in bright green, the headline, four
+route drawn on a deep pine panel with the part the convoy drove in bright green, the headline, four
 figures (distance, time, cars, splits) and "Driven together with Karte" with the app's three dots.
 The share sheet gets the picture and one line of text. Every shared drive is a small advert for
 Karte, which is the point. It is drawn by hand (Android Canvas, SwiftUI on iPhone) from TripRecap.kt,

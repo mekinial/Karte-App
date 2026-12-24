@@ -2,6 +2,6 @@
 <resources>
     <!-- Only shows while the app starts; the screens use KarteTheme (Theme.kt). -->
     <style name="Theme.Karte" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F6F7F4</item>
+        <item name="android:windowBackground">#F5F4EE</item>
     </style>
 </resources>

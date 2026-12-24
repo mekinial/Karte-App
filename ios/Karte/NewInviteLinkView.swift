@@ -35,7 +35,7 @@ struct NewInviteLinkRow: View {
                 Text(MeetLinks.shared.NEW_LINK_CONFIRM_TEXT)
             }
             if let result {
-                Text(result).font(.subheadline).foregroundStyle(.secondary)
+                Text(result).font(.subheadline).foregroundStyle(Brand.quietText)
             }
         }
     }

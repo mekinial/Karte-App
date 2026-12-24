@@ -31,7 +31,7 @@ class DriveNotesTest {
         )
         assertTrue(s.driveNotes.first().urgent)
         assertEquals("Careful. Aisha stopped suddenly, 2 kilometres ahead.", s.driveNotes.first().spoken)
-        assertEquals("⛽ Dev: Need fuel", s.driveNotes[1].text)
+        assertEquals("Dev: Need fuel", s.driveNotes[1].text)
     }
 
     @Test
@@ -121,8 +121,8 @@ class DriveNotesTest {
         me.sendQuickCall("Pulled over")
         runCurrent()
         // Yours isn't shown back to you.
-        assertEquals(listOf("⛽ Dev: Need fuel"), me.state.value.calls.map { it.line })
-        assertEquals(listOf("🅿️ Kai: Pulled over"), dev.state.value.calls.map { it.line })
+        assertEquals(listOf("Dev: Need fuel"), me.state.value.calls.map { it.line })
+        assertEquals(listOf("Kai: Pulled over"), dev.state.value.calls.map { it.line })
         now += ConvoyCall.SHOW_MS
         me.refresh(); runCurrent()
         assertTrue(me.state.value.calls.isEmpty())
@@ -139,7 +139,7 @@ class DriveNotesTest {
         now += 2_000
         backend.send("c", ConvoyMessage("Dev", "Running late", now - 15 * 60_000L, carId = "dev"))
         runCurrent()
-        assertEquals(listOf("⏱️ Dev: Running late"), me.state.value.calls.map { it.line })
+        assertEquals(listOf("Dev: Running late"), me.state.value.calls.map { it.line })
         me.end(); advanceUntilIdle()
         assertFalse(me.state.value.messages.contains("Dev: Need fuel"), "old news once the drive is over")
     }

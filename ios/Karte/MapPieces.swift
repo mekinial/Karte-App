@@ -20,7 +20,9 @@ enum MapInk {
     static let kerb = "#E0342B"
 
     static func styleURL(dark: Bool) -> URL? {
-        Bundle.main.url(forResource: dark ? "karte-night" : "karte-day", withExtension: "json")
+        let name = dark ? "karte-night" : "karte-day"
+        // While a map is saved for offline, every map uses the tiles it was saved with (OfflineRoute in shared).
+        return OfflineMaps.pinnedStyle(name) ?? Bundle.main.url(forResource: name, withExtension: "json")
     }
 
     static func ui(_ hex: String) -> UIColor {
@@ -31,18 +33,6 @@ enum MapInk {
             blue: CGFloat(value & 0xFF) / 255,
             alpha: 1
         )
-    }
-
-    static func emoji(_ kind: MarkerKind) -> String {
-        if kind == MarkerKind.meetingPoint { return "📍" }
-        if kind == MarkerKind.fuel { return "⛽" }
-        if kind == MarkerKind.finish { return "🏁" }
-        if kind == MarkerKind.police { return "🚓" }
-        if kind == MarkerKind.hazard { return "⚠️" }
-        if kind == MarkerKind.accident { return "💥" }
-        if kind == MarkerKind.roadworks { return "🚧" }
-        if kind == MarkerKind.speedCamera { return "📷" }
-        return "☕"
     }
 
     static func coordinate(_ point: LatLng) -> CLLocationCoordinate2D {
@@ -160,7 +150,7 @@ enum MapInk {
         let layer = MLNFillExtrusionStyleLayer(identifier: "karte-buildings-3d", source: tiles)
         layer.sourceLayerIdentifier = "building"
         layer.minimumZoomLevel = 14
-        layer.fillExtrusionColor = NSExpression(forConstantValue: ui(dark ? "#2A3038" : "#D9DCE0"))
+        layer.fillExtrusionColor = NSExpression(forConstantValue: ui(DrivingMap.shared.buildingColor(dark: dark)))
         layer.fillExtrusionHeight = NSExpression(forKeyPath: "render_height")
         layer.fillExtrusionBase = NSExpression(forKeyPath: "render_min_height")
         layer.fillExtrusionOpacity = NSExpression(forConstantValue: dark ? 0.9 : 0.8)
@@ -174,7 +164,7 @@ enum MapInk {
             if style.image(forName: name) == nil { style.setImage(markerImage(marker.kind), forName: name) }
             let feature = MLNPointFeature()
             feature.coordinate = coordinate(marker.location)
-            feature.attributes = ["icon": name, "name": marker.name]
+            feature.attributes = ["icon": name, "name": marker.name, "markerSize": marker.isSmall ? 0.7 : 1.0]
             return feature
         }
         return MLNShapeCollectionFeature(shapes: features)
@@ -183,7 +173,7 @@ enum MapInk {
     static func markerLayer(id: String, source: MLNSource, scale: Double = 1) -> MLNSymbolStyleLayer {
         let layer = MLNSymbolStyleLayer(identifier: id, source: source)
         layer.iconImageName = NSExpression(forKeyPath: "icon")
-        layer.iconScale = NSExpression(forConstantValue: scale)
+        layer.iconScale = NSExpression(format: "%@ * markerSize", NSNumber(value: scale)) // a station on the way is smaller than the convoy's own stops
         layer.iconAnchor = NSExpression(forConstantValue: "bottom")
         layer.iconAllowsOverlap = NSExpression(forConstantValue: true)
         layer.iconIgnoresPlacement = NSExpression(forConstantValue: true)
@@ -229,14 +219,16 @@ enum MapInk {
 
     // MARK: Pictures drawn on the map
 
-    /// A pin for the meeting point, a stop or the finish: an emoji on a white disc, pointing at the spot.
+    /// A pin for the meeting point, a stop or the finish: an ivory icon on a pine
+    /// disc (amber: something to watch out for), ringed in ivory, pointing at the spot.
     static func markerImage(_ kind: MarkerKind) -> UIImage {
         let size: CGFloat = 40, tail: CGFloat = 7, r = size / 2
         return UIGraphicsImageRenderer(size: CGSize(width: size, height: size + tail)).image { ctx in
             let c = ctx.cgContext
             UIColor(white: 0, alpha: 0.2).setFill()
             c.fillEllipse(in: CGRect(x: 1, y: 2, width: size - 2, height: size - 2)) // shadow
-            UIColor.white.setFill()
+            let ivory = ui(PinColors.shared.ICON)
+            ivory.setFill()
             let point = UIBezierPath()
             point.move(to: CGPoint(x: r - 7, y: size - 9))
             point.addLine(to: CGPoint(x: r, y: size + tail - 1))
@@ -244,11 +236,17 @@ enum MapInk {
             point.close()
             point.fill()
             c.fillEllipse(in: CGRect(x: 2, y: 2, width: size - 4, height: size - 4))
-            let text = emoji(kind) as NSString
-            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 20)]
-            let textSize = text.size(withAttributes: attributes)
-            text.draw(at: CGPoint(x: r - textSize.width / 2, y: r - textSize.height / 2), withAttributes: attributes)
+            ui(kind.color).setFill()
+            c.fillEllipse(in: CGRect(x: 4, y: 4, width: size - 8, height: size - 8))
+            draw(kind.icon.symbol, points: 16, color: ivory, in: CGRect(x: 0, y: 0, width: size, height: size))
         }
+    }
+
+    /// One of the system's symbols, in the middle of `bounds`.
+    static func draw(_ symbol: String, points: CGFloat, color: UIColor, in bounds: CGRect) {
+        let weight = UIImage.SymbolConfiguration(pointSize: points, weight: .bold)
+        guard let image = UIImage(systemName: symbol, withConfiguration: weight)?.withTintColor(color, renderingMode: .alwaysOriginal) else { return }
+        image.draw(at: CGPoint(x: bounds.midX - image.size.width / 2, y: bounds.midY - image.size.height / 2))
     }
 
     /// White chevrons along the road ahead, showing which way the convoy goes (pointing right, along the line).
@@ -433,9 +431,9 @@ private struct RouteSketch: View {
                 let y: Double = top + (box.ne.latitude - point.latitude) * scale
                 return CGPoint(x: x, y: y)
             })
-            context.stroke(path, with: .color(Brand.green), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(Brand.accent), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
         }
-        .background(Color(uiColor: .secondarySystemFill))
+        .background(Brand.quiet)
     }
 }
 

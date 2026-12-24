@@ -20,7 +20,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,13 +83,13 @@ fun PastDrivesScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             LazyColumn(
-                Modifier.fillMaxSize().readableWidth().padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.fillMaxSize().readableWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(bottom = 32.dp),
             ) {
                 item {
                     TextButton(onClick = onBack, modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp)) { Text("‹ All meets") }
-                    Text("Past drives", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("Past drives", style = MaterialTheme.typography.headlineMedium)
                     Text(
                         "Who came on meets you organised",
                         style = MaterialTheme.typography.bodyLarge,
@@ -103,7 +102,7 @@ fun PastDrivesScreen(onBack: () -> Unit) {
                     problem != null && list == null -> item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(problem!!, style = MaterialTheme.typography.bodyLarge)
-                            OutlinedButton(onClick = { tries++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
+                            LineButton(onClick = { tries++ }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
                         }
                     }
                     list == null -> item {
@@ -111,7 +110,7 @@ fun PastDrivesScreen(onBack: () -> Unit) {
                     }
                     list.isEmpty() -> item {
                         SectionCard {
-                            Text("No past drives yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("No past drives yet", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Once a meet you organise has started, it shows here with who drove and who reached the finish.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -139,12 +138,11 @@ private fun PastDriveCard(drive: PastDrive, expanded: Boolean, onToggle: () -> U
         Text(
             drive.headline,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
             // Green only when everyone who drove reached the finish (green means "together").
             color = if (drive.headlineIsGood) signals.together else MaterialTheme.colorScheme.onSurface,
         )
     }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    val shape = Brand.Panel
     // A card with nobody to show isn't a button at all (not a "disabled" one for TalkBack to announce).
     Card(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
@@ -161,6 +159,7 @@ private fun PastDriveCard(drive: PastDrive, expanded: Boolean, onToggle: () -> U
             },
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = hairline(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +169,7 @@ private fun PastDriveCard(drive: PastDrive, expanded: Boolean, onToggle: () -> U
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(drive.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(drive.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (!largeText) {
                     Spacer(Modifier.width(12.dp))

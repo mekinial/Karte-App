@@ -5,11 +5,11 @@ package com.mekinial.karte.core
  * behind. Reports go only to this convoy (like quick calls), sit on the route where the reporting
  * car was, and fade out after [RoadReports.LIFETIME_MS] or once every car is well past them.
  */
-enum class ReportKind(val emoji: String, val label: String) {
-    POLICE("🚓", "Police"),
-    HAZARD("⚠️", "Hazard"),
-    ACCIDENT("💥", "Accident"),
-    ROADWORKS("🚧", "Roadworks"),
+enum class ReportKind(val icon: KarteIcon, val label: String) {
+    POLICE(KarteIcon.POLICE, "Police"),
+    HAZARD(KarteIcon.HAZARD, "Hazard"),
+    ACCIDENT(KarteIcon.ACCIDENT, "Accident"),
+    ROADWORKS(KarteIcon.ROADWORKS, "Roadworks"),
 }
 
 data class RoadReport(
@@ -21,9 +21,9 @@ data class RoadReport(
 
 /** What the screens show about the next report ahead of you. */
 data class ReportAhead(val report: RoadReport, val metersAhead: Double) {
-    /** "🚓 Police 800 m ahead, reported by Aisha" */
+    /** "Police 800 m ahead, reported by Aisha" */
     val text: String
-        get() = "${report.kind.emoji} ${report.kind.label} $where, reported by ${report.from}"
+        get() = "${report.kind.label} $where, reported by ${report.from}"
 
     /** "800 m ahead", or "just ahead" when it is closer than 50 m (rounding would say "0 m"). */
     private val where: String get() = if (metersAhead < 50) "just ahead" else "${formatDistance(roundedMeters)} ahead"
@@ -45,9 +45,9 @@ object RoadReports {
 
     /** Message text: readable as a quick call on its own, with the kind and place after it. */
     fun encode(kind: ReportKind, metersAlongRoute: Double): String =
-        "${kind.emoji} ${kind.label} reported$SEPARATOR${kind.name}$SEPARATOR${metersAlongRoute.toLong()}"
+        "${kind.label} reported$SEPARATOR${kind.name}$SEPARATOR${metersAlongRoute.toLong()}"
 
-    /** The note shown in the message list: "🚓 Police reported". */
+    /** The note shown in the message list: "Police reported". */
     fun note(text: String): String = text.substringBefore(SEPARATOR)
 
     fun decode(from: String, text: String, atEpochMs: Long): RoadReport? {

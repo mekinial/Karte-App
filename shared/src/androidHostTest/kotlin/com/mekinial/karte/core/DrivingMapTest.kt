@@ -14,7 +14,7 @@ class DrivingMapTest {
     fun everyHiddenLabelIsALayerOfBothMapStyles() {
         for (style in listOf("karte-day", "karte-night")) {
             val json = styleLayerIds(style)
-            for (id in DrivingMap.quietLabelLayers + DrivingMap.FLAT_BUILDINGS_LAYER + "building-3d") {
+            for (id in DrivingMap.quietLabelLayers + DrivingMap.quietLineLayers + DrivingMap.FLAT_BUILDINGS_LAYER + "building-3d") {
                 assertTrue("\"id\":\"$id\"" in json.replace(" ", ""), "$id is missing from $style")
             }
         }

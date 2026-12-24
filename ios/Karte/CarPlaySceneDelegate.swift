@@ -203,7 +203,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         if !state.isIdle || state.hasNextMeet {
             leading.append(CPBarButton(title: Self.dot(state.tone) + state.shortStatus) { [weak self] _ in
                 guard let self, let now = self.shown else { return }
-                self.say(now.shortStatus, now.isGathering && !now.isIdle ? now.statusTitle : now.statusDetail)
+                let more = now.isGathering && !now.isIdle ? now.statusTitle : now.statusDetail
+                self.say(now.shortStatus, [more, now.roadStopsLine].compactMap { $0 }.joined(separator: "\n"))
             })
         }
         if state.canStart {

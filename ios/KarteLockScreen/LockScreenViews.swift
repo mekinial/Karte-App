@@ -97,9 +97,10 @@ struct NextMeetView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: "car.2.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color(red: 0.929, green: 0.91, blue: 0.847))
                     .frame(width: 34, height: 34)
-                    .background(meet == nil ? ConvoyActivity.Tone.quiet.color : ConvoyActivity.Tone.together.color, in: Circle())
+                    // Pine and ivory: the convoy's green is kept for a drive that is together.
+                    .background(meet == nil ? ConvoyActivity.Tone.quiet.color : Color(red: 0.09, green: 0.239, blue: 0.169), in: Circle())
                     .accessibilityHidden(true)
                 Spacer(minLength: 4)
                 if let meet {

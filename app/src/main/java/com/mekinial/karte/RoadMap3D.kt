@@ -1,5 +1,9 @@
 package com.mekinial.karte
 
+import com.mekinial.karte.core.color
+import com.mekinial.karte.core.icon
+import com.mekinial.karte.core.PinColors
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -56,8 +60,11 @@ import kotlin.math.roundToInt
  * Before a public release: OpenFreeMap is free and asks for no key, but check its usage terms
  * for an app with many drivers (or host the tiles yourself), and keep the attribution visible.
  */
-internal const val LIGHT_STYLE = "asset://map/karte-day.json"
-internal const val DARK_STYLE = "asset://map/karte-night.json"
+internal fun mapStyle(context: Context, dark: Boolean): Style.Builder {
+    val name = if (dark) "karte-night" else "karte-day"
+    // While a map is saved for offline, every map uses the tiles it was saved with.
+    return Style.Builder().fromUri(OfflineMaps.pinnedStyle(context, name) ?: "asset://map/$name.json")
+}
 
 /** The map moves at most this often: 60 to 75 times a second on a 120 to 144 Hz screen, every refresh on 60 and 90 Hz ones. */
 private const val MIN_FRAME_NANOS = 10_500_000L
@@ -108,13 +115,13 @@ private fun RoadMapView(
     dark: Boolean,
 ) {
     val context = LocalContext.current
-    val holder = remember { MapHolder(dark, context.resources.displayMetrics.density) }
+    val holder = remember { MapHolder(context, dark, context.resources.displayMetrics.density) }
     val frame = remember {
         val view = MapView(context).apply {
             onCreate(null)
-            getMapAsync { map -> holder.attach(map, if (dark) DARK_STYLE else LIGHT_STYLE) }
+            getMapAsync { map -> holder.attach(map, mapStyle(context, dark)) }
         }
-        MapFrame(context, view)
+        MapFrame(context, view).also { SpeedSignView(context).let { sign -> it.addView(sign); holder.sign = sign } }
     }
 
     // The map follows the screen's lifecycle and is torn down cleanly when it leaves (MapViewHost.kt).
@@ -129,7 +136,7 @@ internal fun addBuildings3D(style: Style, dark: Boolean) {
     if (style.getLayer("building-3d") != null || style.getSource("openmaptiles") == null) return
     style.addLayer(
         FillExtrusionLayer("karte-buildings-3d", "openmaptiles").withProperties(
-            PropertyFactory.fillExtrusionColor(if (dark) "#2A3038" else "#D9DCE0"),
+            PropertyFactory.fillExtrusionColor(DrivingMap.buildingColor(dark)),
             PropertyFactory.fillExtrusionHeight(Expression.get("render_height")),
             PropertyFactory.fillExtrusionBase(Expression.get("render_min_height")),
             PropertyFactory.fillExtrusionOpacity(if (dark) 0.9f else 0.8f),
@@ -245,24 +252,12 @@ internal fun zoomWidth(width: Float): Expression = Expression.interpolate(
  */
 internal fun Bitmap.drawnAt(density: Float): Bitmap = apply { this.density = (density * DisplayMetrics.DENSITY_DEFAULT).roundToInt() }
 
-/** Icons for the meeting point, stops and finish: an emoji on a white disc with a soft shadow. */
-internal fun markerImages(density: Float): Map<String, Bitmap> =
-    MarkerKind.entries.associate { "marker-${it.name}" to markerBitmap(markerEmoji(it), density).drawnAt(density) }
+/** Icons for the meeting point, stops and finish: an ivory icon on a pine disc (amber: something to watch out for), ringed in ivory. */
+internal fun markerImages(context: Context, density: Float): Map<String, Bitmap> =
+    MarkerKind.entries.associate { "marker-${it.name}" to markerBitmap(context, it, density).drawnAt(density) }
 
-internal fun addMarkerImages(style: Style, density: Float) {
-    markerImages(density).forEach { (name, bmp) -> style.addImage(name, bmp) }
-}
-
-internal fun markerEmoji(kind: MarkerKind) = when (kind) {
-    MarkerKind.MEETING_POINT -> "📍"
-    MarkerKind.FUEL -> "⛽"
-    MarkerKind.STOP -> "☕"
-    MarkerKind.FINISH -> "🏁"
-    MarkerKind.POLICE -> "🚓"
-    MarkerKind.HAZARD -> "⚠️"
-    MarkerKind.ACCIDENT -> "💥"
-    MarkerKind.ROADWORKS -> "🚧"
-    MarkerKind.SPEED_CAMERA -> "📷"
+internal fun addMarkerImages(context: Context, style: Style, density: Float) {
+    markerImages(context, density).forEach { (name, bmp) -> style.addImage(name, bmp) }
 }
 
 internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = FeatureCollection.fromFeatures(
@@ -270,35 +265,41 @@ internal fun markersGeoJson(markers: List<RouteMarker>): FeatureCollection = Fea
         Feature.fromGeometry(Point.fromLngLat(m.location.lng, m.location.lat)).apply {
             addStringProperty("icon", "marker-${m.kind.name}")
             addStringProperty("name", m.name)
+            addNumberProperty("size", if (m.isSmall) SMALL_MARKER else 1f)
         }
     },
 )
 
+/** A petrol station or rest stop on the way, next to the convoy's own stops. */
+private const val SMALL_MARKER = 0.7f
+
 internal fun markerLayer(id: String, source: String, size: Float = 1f): SymbolLayer =
     SymbolLayer(id, source).withProperties(
         PropertyFactory.iconImage(Expression.get("icon")),
-        PropertyFactory.iconSize(size),
+        PropertyFactory.iconSize(Expression.product(Expression.literal(size), Expression.get("size"))),
         PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
         PropertyFactory.iconAllowOverlap(true),
         PropertyFactory.iconIgnorePlacement(true),
         PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
     )
 
-private fun markerBitmap(emoji: String, density: Float): Bitmap {
+private fun markerBitmap(context: Context, kind: MarkerKind, density: Float): Bitmap {
     val size = (40 * density).toInt()
     val tail = (7 * density)
     val bmp = Bitmap.createBitmap(size, (size + tail).toInt(), Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val r = size / 2f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val ivory = android.graphics.Color.parseColor(PinColors.ICON)
     paint.color = 0x33000000
     c.drawCircle(r, r + density, r - density, paint) // shadow
-    paint.color = 0xFFFFFFFF.toInt()
+    paint.color = ivory
     // A small point at the bottom, so the marker sits on its spot.
     c.drawPath(Path().apply { moveTo(r - 7 * density, size - 9 * density); lineTo(r, size + tail - density); lineTo(r + 7 * density, size - 9 * density); close() }, paint)
     c.drawCircle(r, r, r - 2 * density, paint)
-    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20 * density; textAlign = Paint.Align.CENTER }
-    c.drawText(emoji, r, r - (text.ascent() + text.descent()) / 2, text)
+    paint.color = android.graphics.Color.parseColor(kind.color)
+    c.drawCircle(r, r, r - 4 * density, paint)
+    kind.icon.draw(context, c, r, r, 21 * density, ivory)
     return bmp
 }
 
@@ -386,9 +387,11 @@ private fun line(points: List<LatLng>): FeatureCollection = FeatureCollection.fr
  * The convoy map's contents and camera, shared by the phone map and the car screen (car/CarMap.kt).
  * [carSize] scales the cars, their names and the markers: the car screen is read from further away.
  */
-internal class MapHolder(private val dark: Boolean, private val density: Float, private val carSize: Float = 1f) {
+internal class MapHolder(private val context: Context, private val dark: Boolean, private val density: Float, private val carSize: Float = 1f) {
     /** Cars and markers are drawn with enough detail for the size they're shown at, so enlarging them doesn't blur them. */
     private val detail = density * carSize
+    /** The speed limit in the map's corner, kept clear of what covers the map. */
+    var sign: SpeedSignView? = null
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var pending: ConvoyState? = null
@@ -445,6 +448,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         bottom = bottomPx
         left = leftPx
         right = rightPx
+        sign?.place(leftPx, bottomPx)
         map?.uiSettings?.let { ui ->
             // OpenStreetMap's credit must stay readable: keep it just above the bottom panel.
             if (baseAttrLeft < 0) { baseAttrLeft = ui.attributionMarginLeft; baseLogoLeft = ui.logoMarginLeft }
@@ -485,7 +489,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         Choreographer.getInstance().removeFrameCallback(frames)
     }
 
-    fun attach(map: MapLibreMap, styleUrl: String) {
+    fun attach(map: MapLibreMap, look: Style.Builder) {
         this.map = map
         map.uiSettings.isCompassEnabled = false // the camera turns with the convoy by itself
         map.uiSettings.setAttributionTintColor(0xFF8A9096.toInt()) // the map credit, in a quiet grey
@@ -495,7 +499,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         map.addOnCameraMoveStartedListener { reason ->
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) userMovedAt = SystemClock.elapsedRealtime()
         }
-        map.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
+        map.setStyle(look) { loaded ->
             style = loaded
             labelsHidden = null
             togetherShown = null
@@ -522,12 +526,12 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         style.addImage("route-arrow", arrowBitmap(density).drawnAt(density))
         style.addImage("car-pointer", pointerBitmap(detail).drawnAt(detail), true)
         style.addImage("me-puck", puckBitmap(detail).drawnAt(detail))
-        addMarkerImages(style, detail)
+        addMarkerImages(context, style, detail)
 
         // Road already driven by every car: thin and faded, so the eye goes to what's ahead.
         style.addLayer(
             LineLayer("karte-driven", DRIVEN_SOURCE).withProperties(
-                PropertyFactory.lineColor(if (dark) "#5F6368" else "#A7ADB2"),
+                PropertyFactory.lineColor(DrivingMap.drivenLineColor(dark)),
                 PropertyFactory.lineWidth(5f),
                 PropertyFactory.lineOpacity(0.8f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -553,15 +557,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         // colour says at a glance whether the group is together (green) or spread out (amber).
         routeLayers("karte-convoy", CONVOY_SOURCE, MapColors.ROUTE, MapColors.ROUTE_CASING, 9f, glow).forEach(style::addLayer)
         // Your turn-by-turn directions, in blue (your colour), over the convoy route.
-        style.addLayer(
-            LineLayer("karte-directions", NAV_SOURCE).withProperties(
-                PropertyFactory.lineColor(MapColors.ME),
-                PropertyFactory.lineWidth(5f),
-                PropertyFactory.lineOpacity(0.9f),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-            ),
-        )
+        routeLayers("karte-directions", NAV_SOURCE, DrivingMap.directionsColor(dark), DrivingMap.directionsCasingColor(dark), 5f).forEach(style::addLayer)
         style.addLayer(markerLayer("karte-markers", MARKERS_SOURCE, size = carSize))
         // Each car: a pointer turned the way it drives (lying flat on the road), with a badge on top.
         // Each car is drawn one of three ways ("kind"): its own car shape (most cars), a badge with an
@@ -629,8 +625,8 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
                 PropertyFactory.textRadialOffset(1.5f),
                 PropertyFactory.textAllowOverlap(false),
                 PropertyFactory.textIgnorePlacement(false),
-                PropertyFactory.textColor(if (dark) "#F2F4F2" else "#111417"),
-                PropertyFactory.textHaloColor(if (dark) "#111417" else "#FFFFFF"),
+                PropertyFactory.textColor(DrivingMap.nameColor(dark)),
+                PropertyFactory.textHaloColor(DrivingMap.nameHaloColor(dark)),
                 PropertyFactory.textHaloWidth(1.6f),
                 PropertyFactory.textOptional(true),
             ),
@@ -639,6 +635,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
 
     fun show(state: ConvoyState, guide: TurnByTurn.Guidance) {
         this.guide = guide
+        sign?.show(state.speedSign, state.nextRoadStops)
         val map = map
         val style = style
         if (map == null || style == null) {
@@ -667,7 +664,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         if (labelsHidden != calm) {
             labelsHidden = calm
             val shown = PropertyFactory.visibility(if (calm) Property.NONE else Property.VISIBLE)
-            DrivingMap.quietLabelLayers.forEach { style.getLayer(it)?.setProperties(shown) }
+            (DrivingMap.quietLabelLayers + DrivingMap.quietLineLayers).forEach { style.getLayer(it)?.setProperties(shown) }
             // The buildings lie flat and fade, as on Waze; back in 3D at the meeting point and the finish.
             DrivingMap.buildings3dLayers.forEach {
                 style.getLayer(it)?.setProperties(PropertyFactory.visibility(if (calm) Property.NONE else Property.VISIBLE))

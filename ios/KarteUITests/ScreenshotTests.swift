@@ -1,4 +1,5 @@
 import CoreLocation
+import UIKit
 import XCTest
 
 /// Walks through the main iPhone screens with the practice meets and saves a screenshot of each.
@@ -28,6 +29,14 @@ final class ScreenshotTests: XCTestCase {
         snap("zz Keychain check")
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Keychain'")).firstMatch
         XCTAssertTrue(ok, "The app's Keychain check said: \(said.exists ? said.label : "nothing")")
+    }
+
+    /// Every icon Karte draws (KarteIcon in shared) is one this iOS has: a missing one would just be blank.
+    func testIconsExist() {
+        for symbol in ["mappin", "flag.checkered", "car.fill", "lock.fill", "fuelpump.fill", "cup.and.saucer.fill", "parkingsign", "clock.fill",
+                       "light.beacon.max.fill", "exclamationmark.triangle.fill", "burst.fill", "wrench.and.screwdriver.fill", "camera.fill", "tortoise.fill"] {
+            XCTAssertNotNil(UIImage(systemName: symbol), symbol)
+        }
     }
 
     /// What a new driver sees the first time they open Karte.
@@ -281,6 +290,39 @@ final class ScreenshotTests: XCTestCase {
         choice.tap()
         sleep(1)
         return true
+    }
+
+    /// "Save map for offline": saves the shortest practice route's map, and shows it's still used after a restart.
+    func testSavedMap() {
+        app.launch()
+        app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
+        sleep(1)
+        app.swipeUp()
+        let save = app.buttons["Save map for offline"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "No save button")
+        snap("O1 Offline map, before")
+        save.tap()
+        let done = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Map saved on this phone'")).firstMatch
+        let saved = done.waitForExistence(timeout: 90)
+        snap("O2 Offline map, saved")
+        XCTAssertTrue(saved, "The map wasn't saved in time")
+        app.terminate()
+        app.launch()
+        app.staticTexts["Sunrise run to Woodlands"].firstMatch.tap()
+        sleep(1)
+        app.swipeUp()
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "The saved map was forgotten")
+        let start = app.buttons["Start convoy"].firstMatch
+        if start.waitForExistence(timeout: 3) {
+            start.tap()
+            sleep(8)
+            snap("O3 Convoy on the saved map")
+            app.navigationBars.buttons.firstMatch.tap() // back to the meet page
+            sleep(1)
+        }
+        let remove = app.buttons["Remove"].firstMatch
+        if remove.waitForExistence(timeout: 3) { remove.tap() }
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "The saved map can't be removed")
     }
 
     /// The same main screens in dark mode, to check contrast at night.

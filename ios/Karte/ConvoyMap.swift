@@ -46,6 +46,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     private static let sources = ["karte-driven", "karte-bends", "karte-ahead", "karte-convoy", "karte-markers", "karte-cars", "karte-directions"]
 
     private weak var map: MLNMapView?
+    /// The speed limit in the map's corner, kept clear of what covers the map.
+    private let sign = SpeedSignView()
     private var style: MLNStyle?
     private var dark = false
     private var padding = UIEdgeInsets.zero
@@ -80,6 +82,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         map.allowsRotating = true
         map.allowsTilting = true
         map.accessibilityLabel = "Convoy map"
+        map.addSubview(sign)
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
@@ -147,7 +150,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
         // Road already driven by every car: faded, so the eye goes to what's ahead.
         let driven = MLNLineStyleLayer(identifier: "karte-driven", source: source["karte-driven"]!)
-        driven.lineColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#5F6368" : "#A7ADB2"))
+        driven.lineColor = NSExpression(forConstantValue: MapInk.ui(DrivingMap.shared.drivenLineColor(dark: dark)))
         driven.lineWidth = NSExpression(forConstantValue: 5)
         driven.lineOpacity = NSExpression(forConstantValue: 0.8)
         MapInk.round(driven)
@@ -172,12 +175,10 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         MapInk.addRouteLayers(style, id: "karte-convoy", source: source["karte-convoy"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 9, glow: glow)
 
         // Your turn-by-turn directions, in blue (your colour), over the convoy route.
-        let directions = MLNLineStyleLayer(identifier: "karte-directions", source: source["karte-directions"]!)
-        directions.lineColor = NSExpression(forConstantValue: MapInk.ui(MapInk.me))
-        directions.lineWidth = NSExpression(forConstantValue: 5)
-        directions.lineOpacity = NSExpression(forConstantValue: 0.9)
-        MapInk.round(directions)
-        style.addLayer(directions)
+        MapInk.addRouteLayers(
+            style, id: "karte-directions", source: source["karte-directions"]!,
+            color: DrivingMap.shared.directionsColor(dark: dark), casing: DrivingMap.shared.directionsCasingColor(dark: dark), width: 5
+        )
 
         style.addLayer(MapInk.markerLayer(id: "karte-markers", source: source["karte-markers"]!))
 
@@ -246,8 +247,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         names.textFontSize = NSExpression(forConstantValue: 12)
         names.textVariableAnchor = NSExpression(forConstantValue: ["top", "bottom", "left", "right"])
         names.textRadialOffset = NSExpression(forConstantValue: 1.5)
-        names.textColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#F2F4F2" : "#111417"))
-        names.textHaloColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#111417" : "#FFFFFF"))
+        names.textColor = NSExpression(forConstantValue: MapInk.ui(DrivingMap.shared.nameColor(dark: dark)))
+        names.textHaloColor = NSExpression(forConstantValue: MapInk.ui(DrivingMap.shared.nameHaloColor(dark: dark)))
         names.textHaloWidth = NSExpression(forConstantValue: 1.6)
         names.symbolSortKey = NSExpression(forKeyPath: "rank")
         style.addLayer(names)
@@ -262,6 +263,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     func show(_ state: ConvoyState, guidance: TurnByTurn.Guidance) {
         self.state = state
         self.guidance = guidance
+        sign.show(state.speedSign)
         guard let style, map != nil else { return }
 
         // The driven, convoy and ahead lines end at the cars, so they are drawn with them (tick).
@@ -285,7 +287,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let calm = DrivingMap.shared.hidesLabels(phase: state.phase)
         if labelsHidden != calm {
             labelsHidden = calm
-            for id in DrivingMap.shared.quietLabelLayers {
+            for id in DrivingMap.shared.quietLabelLayers + DrivingMap.shared.quietLineLayers {
                 style.layer(withIdentifier: id)?.isVisible = !calm
             }
             // The buildings lie flat and fade, as on Waze; back in 3D at the meeting point and the finish.
@@ -319,6 +321,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
     /// Every screen refresh: the cars where MapMotion says they are now, the lines that end at
     /// them, and the camera following them. Skipped when nothing on the map would change.
     @objc private func tick() {
+        placeSign()
         guard let state, style != nil, let map, map.bounds.width > 0 else { return }
         let now = Self.now()
         let following = guidance.active && guidance.me != nil && followMe != false
@@ -330,6 +333,14 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         if frame.drawConvoy { source("karte-convoy")?.shape = MapInk.line(frame.convoyLine.map(MapInk.coordinate)) }
         if frame.drawCars { drawCars(state, frame.meters) }
         moveCamera(frame, following: following, now: now)
+    }
+
+    /// In the bottom left of the part of the map that isn't covered, above the map's logo.
+    private func placeSign() {
+        guard let map, !sign.isHidden else { return }
+        let above: CGFloat = map.logoView.isHidden ? 12 : 40
+        let corner = CGPoint(x: padding.left + 12, y: map.bounds.height - padding.bottom - above - SpeedSignView.size.height)
+        if sign.frame.origin != corner { sign.frame.origin = corner }
     }
 
     private func drawCars(_ state: ConvoyState, _ meters: [String: KotlinDouble]) {

@@ -20,7 +20,7 @@ struct KeepAccountSection: View {
         Section {
             if account.isLinked {
                 HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.together)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.togetherText)
                     Text("Linked to \(account.maskedEmail ?? "")").font(.headline)
                 }
                 .padding(.vertical, 4)
@@ -35,7 +35,7 @@ struct KeepAccountSection: View {
             }
             if AccountLink.shared.convoyBlocksSwitch() {
                 Text("Already have an account? End or leave the convoy first.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Brand.quietText)
                     .padding(.vertical, 6)
             } else {
                 NavigationLink {
@@ -74,7 +74,7 @@ struct SignOutOtherPhonesButton: View {
         }
         .disabled(busy)
         if let result {
-            Text(result).font(.subheadline).foregroundStyle(.secondary)
+            Text(result).font(.subheadline).foregroundStyle(Brand.quietText)
         }
     }
 
@@ -109,96 +109,100 @@ struct EmailCodeView: View {
 
     var body: some View {
         Form {
-            if recovered {
-                Section {
-                    Text("You're back in. Your name, car and meets are loading.").font(.headline)
-                    Text("Lost your old phone? Sign out other phones so it can't use your account.")
-                }
-                Section {
-                    SignOutOtherPhonesButton()
-                }
-                Section {
-                    Button {
-                        onFinished()
-                    } label: {
-                        Text("Done").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+            Group {
+                if recovered {
+                    Section {
+                        Text("You're back in. Your name, car and meets are loading.").font(.headline)
+                        Text("Lost your old phone? Sign out other phones so it can't use your account.")
                     }
-                }
-            } else if !codeSent {
-                Section {
-                    Text(flow == .keep
-                        ? "Type your email. We'll send a 6-digit code. Your email is only for getting this account back: other drivers never see it."
-                        : "Type the email you linked to your account. We'll send a 6-digit code.")
-                    if let warning {
-                        Text(warning).foregroundStyle(.red)
+                    Section {
+                        SignOutOtherPhonesButton()
                     }
-                }
-                Section {
-                    TextField("Email", text: $email)
-                        .font(.title3)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.send)
-                        .onSubmit { Task { await send() } }
-                        .disabled(busy)
-                        .padding(.vertical, 4)
-                }
-            } else {
-                Section {
-                    Text("We sent a code to \(AccountEmail.shared.clean(input: email)). Type it here.")
-                    TextField("Code", text: $code)
-                        .font(.title.weight(.semibold).monospacedDigit())
-                        .textContentType(.oneTimeCode)
-                        .keyboardType(.numberPad)
-                        .onChange(of: code) { _, typed in
-                            let digits = AccountEmail.shared.cleanCode(input: typed)
-                            if digits != typed { code = digits }
+                    Section {
+                        Button {
+                            onFinished()
+                        } label: {
+                            Text("Done").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
-                        .disabled(busy)
-                        .padding(.vertical, 4)
-                } footer: {
-                    Text("No email? Check your spam folder, or send a new code.")
-                }
-                Section {
-                    Button("Send a new code") { Task { await send() } }
-                        .disabled(busy)
-                    Button("Use a different email") {
-                        codeSent = false
-                        code = ""
-                        problem = nil
                     }
-                    .disabled(busy)
-                }
-            }
-            if !recovered, let problem {
-                Section {
-                    Text(problem).foregroundStyle(.red)
-                }
-            }
-            if !recovered {
-                Section {
-                    Button {
-                        Task {
-                            if codeSent { await confirm() } else { await send() }
+                } else if !codeSent {
+                    Section {
+                        Text(flow == .keep
+                            ? "Type your email. We'll send a 6-digit code. Your email is only for getting this account back: other drivers never see it."
+                            : "Type the email you linked to your account. We'll send a 6-digit code.")
+                        if let warning {
+                            Text(warning).foregroundStyle(.red)
                         }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if busy {
-                                ProgressView()
-                            } else {
-                                Text(codeSent ? "Confirm" : "Send code").font(.headline)
+                    }
+                    Section {
+                        TextField("Email", text: $email)
+                            .font(.title3)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.send)
+                            .onSubmit { Task { await send() } }
+                            .disabled(busy)
+                            .padding(.vertical, 4)
+                    }
+                } else {
+                    Section {
+                        Text("We sent a code to \(AccountEmail.shared.clean(input: email)). Type it here.")
+                        TextField("Code", text: $code)
+                            .font(.title.weight(.semibold).monospacedDigit())
+                            .textContentType(.oneTimeCode)
+                            .keyboardType(.numberPad)
+                            .onChange(of: code) { _, typed in
+                                let digits = AccountEmail.shared.cleanCode(input: typed)
+                                if digits != typed { code = digits }
                             }
-                            Spacer()
-                        }
-                        .padding(.vertical, 6)
+                            .disabled(busy)
+                            .padding(.vertical, 4)
+                    } footer: {
+                        Text("No email? Check your spam folder, or send a new code.")
                     }
-                    .disabled(busy || !ready)
+                    Section {
+                        Button("Send a new code") { Task { await send() } }
+                            .disabled(busy)
+                        Button("Use a different email") {
+                            codeSent = false
+                            code = ""
+                            problem = nil
+                        }
+                        .disabled(busy)
+                    }
+                }
+                if !recovered, let problem {
+                    Section {
+                        Text(problem).foregroundStyle(.red)
+                    }
+                }
+                if !recovered {
+                    Section {
+                        Button {
+                            Task {
+                                if codeSent { await confirm() } else { await send() }
+                            }
+                        } label: {
+                            HStack {
+                                Spacer()
+                                if busy {
+                                    ProgressView()
+                                } else {
+                                    Text(codeSent ? "Confirm" : "Send code").font(.headline)
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 6)
+                        }
+                        .disabled(busy || !ready)
+                    }
                 }
             }
+            .listRowBackground(Brand.surface)
         }
+        .onPaper()
         .navigationTitle(flow == .keep ? "Keep my account" : "Get your account back")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

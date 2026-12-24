@@ -43,12 +43,12 @@ class SuddenStopTest {
     @Test
     fun theCarsBehindAreWarned() {
         val ahead = state().suddenStopAhead!!
-        assertEquals("⚠️ Aisha stopped suddenly, 800 m ahead", ahead.text)
+        assertEquals("Aisha stopped suddenly, 800 m ahead", ahead.text)
         assertNull(state().slowAhead) // shown once, in red, not again in yellow
         assertNull(state(aishaAt = 500.0).suddenStopAhead) // behind you
         assertNull(state(stops = emptyList()).suddenStopAhead)
         assertNull(state().copy(myCarId = null).suddenStopAhead) // only watching
-        assertEquals("⚠️ Aisha stopped suddenly, just ahead", SuddenStopAhead(state().suddenStops[0], 20.0).text)
+        assertEquals("Aisha stopped suddenly, just ahead", SuddenStopAhead(state().suddenStops[0], 20.0).text)
     }
 
     @Test
@@ -66,7 +66,7 @@ class SuddenStopTest {
     @Test
     fun aMessageRoundTrips() {
         val text = SuddenStops.encode(1234.6)
-        assertEquals("⚠️ Stopped suddenly", SuddenStops.note(text))
+        assertEquals("Stopped suddenly", SuddenStops.note(text))
         assertEquals(SuddenStop("a", "Aisha", 1234.0, 5L), SuddenStops.decode("a", "Aisha", text, 5L))
         assertNull(SuddenStops.decode("a", "Aisha", "Need fuel", 5L))
         assertNull(SuddenStops.decode("", "Aisha", text, 5L))
@@ -97,8 +97,8 @@ class SuddenStopTest {
         second(0.0) // Aisha stops dead
         val ahead = b.state.value.suddenStopAhead
         assertEquals("a", ahead?.stop?.carId)
-        assertTrue(ahead!!.text.startsWith("⚠️ Aisha stopped suddenly"))
-        assertEquals("Aisha: ⚠️ Stopped suddenly", b.state.value.messages.first())
+        assertTrue(ahead!!.text.startsWith("Aisha stopped suddenly"))
+        assertEquals("Aisha: Stopped suddenly", b.state.value.messages.first())
         // A few seconds on, still stopped: still warned. Then she drives off and it goes.
         repeat(3) { second(0.0) }
         assertTrue(b.state.value.suddenStopAhead != null)
