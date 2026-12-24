@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -163,6 +164,29 @@ class CarAndLockScreenTest {
             lowest = maxOf(lowest, back / 200)
         }
         assertTrue(lowest < 0.25, "your car at $lowest below the middle")
+    }
+
+    @Test
+    fun theWholeConvoyFitsShortCarScreens() {
+        for (height in listOf(150.0, 196.0, 300.0, 600.0)) for (gap in listOf(100.0, 450.0, 850.0, 2_000.0, 8_000.0)) for (kmh in listOf(0.0, 60.0, 100.0)) {
+            val back = 1_000.0
+            val state = driving.copy(cars = listOf(Car("a", "Aisha", back + gap, kmh), Car("d", "Dev", back, kmh)))
+            val motion = MapMotion().also { it.viewHeight = height }
+            var frame = motion.frame(state, 0)
+            for (ms in 50L..15_000L step 50) frame = motion.frame(state, ms)
+            val camera = frame.camera!!
+            val tilt = camera.pitch * PI / 180
+            val point = 40_075_000 * cos(camera.center.lat * PI / 180) / 512 / 2.0.pow(camera.zoom)
+            // Where each car is on the screen, in points above the middle, as the tilted map draws it (this road runs straight east).
+            fun up(meters: Double): Double {
+                val ground = (route.pointAt(meters).lng - camera.center.lng) * 111_320 * cos(camera.center.lat * PI / 180) / point
+                val eye = height * 1.5
+                return eye * ground * cos(tilt) / (eye + ground * sin(tilt))
+            }
+            val seen = "screen $height, gap $gap, $kmh km/h, zoom ${camera.zoom}"
+            assertTrue(up(frame.meters.getValue("a")) < height / 2 - 20, "front car: $seen")
+            assertTrue(up(frame.meters.getValue("d")) > -height / 2 + 20, "back car: $seen")
+        }
     }
 
     @Test
