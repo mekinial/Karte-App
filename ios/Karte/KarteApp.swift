@@ -8,6 +8,7 @@ struct KarteApp: App {
     @StateObject private var router = Router()
 
     init() {
+        OfflineMaps.shared.load()
         MeetStore.shared.load(nowEpochMs: Int64(Date().timeIntervalSince1970 * 1000))
         // Signs in as a guest the first time, then loads shared meets.
         // The screenshot tests run with practice meets only, so they never make accounts in the real backend.

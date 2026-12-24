@@ -20,7 +20,9 @@ enum MapInk {
     static let kerb = "#E0342B"
 
     static func styleURL(dark: Bool) -> URL? {
-        Bundle.main.url(forResource: dark ? "karte-night" : "karte-day", withExtension: "json")
+        let name = dark ? "karte-night" : "karte-day"
+        // While a map is saved for offline, every map uses the tiles it was saved with (OfflineRoute in shared).
+        return OfflineMaps.pinnedStyle(name) ?? Bundle.main.url(forResource: name, withExtension: "json")
     }
 
     static func ui(_ hex: String) -> UIColor {

@@ -7,8 +7,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.util.Log
 import android.view.Surface
-import com.mekinial.karte.DARK_STYLE
-import com.mekinial.karte.LIGHT_STYLE
+import com.mekinial.karte.mapStyle
 import com.mekinial.karte.MapFrame
 import com.mekinial.karte.MapHolder
 import com.mekinial.karte.SpeedSignView
@@ -77,7 +76,7 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
             mapView.addOnDidFailLoadingMapListener { message -> fail("map style didn't load: $message") }
             mapView.getMapAsync { map ->
                 map.uiSettings.setAllGesturesEnabled(false) // no touch reaches this window
-                mapHolder.attach(map, if (dark) DARK_STYLE else LIGHT_STYLE)
+                mapHolder.attach(map, mapStyle(context, dark))
             }
             val mapFrame = MapFrame(shown.context, mapView)
             frame = mapFrame

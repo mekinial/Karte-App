@@ -134,6 +134,7 @@ object MeetStore {
     /** Forgets the name, car and meets kept from when you were last online (another account, or your data was deleted). */
     private fun forgetSaved() {
         SavedMeets.forget()
+        RoadCache.forget()
         savedUserId.value = null
         _meets.update { list -> list.filterNot { it.savedCopy } }
     }

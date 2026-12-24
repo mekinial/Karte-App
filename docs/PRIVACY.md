@@ -79,6 +79,9 @@ The app runs on these services, which handle data on our behalf:
 - **Speed cameras, petrol stations and rest stops:** when a convoy starts, the areas its route
   crosses (not your position) are sent to the public **Overpass API** (`overpass-api.de`, run by volunteers
   in Germany) to find what's mapped there in OpenStreetMap. Like any website, it also sees your internet address.
+- **Save map for offline:** if you tap it on a meet, the map along that route is loaded from the same places at
+  once and kept on your phone, with the route's speed limits, cameras and stops (asked for as described below).
+  "Remove" deletes the map; otherwise it goes about a month after the drive.
 - **Speed limits:** when a convoy starts, the shape of its route (not your position) is also sent to the
   public **Valhalla** server below, to look up the speed limits along it. Your speed is compared with them
   on your phone.

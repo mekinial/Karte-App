@@ -331,6 +331,7 @@ fun MeetDetailScreen(meetId: String, onBack: () -> Unit, onStartConvoy: (Meet) -
                 SectionLabel("Route · ${meet.routeSummary}")
                 RoutePreview(meet, height = 170.dp, modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)))
                 RouteTimeline(meet.meetingPoint.name, meet.stops.map { it.name }, meet.destination.name)
+                OfflineMapRow(meet)
                 OtherApps(
                     onWaze = { NavigationHandoff.openWaze(context, meet.meetingPoint.location) },
                     onMaps = { NavigationHandoff.openGoogleMaps(context, meet.meetingPoint.location) },

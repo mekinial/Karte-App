@@ -1,5 +1,6 @@
 package com.mekinial.karte
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -56,8 +57,11 @@ import kotlin.math.roundToInt
  * Before a public release: OpenFreeMap is free and asks for no key, but check its usage terms
  * for an app with many drivers (or host the tiles yourself), and keep the attribution visible.
  */
-internal const val LIGHT_STYLE = "asset://map/karte-day.json"
-internal const val DARK_STYLE = "asset://map/karte-night.json"
+internal fun mapStyle(context: Context, dark: Boolean): Style.Builder {
+    val name = if (dark) "karte-night" else "karte-day"
+    // While a map is saved for offline, every map uses the tiles it was saved with.
+    return Style.Builder().fromUri(OfflineMaps.pinnedStyle(context, name) ?: "asset://map/$name.json")
+}
 
 /** The map moves at most this often: 60 to 75 times a second on a 120 to 144 Hz screen, every refresh on 60 and 90 Hz ones. */
 private const val MIN_FRAME_NANOS = 10_500_000L
@@ -112,7 +116,7 @@ private fun RoadMapView(
     val frame = remember {
         val view = MapView(context).apply {
             onCreate(null)
-            getMapAsync { map -> holder.attach(map, if (dark) DARK_STYLE else LIGHT_STYLE) }
+            getMapAsync { map -> holder.attach(map, mapStyle(context, dark)) }
         }
         MapFrame(context, view).also { SpeedSignView(context).let { sign -> it.addView(sign); holder.sign = sign } }
     }
@@ -494,7 +498,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         Choreographer.getInstance().removeFrameCallback(frames)
     }
 
-    fun attach(map: MapLibreMap, styleUrl: String) {
+    fun attach(map: MapLibreMap, look: Style.Builder) {
         this.map = map
         map.uiSettings.isCompassEnabled = false // the camera turns with the convoy by itself
         map.uiSettings.setAttributionTintColor(0xFF8A9096.toInt()) // the map credit, in a quiet grey
@@ -504,7 +508,7 @@ internal class MapHolder(private val dark: Boolean, private val density: Float, 
         map.addOnCameraMoveStartedListener { reason ->
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) userMovedAt = SystemClock.elapsedRealtime()
         }
-        map.setStyle(Style.Builder().fromUri(styleUrl)) { loaded ->
+        map.setStyle(look) { loaded ->
             style = loaded
             labelsHidden = null
             togetherShown = null

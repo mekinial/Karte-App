@@ -299,6 +299,7 @@ struct MeetDetailView: View {
                     .listRowInsets(EdgeInsets())
                 RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
                     .padding(.vertical, 4)
+                OfflineMapRow(meet: meet)
                 // The same quiet link line as on the convoy screen, so it doesn't compete with the answers.
                 HStack(spacing: 16) {
                     Text("To the start:").foregroundStyle(.secondary)

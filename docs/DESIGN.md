@@ -179,6 +179,13 @@ Made for people who drive for fun:
   convoy's status. The next three are small pins on the map. A driver's "Need fuel" call names the first
   station both of you can still reach. Only places you can turn into (`RoadStops`): your side of a dual
   carriageway, and beside an expressway rather than on the street next to it. When unsure, it's left out.
+- **Save map for offline** (a meet's page, under its route). Only when the driver taps it: the map 1.2 km
+  either side of the route in full detail, day and night, plus the speed limits, cameras and stops
+  (`OfflineRoute`, `RoadCache`, `OfflineMaps` on each phone). Johor Bahru to Desaru is 13 MB, of which
+  half is lettering that's shared by every saved map. OpenFreeMap puts the week's version in each tile's
+  address, so while a map is saved every map keeps to that version, or next week the phone would look for
+  tiles it hasn't got. Deleted with "Remove", or a month after the drive. It works on Android Auto and
+  CarPlay too. Not without a signal: the other cars' positions, and new turn-by-turn directions.
 
 Map styles (Android): `app/src/main/assets/map/karte-day.json` and `karte-night.json`, made by
 `node tools/map-style/build-styles.mjs` from OpenFreeMap's "Liberty" style with our palettes: white

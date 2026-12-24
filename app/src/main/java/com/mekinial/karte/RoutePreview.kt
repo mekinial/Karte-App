@@ -84,7 +84,7 @@ fun RoutePreview(meet: Meet, height: Dp, modifier: Modifier = Modifier) {
             val pixelRatio = density.density
             val options = MapSnapshotter.Options((w / pixelRatio).toInt(), (h / pixelRatio).toInt())
                 .withPixelRatio(pixelRatio)
-                .withStyleBuilder(previewStyle(meet, dark, pixelRatio))
+                .withStyleBuilder(previewStyle(context, meet, dark, pixelRatio))
                 .withRegion(previewBounds(meet, w / pixelRatio, h / pixelRatio))
                 .withLogo(false)
             val snapshotter = MapSnapshotter(context, options)
@@ -140,11 +140,11 @@ private fun RouteSketch(meet: Meet, modifier: Modifier) {
     }
 }
 
-private fun previewStyle(meet: Meet, dark: Boolean, pixelRatio: Float): Style.Builder {
+private fun previewStyle(context: Context, meet: Meet, dark: Boolean, pixelRatio: Float): Style.Builder {
     val line = FeatureCollection.fromFeatures(
         listOf(Feature.fromGeometry(LineString.fromLngLats(meet.route.points.map { Point.fromLngLat(it.lng, it.lat) }))),
     )
-    val style = Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)
+    val style = mapStyle(context, dark)
         .withSource(GeoJsonSource("preview-route", line))
         .withSource(GeoJsonSource("preview-markers", markersGeoJson(meet.routeMarkers)))
         .withSource(GeoJsonSource("preview-bends", linesGeoJson(meet.route.bendLines)))
@@ -205,7 +205,7 @@ private fun LiveRouteMap(meet: Meet, dark: Boolean, modifier: Modifier) {
                 // The map credit stays (OpenStreetMap asks for it), tucked in the corner, off the route.
                 map.uiSettings.attributionGravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
                 map.uiSettings.setAttributionMargins(0, 0, (6 * resources.displayMetrics.density).toInt(), (6 * resources.displayMetrics.density).toInt())
-                map.setStyle(previewStyle(meet, dark, density)) { style ->
+                map.setStyle(previewStyle(context, meet, dark, density)) { style ->
                     // Only the route and its markers: place names would crowd a map this small.
                     style.layers.filter { it is SymbolLayer && !it.id.startsWith("preview-") }
                         .forEach { it.setProperties(PropertyFactory.visibility(Property.NONE)) }

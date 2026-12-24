@@ -34,9 +34,10 @@ Things to sort out before Karte is in the app stores. Checked 12 December 2026.
   credits stay visible (they do: the ⓘ on every map).
 - It has **no uptime promise** and can change or stop at any time. Keep a fallback ready: the same
   styles can be self-hosted from its weekly downloads, or another tile provider swapped in
-  (`LIGHT_STYLE` / `DARK_STYLE` in `RoadMap3D.kt`).
-- Don't add automatic bulk downloading of map tiles (for offline maps) without staying inside its
-  offline-download limits; its terms forbid other automated fetching.
+  (`mapStyle` in `RoadMap3D.kt`, `MapInk.styleURL` in `MapPieces.swift`).
+- "Save map for offline" stays inside its offline-download terms (read December 2026): started by the
+  driver each time, at most 3,000 tiles and 50 MB (`OfflineRoute`). Don't start one automatically, and
+  read the terms again before launch; they forbid other automated fetching.
 - Before the paid plans, email the OpenFreeMap maintainer about expected traffic, and consider
   sponsoring it.
 - The iPhone app uses the same OpenFreeMap tiles and styles, so all of the above applies to both phones.

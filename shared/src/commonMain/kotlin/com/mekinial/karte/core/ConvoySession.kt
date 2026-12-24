@@ -39,7 +39,6 @@ object ConvoySession {
     private val trip = TripRecorder { Clock.System.now().toEpochMilliseconds() }
     private val attendance = AttendanceTracker()
     /** What's known of the road for the last route asked about, filled in as the answers come. */
-    private class RoadFacts(val points: List<LatLng>, val cameras: List<SpeedCamera> = emptyList(), val roads: List<RoadSection> = emptyList(), val stops: List<RoadStop> = emptyList())
     @Volatile private var road: RoadFacts? = null
     @Volatile private var myFix: MyFix? = null
 
@@ -277,33 +276,58 @@ object ConvoySession {
      */
     private fun fetchRoad(route: Route) {
         if (road?.points == route.points) return
-        road = RoadFacts(route.points)
-        // One thread, so the two answers below never overwrite each other.
+        road = RoadCache.load(route.points, Clock.System.now().toEpochMilliseconds()) ?: RoadFacts(route.points)
+        if (road?.complete == true) return // asked in the last two weeks, or saved for offline
+        // One thread, so the two answers never overwrite each other.
         sharedScope.launch(Dispatchers.Default.limitedParallelism(1)) {
-            var roads: List<RoadSection>? = null
-            var places: String? = null
-            // Which stops can be reached depends on the road, so they're worked out again when it's known.
-            fun show() {
-                if (road?.points != route.points) return // another route since
-                road = RoadFacts(
-                    route.points,
-                    cameras = places?.let { SpeedCameras.parse(it, route) }.orEmpty(),
-                    roads = roads.orEmpty(),
-                    stops = places?.let { RoadStops.parse(it, route, roads.orEmpty()) }.orEmpty(),
-                )
-                _state.value = withRoad(_state.value)
-            }
             for (wait in ROAD_TRIES_MS) {
                 delay(wait)
-                if (road?.points != route.points) return@launch
-                // At the same time: one slow server doesn't hold up the other's answer.
-                coroutineScope {
-                    if (roads == null) launch { RoadSections.fetch(route)?.let { roads = it; show() } }
-                    if (places == null) launch { RoadPlaces.fetch(route)?.let { places = it; show() } }
+                val known = road?.takeIf { it.points == route.points } ?: return@launch // another route since
+                val now = askForRoad(known) {
+                    if (road?.points == route.points) {
+                        road = it
+                        _state.value = withRoad(_state.value)
+                    }
                 }
-                if (roads != null && places != null) return@launch
+                if (now.complete) return@launch
             }
         }
+    }
+
+    /**
+     * Asks for what isn't in [known] yet, both servers at the same time: one that's slow doesn't hold up
+     * the other's answer. Each answer is kept on the phone and passed to [onAnswer] with the rest.
+     */
+    private suspend fun askForRoad(known: RoadFacts, onAnswer: (RoadFacts) -> Unit = {}): RoadFacts {
+        val route = Route(known.points)
+        var facts = known
+        fun show(roads: List<RoadSection>?, places: String?) {
+            // Which stops can be reached depends on the road, so they're worked out again when it's known.
+            facts = RoadFacts(
+                route.points, roads,
+                cameras = places?.let { SpeedCameras.parse(it, route) } ?: facts.cameras,
+                stops = places?.let { RoadStops.parse(it, route, roads.orEmpty()) } ?: facts.stops,
+                places = places,
+            )
+            // Stops picked without knowing the road are only good for now: they're asked for again next time.
+            val sure = if (roads == null) RoadFacts(route.points, null, facts.cameras, null) else facts
+            RoadCache.save(sure, Clock.System.now().toEpochMilliseconds())
+            onAnswer(facts)
+        }
+        coroutineScope {
+            if (known.roads == null) launch { RoadSections.fetch(route)?.let { show(it, facts.places) } }
+            if (known.places == null) launch { RoadPlaces.fetch(route)?.takeIf { RoadStops.parse(it, route, emptyList()) != null }?.let { show(facts.roads, it) } }
+        }
+        return facts
+    }
+
+    /**
+     * For "Save map for offline": the speed limits, cameras and stops along [route] are kept on this phone
+     * too. False when a server didn't answer; the convoy then asks again when it starts.
+     */
+    suspend fun keepRoad(route: Route): Boolean = withContext(Dispatchers.Default.limitedParallelism(1)) {
+        val known = RoadCache.load(route.points, Clock.System.now().toEpochMilliseconds()) ?: RoadFacts(route.points)
+        known.complete || askForRoad(known).complete
     }
 
     /** Adds what only this phone knows: the road along the route, and your own GPS. */

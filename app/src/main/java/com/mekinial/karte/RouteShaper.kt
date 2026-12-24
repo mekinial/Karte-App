@@ -208,7 +208,7 @@ private fun ShapingMap(
                     true
                 }
                 m.setStyle(
-                    Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)
+                    mapStyle(context, dark)
                         .withSource(GeoJsonSource(LINE_SOURCE))
                         .withSource(GeoJsonSource(MARKERS_SOURCE))
                         .withSource(GeoJsonSource(VIA_SOURCE))
