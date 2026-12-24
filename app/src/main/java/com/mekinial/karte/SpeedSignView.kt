@@ -126,9 +126,9 @@ internal class SpeedSignView(context: Context, private val size: Float = 1f, pri
     private companion object {
         const val INK = 0xFF121B17.toInt()
         const val IVORY = 0xFFF0F1EA.toInt()
-        const val EDGE = 12f
-        const val ICON = 18f
-        const val BESIDE = 6f
+        const val EDGE = 9f
+        const val ICON = 16f
+        const val BESIDE = 4f
         const val BETWEEN = 14f
         const val OVER = 0xFFC62828.toInt()
         const val RING = 0xFFD32F2F.toInt()

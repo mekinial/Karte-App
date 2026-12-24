@@ -175,7 +175,13 @@ private val KarteShapes = Shapes(
 fun KarteTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     androidx.compose.runtime.CompositionLocalProvider(LocalSignals provides if (dark) DarkSignals else LightSignals) {
-        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = KarteType, shapes = KarteShapes, content = content)
+        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = KarteType, shapes = KarteShapes) {
+            // Without this, text outside a Surface or Scaffold is black, at night too.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                content = content,
+            )
+        }
     }
 }
 

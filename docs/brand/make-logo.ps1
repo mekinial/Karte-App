@@ -1,19 +1,26 @@
 # Draws the Karte logo and writes every copy of it, so they always match:
-#   docs/brand/logo.svg                                         (master, 108-unit grid)
-#   app/src/main/res/drawable/ic_launcher_foreground.xml        (Android icon)
+#   docs/brand/logo.svg                                            (master, 108-unit grid)
+#   app/src/main/res/drawable/ic_launcher_foreground.xml, ic_launcher_background.xml  (Android icon)
+#   app/src/main/res/drawable/ic_stat_karte.xml                    (Android notification and widget)
 #   ios/Karte/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png  (iPhone icon)
 #   ios/Karte/Assets.xcassets/Logo.imageset/Logo.png               (iPhone welcome screen)
-# The picture: a road in perspective winding away into the distance, two cars together ahead,
-# a third (amber) closer to you and catching up. Run from the repo folder:
+# The picture: a K whose leg is a road coming towards you, in ivory on deep pine. The road's three
+# dashes are the convoy: three cars in line. Run from the repo folder:
 #   powershell -File docs/brand/make-logo.ps1
 Add-Type -AssemblyName System.Drawing
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
+$ivory = '#EDE8D8'; $pineTop = '#1F4D37'; $pineBottom = '#122F21'
 
-# The road's centre: two curves from the bottom (near) to the top (far).
+# The road's centre: two curves, from the far end (top right) round the stem to the front (bottom right).
 $curves = @(
-    @(@(52, 122), @(52, 86), @(82, 80), @(75, 58)),
-    @(@(75, 58), @(68, 40), @(36, 44), @(46, 20))
+    @(@(76.5, 15), @(75, 40), @(45, 34), @(47.5, 54)),
+    @(@(47.5, 54), @(50, 74), @(79, 74), @(84, 122))
 )
+# The stem: left, top, right, bottom.
+$stem = @(27, 23, 39, 85)
+# The dashes, as steps along the road.
+$dashSteps = @(@(44, 49), @(54, 60), @(66, 73))
+
 function Bez($c, $t) {
     $u = 1 - $t
     $a = $u * $u * $u; $b = 3 * $t * $u * $u; $d = 3 * $t * $t * $u; $e = $t * $t * $t
@@ -23,14 +30,13 @@ $pts = @()
 $n = 40
 foreach ($c in $curves) { for ($i = 0; $i -le $n; $i++) { if ($pts.Count -gt 0 -and $i -eq 0) { continue }; $pts += , (Bez $c ($i / $n)) } }
 $count = $pts.Count
-# Width shrinks with distance: 36 units at the front, 3 at the horizon.
-function W($i) { 36 - 33 * [math]::Pow($i / ($count - 1), 0.7) }
+# Width grows as the road comes closer: 5 units far away, 30 at the front.
+function W($i) { 5 + 25 * [math]::Pow($i / ($count - 1), 1.7) }
 function Normal($i) {
     $a = $pts[[math]::Max($i - 1, 0)]; $b = $pts[[math]::Min($i + 1, $count - 1)]
     $dx = $b[0] - $a[0]; $dy = $b[1] - $a[1]; $len = [math]::Sqrt($dx * $dx + $dy * $dy)
     @((-$dy / $len), ($dx / $len))
 }
-function F($v) { ([math]::Round($v, 2)).ToString($inv) }
 function Ribbon($from, $to, $scale) {
     $left = @(); $right = @()
     for ($i = $from; $i -le $to; $i++) {
@@ -39,68 +45,71 @@ function Ribbon($from, $to, $scale) {
         $right += , @(($pts[$i][0] - $nv[0] * $w), ($pts[$i][1] - $nv[1] * $w))
     }
     [array]::Reverse($right)
-    $all = $left + $right
-    "M" + (($all | ForEach-Object { (F $_[0]) + "," + (F $_[1]) }) -join " L") + " Z"
+    , ($left + $right)
 }
-$edge = Ribbon 0 ($count - 1) 1.18
-$road = Ribbon 0 ($count - 1) 1.0
-# Centre line: dashes that get shorter with distance.
-$dashes = @()
-$i = 2
-while ($i -lt $count - 6) {
-    $len = [math]::Max([int](5 * (1 - $i / $count)) + 1, 2)
-    $dashes += Ribbon $i ([math]::Min($i + $len, $count - 1)) 0.09
-    $i += $len * 2
-}
-# Cars: [index along the road, colour]. Size follows the road width there.
-$cars = @(@(64, '#FFFFFF'), @(55, '#FFFFFF'), @(22, '#F2A516'))
-function Circle($x, $y, $r) { "M$(F ($x - $r)),$(F $y) a$(F $r),$(F $r) 0 1,0 $(F (2*$r)),0 a$(F $r),$(F $r) 0 1,0 $(F (-2*$r)),0 Z" }
-$carShapes = $cars | ForEach-Object { $p = $pts[$_[0]]; @{ d = (Circle $p[0] $p[1] ((W $_[0]) * 0.26)); fill = $_[1] } }
+$stemShape = @(@($stem[0], $stem[1]), @($stem[2], $stem[1]), @($stem[2], $stem[3]), @($stem[0], $stem[3]))
+# The far end is cut level with the top of the stem.
+$road = @(Ribbon 0 ($count - 1) 1.0 | ForEach-Object { $_ } | ForEach-Object { , @($_[0], [math]::Max($_[1], $stem[1])) })
+$dashes = $dashSteps | ForEach-Object { , (Ribbon $_[0] $_[1] 0.13) }
 
-$bg = '#111417'; $edgeC = '#0B3D1E'; $roadC = '#1E9E4F'; $dashC = '#BFF2D1'
+function F($v) { ([math]::Round($v, 2)).ToString($inv) }
+# One outline as path data, scaled by $k and moved; nothing goes below $floor.
+function D($shape, $k = 1, $ox = 0, $oy = 0, $floor = 1e9) {
+    "M" + (($shape | ForEach-Object { (F ($_[0] * $k + $ox)) + "," + (F ([math]::Min($_[1] * $k + $oy, $floor))) }) -join " L") + "Z"
+}
+# The dashes are holes in the road (even-odd), so the mark also works in a single colour.
+$roadPath = (@(D $road) + ($dashes | ForEach-Object { D $_ })) -join " "
+$stemPath = D $stemShape
+$utf8 = New-Object System.Text.UTF8Encoding $false
+function Save($path, $lines) { [System.IO.File]::WriteAllText((Join-Path (Get-Location) $path), (($lines -join "`n") + "`n"), $utf8) }
+$note = 'Generated by docs/brand/make-logo.ps1: edit that, not this.'
 
 # 1. SVG master
-$svg = @("<!-- Karte logo. Generated by docs/brand/make-logo.ps1: edit that, not this. -->",
+Save 'docs/brand/logo.svg' @("<!-- Karte logo. $note -->",
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1024" height="1024">',
-    "  <rect width=`"108`" height=`"108`" fill=`"$bg`"/>",
-    "  <path d=`"$edge`" fill=`"$edgeC`"/>", "  <path d=`"$road`" fill=`"$roadC`"/>")
-$svg += $dashes | ForEach-Object { "  <path d=`"$_`" fill=`"$dashC`"/>" }
-$svg += $carShapes | ForEach-Object { "  <path d=`"$($_.d)`" fill=`"$($_.fill)`" stroke=`"$bg`" stroke-width=`"0.8`"/>" }
-$svg += '</svg>'
-Set-Content -Encoding utf8 docs/brand/logo.svg ($svg -join "`n")
+    "  <defs><linearGradient id=`"pine`" x1=`"0`" y1=`"0`" x2=`"0`" y2=`"1`"><stop offset=`"0`" stop-color=`"$pineTop`"/><stop offset=`"1`" stop-color=`"$pineBottom`"/></linearGradient></defs>",
+    '  <rect width="108" height="108" fill="url(#pine)"/>',
+    "  <path d=`"$stemPath`" fill=`"$ivory`"/>",
+    "  <path d=`"$roadPath`" fill=`"$ivory`" fill-rule=`"evenodd`"/>", '</svg>')
 
-# 2. Android adaptive icon foreground: same drawing, shrunk into the 66-unit safe zone.
-$xml = @('<?xml version="1.0" encoding="utf-8"?>',
-    '<!-- Karte icon. Generated by docs/brand/make-logo.ps1 from the same shapes as docs/brand/logo.svg. -->',
+# 2. Android adaptive icon: the same drawing, the K inside the 66-unit safe zone and the road running off the edge.
+Save 'app/src/main/res/drawable/ic_launcher_foreground.xml' @('<?xml version="1.0" encoding="utf-8"?>',
+    "<!-- Karte icon. $note -->",
     '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
     '    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">',
-    '    <group android:scaleX="0.8" android:scaleY="0.8" android:pivotX="56" android:pivotY="62" android:translateX="-6">',
-    "        <path android:fillColor=`"$edgeC`" android:pathData=`"$edge`" />",
-    "        <path android:fillColor=`"$roadC`" android:pathData=`"$road`" />")
-$xml += $dashes | ForEach-Object { "        <path android:fillColor=`"$dashC`" android:pathData=`"$_`" />" }
-$xml += $carShapes | ForEach-Object { "        <path android:fillColor=`"$($_.fill)`" android:strokeColor=`"$bg`" android:strokeWidth=`"0.8`" android:pathData=`"$($_.d)`" />" }
-$xml += '    </group>', '</vector>'
-Set-Content -Encoding utf8 app/src/main/res/drawable/ic_launcher_foreground.xml ($xml -join "`n")
+    '    <group android:scaleX="0.75" android:scaleY="0.75" android:pivotX="54" android:pivotY="54" android:translateY="1">',
+    "        <path android:fillColor=`"$ivory`" android:pathData=`"$stemPath`" />",
+    "        <path android:fillColor=`"$ivory`" android:fillType=`"evenOdd`" android:pathData=`"$roadPath`" />",
+    '    </group>', '</vector>')
+Save 'app/src/main/res/drawable/ic_launcher_background.xml' @('<?xml version="1.0" encoding="utf-8"?>',
+    "<!-- Behind the Karte icon. $note -->",
+    '<shape xmlns:android="http://schemas.android.com/apk/res/android">',
+    "    <gradient android:angle=`"270`" android:startColor=`"$pineTop`" android:endColor=`"$pineBottom`" />", '</shape>')
 
-# 3. iPhone icon, 1024 px, drawn with the same polygons.
-$size = 1024; $k = $size / 108 * 0.95; $ox = $size / 2 - 58 * $k; $oy = $size / 2 - 62 * $k
-$bmp = New-Object System.Drawing.Bitmap $size, $size
-$g = [System.Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'
-$g.Clear([System.Drawing.ColorTranslator]::FromHtml($bg))
-function FillD($d, $color) {
-    $nums = [regex]::Matches(($d -replace '^M', '' -replace ' Z$', ''), '-?[\d.]+') | ForEach-Object { [double]::Parse($_.Value, $inv) }
-    $poly = @(); for ($j = 0; $j -lt $nums.Count; $j += 2) { $poly += New-Object System.Drawing.PointF ([single]($ox + $nums[$j] * $k)), ([single]($oy + $nums[$j + 1] * $k)) }
-    $g.FillPolygon((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($color))), $poly)
+# 3. Notifications and the widget: the K alone in white, the road cut level with the stem.
+$k = 20 / 62; $ox = 12 - 57 * $k; $oy = 2 - 23 * $k
+$small = (@(D $road $k $ox $oy 22) + ($dashes[0..1] | ForEach-Object { D $_ $k $ox $oy 22 })) -join " "
+Save 'app/src/main/res/drawable/ic_stat_karte.xml' @('<?xml version="1.0" encoding="utf-8"?>',
+    "<!-- The Karte mark in one colour, as Android requires for notifications. $note -->",
+    '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
+    '    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">',
+    "    <path android:fillColor=`"#FFFFFFFF`" android:pathData=`"$(D $stemShape $k $ox $oy)`" />",
+    "    <path android:fillColor=`"#FFFFFFFF`" android:fillType=`"evenOdd`" android:pathData=`"$small`" />", '</vector>')
+
+# 4. iPhone icon and welcome screen, 1024 px, drawn with the same outlines.
+$size = 1024; $k = $size / 108
+$bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
+$html = [System.Drawing.ColorTranslator]
+$all = New-Object System.Drawing.Rectangle 0, 0, $size, $size
+$g.FillRectangle((New-Object System.Drawing.Drawing2D.LinearGradientBrush $all, $html::FromHtml($pineTop), $html::FromHtml($pineBottom), 90), $all)
+$mark = New-Object System.Drawing.Drawing2D.GraphicsPath ([System.Drawing.Drawing2D.FillMode]::Alternate)
+foreach ($shape in (@(, $stemShape) + @(, $road) + $dashes)) {
+    $mark.StartFigure()
+    $mark.AddPolygon([System.Drawing.PointF[]]($shape | ForEach-Object { New-Object System.Drawing.PointF ([single]($_[0] * $k)), ([single]($_[1] * $k)) }))
 }
-FillD $edge $edgeC; FillD $road $roadC
-$dashes | ForEach-Object { FillD $_ $dashC }
-foreach ($c in $cars) {
-    $p = $pts[$c[0]]; $r = (W $c[0]) * 0.26 * $k; $x = $ox + $p[0] * $k; $y = $oy + $p[1] * $k
-    $ring = 0.8 * $k
-    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($bg))), [single]($x - $r - $ring / 2), [single]($y - $r - $ring / 2), [single](2 * $r + $ring), [single](2 * $r + $ring))
-    $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($c[1]))), [single]($x - $r), [single]($y - $r), [single](2 * $r), [single](2 * $r))
+$g.FillPath((New-Object System.Drawing.SolidBrush $html::FromHtml($ivory)), $mark)
+foreach ($file in 'AppIcon.appiconset/AppIcon-1024.png', 'Logo.imageset/Logo.png') {
+    $bmp.Save((Join-Path (Get-Location) "ios/Karte/Assets.xcassets/$file"), [System.Drawing.Imaging.ImageFormat]::Png)
 }
-$bmp.Save((Join-Path (Get-Location) 'ios/Karte/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-# The same picture for the iPhone welcome screen.
-$bmp.Save((Join-Path (Get-Location) 'ios/Karte/Assets.xcassets/Logo.imageset/Logo.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 "Logo written: $count road points, $($dashes.Count) dashes"

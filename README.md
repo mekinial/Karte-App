@@ -80,6 +80,8 @@ Meets, RSVPs and live convoys run on Supabase (`docs/BACKEND.md`). Each phone si
 
 ## Licence
 
+Titles are set in Instrument Sans (SIL Open Font License 1.1, `docs/licences/InstrumentSans-OFL.txt`). Android's icons `ic_k_*` are from Google's Material Symbols (Apache License 2.0), except the police light and the accident star.
+
 Karte is free software under the **GNU Affero General Public License v3.0** (see `LICENSE`). You may use, change and share it, but if you run a changed version as a service for others, you must publish your changes under the same licence.
 
 The Supabase address and key in `shared/.../core/Cloud.kt` are the project's *publishable* key, which ships inside the app by design. The data is protected by the database's access rules (`supabase/`), not by keeping that key secret.

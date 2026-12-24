@@ -30,7 +30,6 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(ok, "The app's Keychain check said: \(said.exists ? said.label : "nothing")")
     }
 
-    /// What a new driver sees the first time they open Karte.
     /// Every icon Karte draws (KarteIcon in shared) is one this iOS has: a missing one would just be blank.
     func testIconsExist() {
         for symbol in ["mappin", "flag.checkered", "car.fill", "lock.fill", "fuelpump.fill", "cup.and.saucer.fill", "parkingsign", "clock.fill",
@@ -39,6 +38,7 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// What a new driver sees the first time they open Karte.
     func testWelcomeScreen() {
         app.launchEnvironment["KARTE_SHOW_WELCOME"] = "1"
         app.launch()
