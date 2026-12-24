@@ -131,7 +131,7 @@ struct RecapShare: View {
                     Text("Trip recap").font(Brand.title(17))
                     Text("A picture of the drive to post or send to the group.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Brand.quietText)
                         .fixedSize(horizontal: false, vertical: true)
                     if let picture {
                         ShareLink(

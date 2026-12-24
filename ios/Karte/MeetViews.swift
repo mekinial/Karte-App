@@ -63,7 +63,7 @@ struct MeetListView: View {
                             Text(MeetLinks.shared.EMPTY_TITLE).font(Brand.title(17))
                             Text(MeetLinks.shared.EMPTY_TEXT)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Brand.quietText)
                         }
                         .padding(.vertical, 4)
                     }
@@ -78,7 +78,7 @@ struct MeetListView: View {
                         NavigationLink(value: Screen.pastDrives) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Past drives").font(Brand.title(17))
-                                Text("Who came on meets you organised").font(.subheadline).foregroundStyle(.secondary)
+                                Text("Who came on meets you organised").font(.subheadline).foregroundStyle(Brand.quietText)
                             }
                             .padding(.vertical, 4)
                         }
@@ -118,7 +118,7 @@ private struct RunningConvoyRow: View {
                 .background(Brand.together, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text("Convoy running").font(Brand.title(17))
-                Text("\(title) · \(detail)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text("\(title) · \(detail)").font(.subheadline).foregroundStyle(Brand.quietText).lineLimit(1)
             }
             Spacer()
             Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
@@ -146,9 +146,9 @@ private struct AccountRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.me.name).font(.subheadline.weight(.semibold))
                 Text(account.me.car.isEmpty ? "no car set" : account.me.car)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Brand.quietText)
                 if let status {
-                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Color.secondary : Brand.redText)
+                    Text(status).font(.caption).foregroundStyle(account.notice == nil ? Brand.quietText : Brand.redText)
                 }
             }
             Spacer()
@@ -279,11 +279,11 @@ struct MeetDetailView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(meet.title).font(Brand.title(21, .title3))
                             Text("\(Date(timeIntervalSince1970: TimeInterval(meet.startsAtEpochMs) / 1000).formatted(date: .omitted, time: .shortened)) · organised by \(meet.organiser)")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(Brand.quietText)
                         }
                     }
                     if MeetStore.shared.invitedLabel(meet: meet) != nil { InvitedPill(meet: meet) }
-                    if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
+                    if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(Brand.quietText) }
                     if meet.demo {
                         // The amber pill, as on Android: amber means "watch out", here that it isn't real.
                         Pill(text: "Practice meet: only on this phone, and its convoy is simulated", fill: Brand.warningSurface, ink: Brand.onWarning)
@@ -313,7 +313,7 @@ struct MeetDetailView: View {
                     OfflineMapRow(meet: meet)
                     // The same quiet link line as on the convoy screen, so it doesn't compete with the answers.
                     HStack(spacing: 16) {
-                        Text("To the start:").foregroundStyle(.secondary)
+                        Text("To the start:").foregroundStyle(Brand.quietText)
                         Button { openURL(NavigationHandoff.waze(to: meet.meetingPoint.location)) } label: {
                             Label("Waze", systemImage: "arrow.up.right")
                         }
@@ -333,13 +333,13 @@ struct MeetDetailView: View {
                             Initials(name: r.driver)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(r.driver == meet.organiser ? "\(r.driver) · organiser" : r.driver).font(.subheadline.weight(.semibold))
-                                if !r.car.isEmpty { Text(r.car).font(.caption).foregroundStyle(.secondary) }
+                                if !r.car.isEmpty { Text(r.car).font(.caption).foregroundStyle(Brand.quietText) }
                             }
                         }
                     }
                     if !meet.maybe.isEmpty {
                         Text("Maybe: " + meet.maybe.map(\.driver).joined(separator: ", "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Brand.quietText)
                     }
                 }
                 Section {
@@ -399,7 +399,7 @@ struct MeetDetailView: View {
                 VStack(spacing: 16) {
                     InviteQRView(link: meet.inviteLink).frame(maxWidth: 280)
                     Text("Drivers scan this with their camera to open the meet.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.subheadline).foregroundStyle(Brand.quietText).multilineTextAlignment(.center)
                 }
                 .padding(24)
                 .navigationTitle("Scan to open this meet")
@@ -472,7 +472,7 @@ private struct MeetRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(meet.title).font(Brand.title(17))
                     Text("\(time) · \(meet.meetingPoint.name) → \(meet.destination.name)")
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        .font(.subheadline).foregroundStyle(Brand.quietText).lineLimit(2)
                     HStack(spacing: 6) {
                         InvitedPill(meet: meet)
                         if mine == .going { Pill(text: "You're going", fill: Brand.togetherPill, ink: .white) }

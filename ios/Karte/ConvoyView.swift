@@ -91,9 +91,13 @@ struct ConvoyView: View {
                 }
             }
         }
+        // The strip behind the title bar, over the map. Not .toolbarBackground: that rebuilds the bar without
+        // Karte's title font, here and on every screen opened afterwards.
+        .overlay(alignment: .top) {
+            Rectangle().fill(Brand.hairline).frame(height: 0.5).background(.bar)
+        }
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             if !state.isEnded {
                 // Never one tap: the organiser ends it for everyone, anyone else leaves. Both ask first.
@@ -534,6 +538,7 @@ private struct QuickCallButton: View {
                     .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, -12) // four in a row: "Roadworks" needs nearly the whole width
         }
         .buttonStyle(MainButtonStyle(fill: sent ? Brand.together : Brand.quiet, ink: sent ? .white : Brand.ink))
         .accessibilityLabel(sent ? "\(title), sent" : title)

@@ -35,7 +35,7 @@ struct KeepAccountSection: View {
             }
             if AccountLink.shared.convoyBlocksSwitch() {
                 Text("Already have an account? End or leave the convoy first.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Brand.quietText)
                     .padding(.vertical, 6)
             } else {
                 NavigationLink {
@@ -74,7 +74,7 @@ struct SignOutOtherPhonesButton: View {
         }
         .disabled(busy)
         if let result {
-            Text(result).font(.subheadline).foregroundStyle(.secondary)
+            Text(result).font(.subheadline).foregroundStyle(Brand.quietText)
         }
     }
 

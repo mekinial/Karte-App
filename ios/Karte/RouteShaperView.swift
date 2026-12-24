@@ -78,7 +78,7 @@ struct RouteShaperView: View {
         } else {
             Text(RouteShaping.shared.PICK_PLACES_FIRST)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.quietText)
         }
     }
 

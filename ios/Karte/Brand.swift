@@ -222,7 +222,7 @@ struct RouteTimeline: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(first ? "MEET AT" : last ? "FINISH" : "STOP")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Brand.quietText)
                         Text(name).lineLimit(1)
                     }
                     .offset(y: -3)

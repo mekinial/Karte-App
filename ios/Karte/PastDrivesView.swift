@@ -15,7 +15,7 @@ struct PastDrivesView: View {
                 Section {
                     Text("Who came on meets you organised")
                         .font(.body)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Brand.quietText)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
@@ -26,7 +26,7 @@ struct PastDrivesView: View {
                                 Text("No past drives yet").font(.headline)
                                 Text("Once a meet you organise has started, it shows here with who drove and who reached the finish.")
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Brand.quietText)
                             }
                             .padding(.vertical, 4)
                         }
@@ -75,7 +75,7 @@ struct PastDrivesView: View {
                     }
                 }
                 HStack {
-                    Text(drive.detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(drive.detail).font(.subheadline).foregroundStyle(Brand.quietText)
                     Spacer()
                     if drive.hasPeople {
                         Text(expanded ? "Hide" : "Who")
@@ -121,7 +121,7 @@ struct PastDrivesView: View {
             // The same "MON 14 DEC 2026" as Android, from the shared code.
             Text(drive.dateText)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Brand.quietText)
             Text(drive.title).font(Brand.title(17)).lineLimit(2)
         }
     }
@@ -156,7 +156,7 @@ private struct SectionLabel: View {
     var body: some View {
         Text(text.uppercased())
             .font(.caption.weight(.bold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Brand.quietText)
             .padding(.top, 4)
             .accessibilityAddTraits(.isHeader)
     }
@@ -174,11 +174,11 @@ private struct PersonRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.body.weight(.medium))
                 if !car.isEmpty {
-                    Text(car).font(.caption).foregroundStyle(.secondary)
+                    Text(car).font(.caption).foregroundStyle(Brand.quietText)
                 }
             }
             Spacer()
-            Text(note).font(.caption).foregroundStyle(.secondary)
+            Text(note).font(.caption).foregroundStyle(Brand.quietText)
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)

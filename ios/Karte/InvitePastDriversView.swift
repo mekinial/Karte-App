@@ -21,7 +21,7 @@ struct InvitePastDriversRow: View {
             }
             .disabled(sending)
             if let result {
-                Text(result).font(.subheadline).foregroundStyle(.secondary)
+                Text(result).font(.subheadline).foregroundStyle(Brand.quietText)
             }
         }
     }

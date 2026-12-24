@@ -431,9 +431,9 @@ private struct RouteSketch: View {
                 let y: Double = top + (box.ne.latitude - point.latitude) * scale
                 return CGPoint(x: x, y: y)
             })
-            context.stroke(path, with: .color(Brand.together), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(Brand.accent), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
         }
-        .background(Color(uiColor: .secondarySystemFill))
+        .background(Brand.quiet)
     }
 }
 

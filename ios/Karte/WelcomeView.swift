@@ -82,7 +82,7 @@ struct WelcomeView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Brand.title(17))
-                Text(body).font(.subheadline).foregroundStyle(.secondary)
+                Text(body).font(.subheadline).foregroundStyle(Brand.quietText)
             }
         }
     }

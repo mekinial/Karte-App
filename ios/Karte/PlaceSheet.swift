@@ -74,7 +74,7 @@ struct PlaceSheet: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).foregroundStyle(Color.primary)
-                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.secondary) }
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Brand.quietText) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -117,9 +117,9 @@ struct PlaceField: View {
         Button { choosing = true } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.caption).foregroundStyle(Color.secondary)
+                    Text(label).font(.caption).foregroundStyle(Brand.quietText)
                     Text(chosen?.name ?? (optional ? "None" : "Choose a place"))
-                        .foregroundStyle(chosen == nil ? Color.secondary : Color.primary)
+                        .foregroundStyle(chosen == nil ? Brand.quietText : Color.primary)
                 }
                 Spacer()
                 Text(chosen == nil ? "Choose" : "Change").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
