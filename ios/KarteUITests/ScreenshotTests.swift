@@ -1,4 +1,5 @@
 import CoreLocation
+import UIKit
 import XCTest
 
 /// Walks through the main iPhone screens with the practice meets and saves a screenshot of each.
