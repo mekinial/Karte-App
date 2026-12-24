@@ -38,7 +38,7 @@ final class SpeedSignView: UIView {
         let pill = CGRect(x: disc / 2, y: middle - Self.pill.height / 2, width: Self.pill.width, height: Self.pill.height)
         let centre = disc + (pill.maxX - disc) / 2 - 1
         shadowed(context) {
-            MapInk.ui(sign.isOver ? "#C62828" : "#111417").setFill()
+            MapInk.ui(sign.isOver ? "#C62828" : "#121B17").setFill()
             UIBezierPath(roundedRect: pill, cornerRadius: pill.height / 2).fill()
         }
         draw("\(sign.speedKmh)", at: CGPoint(x: centre, y: middle - 5), size: 21, color: .white)
@@ -51,7 +51,7 @@ final class SpeedSignView: UIView {
         }
         UIColor.white.setFill()
         UIBezierPath(ovalIn: circle.insetBy(dx: 6, dy: 6)).fill()
-        draw("\(sign.limitKmh)", at: CGPoint(x: middle, y: middle), size: sign.limitKmh >= 100 ? 19 : 23, color: MapInk.ui("#111417"))
+        draw("\(sign.limitKmh)", at: CGPoint(x: middle, y: middle), size: sign.limitKmh >= 100 ? 19 : 23, color: MapInk.ui("#121B17"))
     }
 
     private func shadowed(_ context: CGContext, _ fill: () -> Void) {

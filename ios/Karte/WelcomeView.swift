@@ -17,27 +17,29 @@ struct WelcomeView: View {
                 Image("Logo")
                     .resizable()
                     .frame(width: 88, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .clipShape(Brand.panel)
                     .accessibilityHidden(true)
-                Text("Karte").font(.largeTitle.bold())
-                Text("Drive together. Nobody lost.").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Karte").font(Brand.title(38, .largeTitle))
+                Text("Drive together. Nobody lost.").font(.title3).foregroundStyle(Brand.quietText)
 
                 VStack(alignment: .leading, spacing: 14) {
-                    point("📍", "Plan a meet", "Meeting point, stops and finish. Friends answer Going, Maybe or Can't.")
-                    point("🚗", "See the whole convoy", "Every car on one map, and a warning the moment someone falls behind.")
-                    point("🔒", "Private", "No sign-up. Your location goes only to your convoy, and is never stored.")
+                    point(.pin, "Plan a meet", "Meeting point, stops and finish. Friends answer Going, Maybe or Can't.")
+                    point(.car, "See the whole convoy", "Every car on one map, and a warning the moment someone falls behind.")
+                    point(.lock, "Private", "No sign-up. Your location goes only to your convoy, and is never stored.")
                 }
                 .padding(.vertical, 8)
 
-                Text("What should other drivers call you?").font(.headline)
+                Text("What should other drivers call you?").font(Brand.title(17))
                 TextField("Your name", text: $name)
                     .textContentType(.givenName)
                     .focused($focused)
                     .padding(14)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Brand.surface, in: Brand.control)
+                    .overlay { Brand.control.strokeBorder(Brand.outline, lineWidth: 1) }
                 TextField("Your car (optional)", text: $car)
                     .padding(14)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Brand.surface, in: Brand.control)
+                    .overlay { Brand.control.strokeBorder(Brand.outline, lineWidth: 1) }
                 Button {
                     focused = false
                     MeetStore.shared.saveProfile(
@@ -46,16 +48,13 @@ struct WelcomeView: View {
                     )
                     onDone()
                 } label: {
-                    Text("Let's go").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Text("Let's go").frame(maxWidth: .infinity, minHeight: 34)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Brand.green)
-                .controlSize(.large)
+                .buttonStyle(MainButtonStyle())
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
 
                 Button("Already have an account? Get it back") { recovering = true }
                     .font(.body.weight(.semibold))
-                    .tint(Brand.green)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .frame(maxWidth: 560, alignment: .leading)
@@ -63,6 +62,7 @@ struct WelcomeView: View {
             .padding(.vertical, 32)
             .frame(maxWidth: .infinity)
         }
+        .background(Brand.paper.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $recovering) {
@@ -72,14 +72,16 @@ struct WelcomeView: View {
         }
     }
 
-    private func point(_ emoji: String, _ title: String, _ body: String) -> some View {
+    private func point(_ icon: KarteIcon, _ title: String, _ body: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Text(emoji)
-                .font(.title3)
+            Image(systemName: icon.symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Brand.onSoft)
                 .frame(width: 44, height: 44)
-                .background(Color(.secondarySystemBackground), in: Circle())
+                .background(Brand.soft, in: Brand.control)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
+                Text(title).font(Brand.title(17))
                 Text(body).font(.subheadline).foregroundStyle(.secondary)
             }
         }

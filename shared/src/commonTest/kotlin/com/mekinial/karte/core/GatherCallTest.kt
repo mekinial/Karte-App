@@ -44,7 +44,7 @@ class GatherCallTest {
     fun itShowsAndIsSpokenOnTheOtherPhones() {
         val heard = waiting.copy(myCarId = "d", calls = listOf(ConvoyCall("a", "Aisha", text(waiting)!!, 0)))
         val note = heard.driveNotes.first { it.kind == DriveNoteKind.CALL }
-        assertEquals("⏱️ Aisha: Leaving in 5 min, at 8:05 am", note.text)
+        assertEquals("Aisha: Leaving in 5 min, at 8:05 am", note.text)
         assertEquals("Aisha: Leaving in 5 min, at 8:05 am.", note.spoken)
     }
 }

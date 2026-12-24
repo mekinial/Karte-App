@@ -70,7 +70,7 @@ object SlowTraffic {
 
 /** What the screens show about a slow car ahead of you: the nearest one, and how many more. */
 data class SlowAhead(val car: Car, val metersAhead: Double, val others: Int) {
-    /** "🐢 Aisha is down to 12 km/h, 1.2 km ahead" */
+    /** "Aisha is down to 12 km/h, 1.2 km ahead" */
     val text: String
         get() {
             val name = car.driver.removeSuffix(" (leader)")
@@ -86,7 +86,7 @@ data class SlowAhead(val car: Car, val metersAhead: Double, val others: Int) {
                 others == 0 -> "is down to ${car.speedKmh.roundToInt()} km/h"
                 else -> "are down to about ${car.speedKmh.roundToInt()} km/h"
             }
-            return "🐢 $who $what, ${formatDistance(rounded)} ahead"
+            return "$who $what, ${formatDistance(rounded)} ahead"
         }
 
     /** To the nearest 50 m under a km, so the note doesn't flicker with every metre. */

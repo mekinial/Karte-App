@@ -49,11 +49,11 @@ struct RouteShaperView: View {
             VStack(alignment: .leading, spacing: 10) {
                 map(start: start, finish: finish, shown: shown)
                     .frame(height: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .clipShape(Brand.control)
                 Text(RouteShaping.shared.summary(draft: draft, fetched: line, fetching: fetching))
                     .font(.subheadline)
                 ForEach([RouteShaping.shared.startWarning(draft: draft), problem].compactMap { $0 }, id: \.self) {
-                    Text($0).font(.subheadline).foregroundStyle(.red)
+                    Text($0).font(.subheadline).foregroundStyle(Brand.redText)
                 }
                 // One row, or one under the other where the words don't fit (a small phone, large text).
                 ViewThatFits(in: .horizontal) {
@@ -64,7 +64,7 @@ struct RouteShaperView: View {
                     }
                     VStack(alignment: .leading, spacing: 8) { pointButtons; fileButton }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(LineButtonStyle())
                 .font(.subheadline)
                 .lineLimit(1)
             }

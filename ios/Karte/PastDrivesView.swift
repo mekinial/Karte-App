@@ -11,41 +11,45 @@ struct PastDrivesView: View {
 
     var body: some View {
         List {
-            Section {
-                Text("Who came on meets you organised")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-            }
-            if let drives {
-                if drives.isEmpty {
-                    Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("No past drives yet").font(.headline)
-                            Text("Once a meet you organise has started, it shows here with who drove and who reached the finish.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+            Group {
+                Section {
+                    Text("Who came on meets you organised")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+                if let drives {
+                    if drives.isEmpty {
+                        Section {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("No past drives yet").font(.headline)
+                                Text("Once a meet you organise has started, it shows here with who drove and who reached the finish.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
+                    }
+                    ForEach(drives, id: \.meetId) { drive in
+                        Section { driveRows(drive) }
+                    }
+                } else if let problem, !loading {
+                    Section {
+                        Text(problem)
+                        // Clears the error and shows the spinner while it loads again.
+                        Button("Try again") { Task { await load() } }
+                            .frame(minHeight: 44)
+                    }
+                } else {
+                    Section {
+                        HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 12)
                     }
                 }
-                ForEach(drives, id: \.meetId) { drive in
-                    Section { driveRows(drive) }
-                }
-            } else if let problem, !loading {
-                Section {
-                    Text(problem)
-                    // Clears the error and shows the spinner while it loads again.
-                    Button("Try again") { Task { await load() } }
-                        .frame(minHeight: 44)
-                }
-            } else {
-                Section {
-                    HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 12)
-                }
             }
+            .listRowBackground(Brand.surface)
         }
+        .onPaper()
         .navigationTitle("Past drives")
         .refreshable { await load() }
         .task { await load() }
@@ -76,7 +80,7 @@ struct PastDrivesView: View {
                     if drive.hasPeople {
                         Text(expanded ? "Hide" : "Who")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Brand.green)
+                            .foregroundStyle(Brand.accent)
                     }
                 }
             }
@@ -118,15 +122,15 @@ struct PastDrivesView: View {
             Text(drive.dateText)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Text(drive.title).font(.headline).lineLimit(2)
+            Text(drive.title).font(Brand.title(17)).lineLimit(2)
         }
     }
 
     private func headline(_ drive: PastDrive) -> some View {
         Text(drive.headline)
-            .font(.title3.weight(.bold))
+            .font(Brand.title(20, .title3))
             // Green only when everyone who drove reached the finish (green means "together").
-            .foregroundStyle(drive.headlineIsGood ? Brand.together : Color.primary)
+            .foregroundStyle(drive.headlineIsGood ? Brand.togetherText : Color.primary)
     }
 
     private func load() async {

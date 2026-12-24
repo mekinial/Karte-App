@@ -68,7 +68,7 @@ internal class CarMap(private val context: Context, private val onFailed: () -> 
             display = virtual
             val shown = Presentation(context, virtual.display)
             presentation = shown
-            val mapHolder = MapHolder(dark, shown.context.resources.displayMetrics.density, CAR_SIZE)
+            val mapHolder = MapHolder(shown.context, dark, shown.context.resources.displayMetrics.density, CAR_SIZE)
             holder = mapHolder
             mapHolder.followMe = followMe
             val mapView = MapView(shown.context)

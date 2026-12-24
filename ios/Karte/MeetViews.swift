@@ -26,63 +26,69 @@ struct MeetListView: View {
 
     private var list: some View {
         List {
-            Section {
-                AccountRow(account: store.account) { editingProfile = true }
-            }
-            // The way back to a convoy that is still running (and sharing your location).
-            if convoy.state.isEnded == false && ConvoySession.shared.isAnyRunning() {
+            Group {
                 Section {
-                    NavigationLink(value: Screen.convoy) {
-                        RunningConvoyRow(title: convoy.state.title, detail: convoy.state.statusTitle)
+                    AccountRow(account: store.account) { editingProfile = true }
+                }
+                // The way back to a convoy that is still running (and sharing your location).
+                if convoy.state.isEnded == false && ConvoySession.shared.isAnyRunning() {
+                    Section {
+                        NavigationLink(value: Screen.convoy) {
+                            RunningConvoyRow(title: convoy.state.title, detail: convoy.state.statusTitle)
+                        }
                     }
                 }
-            }
-            // A live convoy that was still sharing when Karte was closed (by you, or by iOS): the way back to its meet.
-            if !interruptedGone, let id = ConvoySession.shared.interruptedMeetId(),
-               let meet = store.meets.first(where: { $0.id == id }) {
-                Section {
-                    NavigationLink(value: Screen.meet(meet.id)) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Sharing stopped").font(.headline)
-                            Text("Karte was closed during \"\(meet.title)\". Open it and tap Start convoy to rejoin.")
+                // A live convoy that was still sharing when Karte was closed (by you, or by iOS): the way back to its meet.
+                if !interruptedGone, let id = ConvoySession.shared.interruptedMeetId(),
+                   let meet = store.meets.first(where: { $0.id == id }) {
+                    Section {
+                        NavigationLink(value: Screen.meet(meet.id)) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Sharing stopped").font(Brand.title(17))
+                                Text("Karte was closed during \"\(meet.title)\". Open it and tap Start convoy to rejoin.")
+                                    .font(.subheadline)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        Button("Dismiss") {
+                            ConvoySession.shared.dismissInterrupted()
+                            interruptedGone = true
+                        }
+                    }
+                }
+                // Meets are invite-link only, so a new driver has only the practice meets: say how others arrive.
+                if store.account.online && !store.meets.contains(where: { !$0.demo }) {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(MeetLinks.shared.EMPTY_TITLE).font(Brand.title(17))
+                            Text(MeetLinks.shared.EMPTY_TEXT)
                                 .font(.subheadline)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    Button("Dismiss") {
-                        ConvoySession.shared.dismissInterrupted()
-                        interruptedGone = true
-                    }
-                }
-            }
-            // Meets are invite-link only, so a new driver has only the practice meets: say how others arrive.
-            if store.account.online && !store.meets.contains(where: { !$0.demo }) {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(MeetLinks.shared.EMPTY_TITLE).font(.headline)
-                        Text(MeetLinks.shared.EMPTY_TEXT)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-            ForEach(store.meets, id: \.id) { meet in
-                NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) }
-            }
-            // Organisers look back at who came: shown only to organisers, and only while online (it needs the backend).
-            if MeetStore.shared.showsPastDrives(account: store.account, meets: store.meets) {
-                Section {
-                    NavigationLink(value: Screen.pastDrives) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Past drives").font(.headline)
-                            Text("Who came on meets you organised").font(.subheadline).foregroundStyle(.secondary)
+                                .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 4)
                     }
                 }
+                // Each meet its own card, as on Android.
+                ForEach(store.meets, id: \.id) { meet in
+                    Section { NavigationLink(value: Screen.meet(meet.id)) { MeetRow(meet: meet) } }
+                }
+                // Organisers look back at who came: shown only to organisers, and only while online (it needs the backend).
+                if MeetStore.shared.showsPastDrives(account: store.account, meets: store.meets) {
+                    Section {
+                        NavigationLink(value: Screen.pastDrives) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Past drives").font(Brand.title(17))
+                                Text("Who came on meets you organised").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
             }
+            .listRowBackground(Brand.surface)
         }
+        .onPaper()
+        .listSectionSpacing(16)
         .refreshable { MeetStore.shared.refresh() }
         .navigationTitle("Upcoming meets")
         .toolbar {
@@ -109,13 +115,13 @@ private struct RunningConvoyRow: View {
             Image(systemName: "location.fill")
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                .background(Brand.green, in: Circle())
+                .background(Brand.together, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text("Convoy running").font(.headline)
+                Text("Convoy running").font(Brand.title(17))
                 Text("\(title) · \(detail)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.green)
+            Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -135,7 +141,7 @@ private struct AccountRow: View {
                     Circle()
                         .fill(account.online ? Brand.together : Brand.ended)
                         .frame(width: 12, height: 12)
-                        .overlay(Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 2))
+                        .overlay(Circle().stroke(Brand.surface, lineWidth: 2))
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.me.name).font(.subheadline.weight(.semibold))
@@ -175,18 +181,22 @@ private struct ProfileSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(footer: Text("Other drivers in your meets see these.")) {
-                    TextField("Name", text: $name)
-                    TextField("Car (optional)", text: $car)
-                }
-                CarLookSection(car: car, pickedBody: $pickedBody, pickedPaint: $pickedPaint)
-                KeepAccountSection(account: account, onSwitched: onDone)
-                if account.online && !account.needsProfile {
-                    Section {
-                        Button("Delete my data", role: .destructive) { confirmingDelete = true }
+                Group {
+                    Section(footer: Text("Other drivers in your meets see these.")) {
+                        TextField("Name", text: $name)
+                        TextField("Car (optional)", text: $car)
+                    }
+                    CarLookSection(car: car, pickedBody: $pickedBody, pickedPaint: $pickedPaint)
+                    KeepAccountSection(account: account, onSwitched: onDone)
+                    if account.online && !account.needsProfile {
+                        Section {
+                            Button("Delete my data", role: .destructive) { confirmingDelete = true }
+                        }
                     }
                 }
+                .listRowBackground(Brand.surface)
             }
+            .onPaper()
             .confirmationDialog("Delete your data?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     MeetStore.shared.deleteMyData { _ in }
@@ -262,96 +272,100 @@ struct MeetDetailView: View {
     private func content(_ meet: Meet) -> some View {
         let mine = MeetStore.shared.myRsvp(meet: meet)?.status
         return List {
-            Section {
-                HStack(spacing: 14) {
-                    DateTile(meet: meet)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(meet.title).font(.title3.bold())
-                        Text("\(Date(timeIntervalSince1970: TimeInterval(meet.startsAtEpochMs) / 1000).formatted(date: .omitted, time: .shortened)) · organised by \(meet.organiser)")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                if MeetStore.shared.invitedLabel(meet: meet) != nil { InvitedPill(meet: meet) }
-                if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
-                if meet.demo {
-                    // The amber pill, as on Android: amber means "watch out", here that it isn't real.
-                    Pill(text: "Practice meet: only on this phone, and its convoy is simulated", fill: Brand.warningSurface, ink: Brand.onWarning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if meet.savedCopy {
-                    Pill(text: MeetLinks.shared.SAVED_COPY, fill: Brand.warningSurface, ink: Brand.onWarning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            // Your answer comes first: it's the one thing most people open the page to do.
-            Section("Are you coming?") {
-                HStack {
-                    answerButton(MeetStore.shared.canIGo(meet: meet) ? "Going" : "Full", .going, mine, meet)
-                        .disabled(!MeetStore.shared.canIGo(meet: meet))
-                    answerButton("Maybe", .maybe, mine, meet)
-                    answerButton("Can't", .notGoing, mine, meet)
-                }
-                .disabled(meet.savedCopy)
-                Button("Add to calendar") { addingToCalendar = true }
-            }
-            Section("Route · \(meet.routeSummary)") {
-                RoutePreview(meet: meet, height: 170)
-                    .listRowInsets(EdgeInsets())
-                RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
-                    .padding(.vertical, 4)
-                OfflineMapRow(meet: meet)
-                // The same quiet link line as on the convoy screen, so it doesn't compete with the answers.
-                HStack(spacing: 16) {
-                    Text("To the start:").foregroundStyle(.secondary)
-                    Button { openURL(NavigationHandoff.waze(to: meet.meetingPoint.location)) } label: {
-                        Label("Waze", systemImage: "arrow.up.right")
-                    }
-                    Button { openGoogleMaps(meet.meetingPoint.location) } label: {
-                        Label("Google Maps", systemImage: "arrow.up.right")
-                    }
-                }
-                .font(.subheadline)
-                .labelStyle(TrailingIcon())
-                .buttonStyle(.borderless)
-                .frame(minHeight: 44)
-            }
-            Section("\(meet.going.count) of \(meet.maxCars) cars going") {
-                ProgressView(value: Double(meet.going.count), total: Double(max(meet.maxCars, 1)))
-                ForEach(Array(meet.going.enumerated()), id: \.offset) { _, r in
-                    HStack(spacing: 12) {
-                        Initials(name: r.driver)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(r.driver == meet.organiser ? "\(r.driver) · organiser" : r.driver).font(.subheadline.weight(.semibold))
-                            if !r.car.isEmpty { Text(r.car).font(.caption).foregroundStyle(.secondary) }
+            Group {
+                Section {
+                    HStack(spacing: 14) {
+                        DateTile(meet: meet)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(meet.title).font(Brand.title(21, .title3))
+                            Text("\(Date(timeIntervalSince1970: TimeInterval(meet.startsAtEpochMs) / 1000).formatted(date: .omitted, time: .shortened)) · organised by \(meet.organiser)")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
-                }
-                if !meet.maybe.isEmpty {
-                    Text("Maybe: " + meet.maybe.map(\.driver).joined(separator: ", "))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Section {
-                // The QR code is the invite link, so only the organiser gets it, as with Invite.
-                if (meet.demo || MeetStore.shared.isMine(meet: meet)) && meet.canShareInvite {
-                    Button("Show QR code") {
-                        MeetStore.shared.refreshLinkToken(meetId: meet.id)
-                        showingQR = true
+                    if MeetStore.shared.invitedLabel(meet: meet) != nil { InvitedPill(meet: meet) }
+                    if !meet.notes.isEmpty { Text(meet.notes).foregroundStyle(.secondary) }
+                    if meet.demo {
+                        // The amber pill, as on Android: amber means "watch out", here that it isn't real.
+                        Pill(text: "Practice meet: only on this phone, and its convoy is simulated", fill: Brand.warningSurface, ink: Brand.onWarning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if meet.savedCopy {
+                        Pill(text: MeetLinks.shared.SAVED_COPY, fill: Brand.warningSurface, ink: Brand.onWarning)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                // Beside the QR code: the organiser can swap a link that was shared too widely.
-                NewInviteLinkRow(meet: meet)
-            } footer: {
-                Text("Your location is shared with this convoy only from Start convoy until you end or leave the convoy. Nothing is shared between meets.")
-            }
-            if MeetStore.shared.isMine(meet: meet) && !meet.savedCopy {
+                // Your answer comes first: it's the one thing most people open the page to do.
+                Section("Are you coming?") {
+                    HStack {
+                        answerButton(MeetStore.shared.canIGo(meet: meet) ? "Going" : "Full", .going, mine, meet)
+                            .disabled(!MeetStore.shared.canIGo(meet: meet))
+                        answerButton("Maybe", .maybe, mine, meet)
+                        answerButton("Can't", .notGoing, mine, meet)
+                    }
+                    .disabled(meet.savedCopy)
+                    Button("Add to calendar") { addingToCalendar = true }
+                }
+                Section("Route · \(meet.routeSummary)") {
+                    RoutePreview(meet: meet, height: 170)
+                        .listRowInsets(EdgeInsets())
+                    RouteTimeline(start: meet.meetingPoint.name, stops: meet.stops.map(\.name), finish: meet.destination.name)
+                        .padding(.vertical, 4)
+                    OfflineMapRow(meet: meet)
+                    // The same quiet link line as on the convoy screen, so it doesn't compete with the answers.
+                    HStack(spacing: 16) {
+                        Text("To the start:").foregroundStyle(.secondary)
+                        Button { openURL(NavigationHandoff.waze(to: meet.meetingPoint.location)) } label: {
+                            Label("Waze", systemImage: "arrow.up.right")
+                        }
+                        Button { openGoogleMaps(meet.meetingPoint.location) } label: {
+                            Label("Google Maps", systemImage: "arrow.up.right")
+                        }
+                    }
+                    .font(.subheadline)
+                    .labelStyle(TrailingIcon())
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+                }
+                Section("\(meet.going.count) of \(meet.maxCars) cars going") {
+                    ProgressView(value: Double(meet.going.count), total: Double(max(meet.maxCars, 1)))
+                    ForEach(Array(meet.going.enumerated()), id: \.offset) { _, r in
+                        HStack(spacing: 12) {
+                            Initials(name: r.driver)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(r.driver == meet.organiser ? "\(r.driver) · organiser" : r.driver).font(.subheadline.weight(.semibold))
+                                if !r.car.isEmpty { Text(r.car).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    if !meet.maybe.isEmpty {
+                        Text("Maybe: " + meet.maybe.map(\.driver).joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section {
-                    InvitePastDriversRow(meet: meet)
-                    Button("Edit time, cars or notes") { editing = true }
-                    Button("Cancel this meet", role: .destructive) { confirmingCancel = true }
+                    // The QR code is the invite link, so only the organiser gets it, as with Invite.
+                    if (meet.demo || MeetStore.shared.isMine(meet: meet)) && meet.canShareInvite {
+                        Button("Show QR code") {
+                            MeetStore.shared.refreshLinkToken(meetId: meet.id)
+                            showingQR = true
+                        }
+                    }
+                    // Beside the QR code: the organiser can swap a link that was shared too widely.
+                    NewInviteLinkRow(meet: meet)
+                } footer: {
+                    Text("Your location is shared with this convoy only from Start convoy until you end or leave the convoy. Nothing is shared between meets.")
+                }
+                if MeetStore.shared.isMine(meet: meet) && !meet.savedCopy {
+                    Section {
+                        InvitePastDriversRow(meet: meet)
+                        Button("Edit time, cars or notes") { editing = true }
+                        Button("Cancel this meet", role: .destructive) { confirmingCancel = true }
+                    }
                 }
             }
+            .listRowBackground(Brand.surface)
         }
+        .onPaper()
         // The main action stays in reach of your thumb, as on Android, instead of below the fold.
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 12) {
@@ -361,10 +375,9 @@ struct MeetDetailView: View {
                     if !running { ConvoySession.shared.startConvoy(meet: meet) }
                     router.path.append(.convoy)
                 } label: {
-                    Text(running ? "Back to convoy" : "Start convoy").font(.headline).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
+                    Text(running ? "Back to convoy" : "Start convoy").frame(maxWidth: .infinity, minHeight: 34)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(MainButtonStyle())
                 // A shared meet's convoy is for drivers who are going; practice meets can be watched.
                 .disabled(!meet.demo && (mine != .going || meet.savedCopy))
                 // Meets are invite-link only and only the organiser has the link; it waits for the link to load.
@@ -372,14 +385,14 @@ struct MeetDetailView: View {
                     ShareLink(item: "Join \"\(meet.title)\" on Karte: \(meet.inviteLink)") {
                         Text("Invite").frame(minHeight: 34)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                    .buttonStyle(LineButtonStyle())
                     .disabled(!meet.canShareInvite)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.bar)
+            .background(Brand.paper.ignoresSafeArea())
+            .overlay(alignment: .top) { Rectangle().fill(Brand.hairline).frame(height: 1) }
         }
         .sheet(isPresented: $showingQR) {
             NavigationStack {
@@ -411,8 +424,8 @@ struct MeetDetailView: View {
         }
     }
 
-    /// Your answer is filled in its colour with a tick; the others are outlined in green so they still
-    /// read as buttons you can tap (grey made them look switched off).
+    /// Your answer is filled in its colour with a tick; the others are outlined, so they still
+    /// read as buttons you can tap.
     @ViewBuilder
     private func answerButton(_ title: String, _ status: RsvpStatus, _ mine: RsvpStatus?, _ meet: Meet) -> some View {
         let action: () -> Void = {
@@ -422,12 +435,10 @@ struct MeetDetailView: View {
         }
         if mine == status {
             Button(action: action) { Text("✓ \(title)").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30) }
-                .buttonStyle(.borderedProminent)
-                .tint(answerColor(status))
+                .buttonStyle(MainButtonStyle(fill: answerColor(status), ink: .white))
         } else {
             Button(action: action) { Text(title).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30) }
-                .buttonStyle(.bordered)
-                .tint(Brand.green)
+                .buttonStyle(LineButtonStyle())
         }
     }
 
@@ -459,7 +470,7 @@ private struct MeetRow: View {
             HStack(alignment: .top, spacing: 14) {
                 DateTile(meet: meet)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(meet.title).font(.headline)
+                    Text(meet.title).font(Brand.title(17))
                     Text("\(time) · \(meet.meetingPoint.name) → \(meet.destination.name)")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     HStack(spacing: 6) {

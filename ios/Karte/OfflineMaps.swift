@@ -215,7 +215,7 @@ struct OfflineMapRow: View {
                         .frame(minHeight: 36)
                     Text(state == .failed ? OfflineRoute.shared.FAILED_TEXT : OfflineRoute.shared.SAVE_HINT)
                         .font(.footnote)
-                        .foregroundStyle(state == .failed ? Color.red : Color.secondary)
+                        .foregroundStyle(state == .failed ? Brand.redText : Color.secondary)
                 }
             }
         }

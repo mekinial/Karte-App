@@ -1,5 +1,7 @@
 package com.mekinial.karte
 
+import androidx.compose.foundation.shape.CircleShape
+import com.mekinial.karte.core.KarteIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,11 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
@@ -155,9 +154,10 @@ fun ConvoyScreen(onBack: () -> Unit) {
         Surface(
             if (landscape) Modifier.align(Alignment.TopStart).width(sideWidth).fillMaxHeight().onSizeChanged { sidePx = it.width }
             else Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height },
-            shape = if (landscape) RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            tonalElevation = 2.dp,
-            shadowElevation = 12.dp,
+            shape = if (landscape) RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = hairline(),
+            shadowElevation = 4.dp,
         ) {
             Column(
                 (if (landscape) Modifier.verticalScroll(rememberScrollState())
@@ -166,7 +166,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
                 else Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp)
                     .verticalScroll(rememberScrollState()).navigationBarsPadding())
                     .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!landscape) Box(
                     Modifier.align(Alignment.CenterHorizontally).size(width = 36.dp, height = 4.dp)
@@ -187,17 +187,17 @@ fun ConvoyScreen(onBack: () -> Unit) {
                 when {
                     state.isEnded -> {
                         state.trip?.let { TripCard(it); RecapShare(state) }
-                        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Back to meets") }
+                        MainButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Back to meets") }
                     }
                     state.isGathering -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Set off now") }
+                            MainButton(onClick = { ConvoySession.setOff() }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Set off now") }
                             if (!guide.active) {
-                                OutlinedButton(onClick = navigate, modifier = Modifier.heightIn(min = 52.dp)) { Text("Directions") }
+                                LineButton(onClick = navigate, modifier = Modifier.heightIn(min = 52.dp)) { Text("Directions") }
                             }
                         }
                         GatherCall.label(state)?.let { label ->
-                            QuickCall(GatherCall.EMOJI, label, Modifier.fillMaxWidth()) { GatherCall.send() }
+                            QuickCall(GatherCall.ICON, label, Modifier.fillMaxWidth()) { GatherCall.send() }
                         }
                         OtherApps(
                             onWaze = { NavigationHandoff.openWazeUrl(context, state.wazeUrl) },
@@ -213,18 +213,22 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!guide.active) {
-                                    Button(onClick = navigate, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                                    MainButton(onClick = navigate, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                                         Text(
                                             "Navigate to ${state.nextTargetName}", maxLines = 2, overflow = TextOverflow.Ellipsis,
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                         )
                                     }
                                 }
-                                OutlinedButton(
+                                LineButton(
                                     onClick = { reporting = true },
                                     modifier = (if (guide.active) Modifier.weight(1f) else Modifier).heightIn(min = 52.dp)
                                         .semantics { contentDescription = "Report police or a hazard" },
-                                ) { Text("🚨  Report") }
+                                ) {
+                                    KarteIconImage(KarteIcon.HAZARD, size = 20.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Report", maxLines = 1)
+                                }
                             }
                         }
                         // Quick calls: one tap, big targets, the same order as on the car screen.
@@ -232,16 +236,16 @@ fun ConvoyScreen(onBack: () -> Unit) {
                         // While a report is chosen in large text they make way, so the map stays in view.
                         val showCalls = !(reporting && bigText)
                         if (showCalls && (landscape || bigText)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
-                                QuickCall("☕", "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QuickCall(KarteIcon.FUEL, "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                                QuickCall(KarteIcon.REST, "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
                             }
-                            QuickCall("🅿️", "Pulled over", Modifier.fillMaxWidth()) { ConvoySession.sendQuickCall("Pulled over") }
+                            QuickCall(KarteIcon.PULLED_OVER, "Pulled over", Modifier.fillMaxWidth()) { ConvoySession.sendQuickCall("Pulled over") }
                         } else if (showCalls) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCall("⛽", "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
-                                QuickCall("☕", "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
-                                QuickCall("🅿️", "Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QuickCall(KarteIcon.FUEL, "Fuel", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need fuel") }
+                                QuickCall(KarteIcon.REST, "Break", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Need a break") }
+                                QuickCall(KarteIcon.PULLED_OVER, "Pulled over", Modifier.weight(1f)) { ConvoySession.sendQuickCall("Pulled over") }
                             }
                         }
                         if (showAll) {
@@ -270,7 +274,7 @@ fun ConvoyScreen(onBack: () -> Unit) {
 
 @Composable
 private fun FloatingPill(onClick: () -> Unit, content: @Composable () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(50), shadowElevation = 6.dp, tonalElevation = 2.dp) {
+    Surface(onClick = onClick, shape = Brand.Control, color = MaterialTheme.colorScheme.surfaceContainerLow, border = hairline(), shadowElevation = 2.dp) {
         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) { content() }
     }
 }
@@ -285,7 +289,7 @@ private fun EndConvoyDialog(wording: EndConvoyText.Wording, onDismiss: () -> Uni
         onDismissRequest = onDismiss,
         title = { Text(wording.title) },
         confirmButton = {
-            Button(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(wording.cancel) }
+            MainButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(wording.cancel) }
         },
         dismissButton = {
             TextButton(
@@ -298,7 +302,7 @@ private fun EndConvoyDialog(wording: EndConvoyText.Wording, onDismiss: () -> Uni
 }
 
 @Composable
-private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: () -> Unit) {
+private fun QuickCall(icon: KarteIcon, text: String, modifier: Modifier, onClick: () -> Unit) {
     // A buzz confirms the tap, so a driver doesn't need to look at the screen; the label says "Sent" for a moment too.
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var sentAt by remember { mutableStateOf(0L) }
@@ -309,7 +313,7 @@ private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: (
         }
     }
     val sent = sentAt != 0L
-    FilledTonalButton(
+    SoftButton(
         onClick = {
             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             onClick()
@@ -318,10 +322,12 @@ private fun QuickCall(icon: String, text: String, modifier: Modifier, onClick: (
         modifier = modifier.heightIn(min = 64.dp),
         contentPadding = PaddingValues(horizontal = 4.dp),
         colors = if (sent) androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = signals.together, contentColor = Color.White)
-        else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(),
+        else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (sent) "✓" else icon, style = MaterialTheme.typography.titleMedium)
+            if (sent) Text("✓", style = Glance.Line) else KarteIconImage(icon, Modifier.padding(bottom = 2.dp))
             Text(if (sent) "Sent" else text, maxLines = 1, style = MaterialTheme.typography.labelLarge)
         }
     }
@@ -336,11 +342,22 @@ private fun MyLine(state: ConvoyState, gps: MyLocationStatus, large: Boolean) {
     if (large && remaining != null) {
         Text(
             "${formatDistance(remaining)} to ${state.destinationName}",
-            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = Glance.Line, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
     // Where you could stop next, should someone need to.
-    state.roadStopsLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val stops = state.nextRoadStops
+    if (stops.isNotEmpty()) Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        stops.forEach { stop ->
+            Row(
+                Modifier.weight(1f, fill = false).semantics(mergeDescendants = true) { contentDescription = stop.words },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                KarteIconImage(stop.stop.kind.icon, size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stop.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
     if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -366,33 +383,41 @@ private fun SpokenWarningsSwitch() {
 
 @Composable
 private fun StatusBanner(state: ConvoyState, compact: Boolean = false) {
-    val color = when {
+    // Only trouble fills the panel. When all is well a dot in the convoy's colour is enough, so red stands out.
+    val dot = when {
         state.isEnded && state.trip?.everyoneArrived == true -> signals.together
         state.isEnded -> signals.ended
         state.isGathering -> signals.gathering
         state.isTogether -> signals.together
-        else -> signals.cutOff
+        else -> null
     }
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = color, contentColor = Color.White),
+        shape = Brand.Panel,
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = if (dot != null) hairline() else null,
+        colors = if (dot != null) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface)
+        else CardDefaults.cardColors(containerColor = signals.cutOff, contentColor = Color.White),
     ) {
-        if (compact) {
-            // Under the directions card: one line, so it fits and the map stays visible. Together (green) it
-            // says who is around you; split (red), what's wrong ("1 car cut off").
-            Text(
-                if (state.isTogether) state.orderLine ?: state.statusTitle else state.statusTitle,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (dot != null) Box(
+                Modifier.size(22.dp).clip(CircleShape).background(dot.copy(alpha = 0.2f)).padding(5.dp).clip(CircleShape).background(dot),
             )
-        } else {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Text(state.statusTitle, style = MaterialTheme.typography.titleLarge)
-                Text(state.statusDetail, style = MaterialTheme.typography.bodyLarge)
+            if (compact) {
+                // Under the directions card: one line, so it fits and the map stays visible. Together (green) it
+                // says who is around you; split (red), what's wrong ("1 car cut off").
+                Text(
+                    if (state.isTogether) state.orderLine ?: state.statusTitle else state.statusTitle,
+                    style = Glance.Line,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = if (dot != null) 12.dp else 0.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                )
+            } else {
+                Column(Modifier.padding(start = if (dot != null) 14.dp else 2.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
+                    Text(state.statusTitle, style = Glance.Title)
+                    Text(state.statusDetail, style = MaterialTheme.typography.bodyLarge, color = if (dot != null) MaterialTheme.colorScheme.onSurfaceVariant else Color.White)
+                }
             }
         }
     }
@@ -440,19 +465,23 @@ private fun DriveNotes(state: ConvoyState) {
 @Composable
 private fun NoteCard(note: DriveNote, more: Int, onMore: () -> Unit) {
     val (back, front) = when (note.kind) {
-        DriveNoteKind.SUDDEN_STOP -> Color(0xFFC62828) to Color.White
-        DriveNoteKind.SPLIT -> signals.warningSurface to signals.onWarningSurface
+        DriveNoteKind.SUDDEN_STOP -> Brand.Red to Color.White
         DriveNoteKind.OFFLINE -> signals.ended to Color.White
-        DriveNoteKind.CALL -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
-        else -> Color(0xFFFFE08A) to Color(0xFF3A2A00)
+        DriveNoteKind.CALL -> MaterialTheme.colorScheme.surfaceContainerLow to MaterialTheme.colorScheme.onSurface
+        else -> signals.warningSurface to signals.onWarningSurface
     }
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        shape = Brand.Panel,
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = if (note.kind == DriveNoteKind.CALL) hairline() else null,
         colors = CardDefaults.cardColors(containerColor = back, contentColor = front),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            note.icon?.let {
+                KarteIconImage(it)
+                Spacer(Modifier.width(12.dp))
+            }
             Text(
                 note.text,
                 Modifier.weight(1f).padding(top = 10.dp, bottom = 10.dp, end = 10.dp),
@@ -473,9 +502,10 @@ private fun NoteCard(note: DriveNote, more: Int, onMore: () -> Unit) {
 private fun DirectionsCard(guide: TurnByTurn.Guidance) {
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111417), contentColor = Color.White),
+        shape = Brand.Panel,
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Brand.NightLine),
+        colors = CardDefaults.cardColors(containerColor = Brand.NightRaised, contentColor = Color(0xFFF0F1EA)),
     ) {
         when {
             // Loading or failed, the card still has a way out, and Navigate comes back once it's closed.
@@ -483,26 +513,26 @@ private fun DirectionsCard(guide: TurnByTurn.Guidance) {
                 Text(
                     guide.problem ?: "Getting directions…",
                     Modifier.weight(1f),
-                    style = if (guide.problem != null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                    style = if (guide.problem != null) MaterialTheme.typography.bodyLarge else Glance.Line,
                 )
                 Spacer(Modifier.width(8.dp))
                 CardPill(if (guide.problem != null) "Close" else "Cancel") { TurnByTurn.stop() }
             }
             else -> Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(guide.arrow, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5CD68A))
+                Text(guide.arrow, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9CC2FF)) // your blue
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     if (!guide.arrived && guide.distanceToTurn.isNotBlank()) {
-                        Text(guide.distanceToTurn, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(guide.distanceToTurn, style = Glance.Big)
                     }
-                    Text(guide.instruction, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(guide.instruction, style = Glance.Line, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val footer = when {
                         guide.rerouting -> TurnByTurnText.FINDING_ROUTE
                         guide.then != null -> "Then ${guide.then}"
                         else -> guide.remaining
                     }
                     if (footer.isNotBlank()) {
-                        Text(footer, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8C0C8), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(footer, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFA2ADA5), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -520,7 +550,7 @@ private fun DirectionsCard(guide: TurnByTurn.Guidance) {
 /** A small button on the dark directions card. */
 @Composable
 private fun CardPill(text: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.14f), contentColor = Color.White) {
+    Surface(onClick = onClick, shape = Brand.Control, color = Color.White.copy(alpha = 0.1f), contentColor = Color(0xFFF0F1EA)) {
         Box(Modifier.defaultMinSize(minWidth = 72.dp, minHeight = 44.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
@@ -569,11 +599,15 @@ private fun rememberNavigateAction(start: () -> Unit): () -> Unit {
 private fun TripCard(trip: com.mekinial.karte.core.TripSummary) {
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = Brand.Panel,
+        border = hairline(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (trip.everyoneArrived) "🏁  ${trip.headline}" else trip.headline, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (trip.everyoneArrived) KarteIconImage(KarteIcon.FLAG, size = 26.dp, tint = signals.together)
+                Text(trip.headline, style = MaterialTheme.typography.titleLarge)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TripStat(trip.distanceValue, "driven", Modifier.weight(1f))
                 TripStat(trip.durationValue, "on the road", Modifier.weight(1f))
@@ -591,17 +625,17 @@ private fun RecapShare(state: ConvoyState) {
     val recap = remember(state.trip, state.title) {
         TripRecap.of(state, java.text.SimpleDateFormat("EEE d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date()))
     } ?: return
-    val picture = remember(recap) { TripRecapImage.draw(recap).asImageBitmap() }
+    val picture = remember(recap) { TripRecapImage.draw(context, recap).asImageBitmap() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Image(
             picture,
             contentDescription = "Trip recap picture",
-            modifier = Modifier.width(96.dp).height(120.dp).clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.width(96.dp).height(120.dp).clip(Brand.Control),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Trip recap", style = MaterialTheme.typography.titleMedium)
             Text("A picture of the drive to post or send to the group.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share recap") }
+            SoftButton(onClick = { TripRecapImage.share(context, recap) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share recap") }
         }
     }
 }
@@ -609,10 +643,10 @@ private fun RecapShare(state: ConvoyState) {
 @Composable
 private fun TripStat(value: String, label: String, modifier: Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 12.dp),
+        modifier.clip(Brand.Control).background(MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1)
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -632,9 +666,9 @@ private fun ReportChoices(columns: Int, onClose: () -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         com.mekinial.karte.core.ReportKind.entries.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { kind ->
-                    QuickCall(kind.emoji, kind.label, Modifier.weight(1f)) {
+                    QuickCall(kind.icon, kind.label, Modifier.weight(1f)) {
                         ConvoySession.report(kind)
                         sentAt = System.currentTimeMillis()
                     }

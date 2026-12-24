@@ -16,9 +16,9 @@ data class SuddenStop(
 
 /** What the screens show about a sudden stop ahead of you. */
 data class SuddenStopAhead(val stop: SuddenStop, val metersAhead: Double) {
-    /** "⚠️ Aisha stopped suddenly, 800 m ahead" */
+    /** "Aisha stopped suddenly, 800 m ahead" */
     val text: String
-        get() = "⚠️ ${stop.from.removeSuffix(" (leader)")} stopped suddenly, ${where}"
+        get() = "${stop.from.removeSuffix(" (leader)")} stopped suddenly, ${where}"
 
     private val where: String
         get() = when {
@@ -39,7 +39,7 @@ object SuddenStops {
     private const val SEPARATOR = "|"
 
     /** Message text: readable as a note on its own, with the place after it. */
-    fun encode(metersAlongRoute: Double): String = "⚠️ Stopped suddenly$SEPARATOR${metersAlongRoute.toLong()}"
+    fun encode(metersAlongRoute: Double): String = "Stopped suddenly$SEPARATOR${metersAlongRoute.toLong()}"
 
     /** The note shown in the message list. */
     fun note(text: String): String = text.substringBefore(SEPARATOR)

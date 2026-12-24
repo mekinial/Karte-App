@@ -17,9 +17,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class RoadStopKind(val emoji: String, val marker: MarkerKind) {
-    FUEL("⛽", MarkerKind.ROAD_FUEL),
-    REST("☕", MarkerKind.ROAD_REST),
+enum class RoadStopKind(val icon: KarteIcon, internal val word: String, val marker: MarkerKind) {
+    FUEL(KarteIcon.FUEL, "Petrol", MarkerKind.ROAD_FUEL),
+    REST(KarteIcon.REST, "Rest stop", MarkerKind.ROAD_REST),
 }
 
 /** A petrol station or rest stop you can turn into from the route, from OpenStreetMap. */
@@ -27,8 +27,10 @@ data class RoadStop(val kind: RoadStopKind, val name: String, val location: LatL
 
 /** One still ahead of you. */
 data class RoadStopAhead(val stop: RoadStop, val metersAhead: Double) {
-    /** "⛽ Shell 3.2 km" */
-    val text: String get() = "${stop.kind.emoji} ${stop.name} ${roughDistance(metersAhead)}"
+    /** "Shell 3.2 km": beside the kind's icon. */
+    val text: String get() = "${stop.name} ${roughDistance(metersAhead)}"
+    /** "Petrol: Shell 3.2 km": where there is no icon. */
+    val words: String get() = "${stop.kind.word}: $text"
 }
 
 /**

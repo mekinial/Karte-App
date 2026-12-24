@@ -11,7 +11,7 @@ import kotlin.time.Instant
  * says they're running late. It goes out like any other call, so older versions of Karte show it too.
  */
 object GatherCall {
-    const val EMOJI = "⏱️"
+    val ICON = KarteIcon.CLOCK
     private const val LEAVING = "Leaving in 5 min"
     private const val LATE = "Running late"
     /** Shorter, for the car screens' buttons. */

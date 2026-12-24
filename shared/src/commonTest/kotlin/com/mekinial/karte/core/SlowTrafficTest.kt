@@ -24,13 +24,13 @@ class SlowTrafficTest {
     fun aCarSlowForAWhileWarnsTheCarsBehind() {
         val ahead = state().slowAhead!!
         assertEquals("a", ahead.car.id)
-        assertEquals("🐢 Aisha is down to 8 km/h, 1.2 km ahead", ahead.text)
+        assertEquals("Aisha is down to 8 km/h, 1.2 km ahead", ahead.text)
     }
 
     @Test
     fun aStoppedCarSaysStopped() {
         val ahead = state(aisha = Car("a", "Aisha", 1420.0, 0.0)).slowAhead!!
-        assertEquals("🐢 Aisha has stopped, 400 m ahead", ahead.text)
+        assertEquals("Aisha has stopped, 400 m ahead", ahead.text)
     }
 
     @Test
@@ -38,7 +38,7 @@ class SlowTrafficTest {
         val ben = Car("b", "Ben", 2300.0, 2.0)
         val ahead = state(slow = setOf("a", "b"), aisha = Car("a", "Aisha", 2200.0, 3.0), extra = listOf(ben)).slowAhead!!
         assertEquals("Aisha", ahead.car.driver) // the nearest
-        assertEquals("🐢 Aisha and 1 other have stopped, 1.2 km ahead", ahead.text)
+        assertEquals("Aisha and 1 other have stopped, 1.2 km ahead", ahead.text)
     }
 
     @Test
@@ -94,7 +94,7 @@ class SlowTrafficTest {
         assertEquals(6667.0, SlowTraffic.warnMeters(200.0), 1.0) // 2 minutes at 200 km/h
         val far = Car("a", "Aisha", 1000.0 + 5000.0, 0.0)
         assertNull(state(mySpeed = 70.0, aisha = far).slowAhead)
-        assertEquals("🐢 Aisha has stopped, 5.0 km ahead", state(mySpeed = 200.0, aisha = far).slowAhead?.text)
+        assertEquals("Aisha has stopped, 5.0 km ahead", state(mySpeed = 200.0, aisha = far).slowAhead?.text)
     }
 
     @Test

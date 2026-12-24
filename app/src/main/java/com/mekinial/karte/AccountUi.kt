@@ -1,5 +1,6 @@
 package com.mekinial.karte
 
+import com.mekinial.karte.core.KarteIcon
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +35,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import com.mekinial.karte.core.Account
@@ -44,8 +45,9 @@ import com.mekinial.karte.core.MeetStore
 fun AccountBar(account: Account, onEdit: () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = Brand.Panel,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
+        border = hairline(),
     ) {
         Row(
             Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
@@ -57,7 +59,7 @@ fun AccountBar(account: Account, onEdit: () -> Unit) {
                 // Online dot: green when meets are shared, grey while connecting or offline.
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.background).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         .background(if (account.online) signals.together else signals.ended),
                 )
             }
@@ -145,7 +147,7 @@ fun WelcomeScreen() {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(
-            Modifier.size(88.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(Brand.Asphalt),
+            Modifier.size(88.dp).clip(Brand.Panel).background(androidx.compose.ui.res.colorResource(R.color.ic_launcher_background)),
         ) {
             Image(
                 painterResource(R.drawable.ic_launcher_foreground),
@@ -153,21 +155,21 @@ fun WelcomeScreen() {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Text("Karte", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-        Text("Drive together. Nobody lost.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Karte", style = MaterialTheme.typography.displaySmall)
+        Text("Drive together. Nobody lost.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            WelcomePoint("📍", "Plan a meet", "Meeting point, stops and finish. Friends answer Going, Maybe or Can't.")
-            WelcomePoint("🚗", "See the whole convoy", "Every car on one map, and a warning the moment someone falls behind.")
-            WelcomePoint("🔒", "Private", "No sign-up. Your location goes only to your convoy, and is never stored.")
+            WelcomePoint(KarteIcon.PIN, "Plan a meet", "Meeting point, stops and finish. Friends answer Going, Maybe or Can't.")
+            WelcomePoint(KarteIcon.CAR, "See the whole convoy", "Every car on one map, and a warning the moment someone falls behind.")
+            WelcomePoint(KarteIcon.LOCK, "Private", "No sign-up. Your location goes only to your convoy, and is never stored.")
         }
         Text("What should other drivers call you?", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(name, { name = it.take(40) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(car, { car = it.take(60) }, label = { Text("Your car (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Button(
+        MainButton(
             onClick = { MeetStore.saveProfile(name.trim(), car.trim()) },
             enabled = name.isNotBlank(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) { Text("Let's go", style = MaterialTheme.typography.titleMedium) }
+        ) { Text("Let's go", fontSize = 16.sp) }
         var recovering by remember { mutableStateOf(false) }
         GetAccountBackButton { recovering = true }
         if (recovering) EmailCodeDialog(EmailFlow.RECOVER, onDismiss = { recovering = false }) { recovering = false }
@@ -175,12 +177,12 @@ fun WelcomeScreen() {
 }
 
 @Composable
-private fun WelcomePoint(emoji: String, title: String, body: String) {
+private fun WelcomePoint(icon: KarteIcon, title: String, body: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
         Box(
-            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.size(44.dp).clip(Brand.Control).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
-        ) { Text(emoji, style = MaterialTheme.typography.titleMedium) }
+        ) { KarteIconImage(icon, size = 22.dp, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -45,7 +45,7 @@ struct InvitedPill: View {
 
     var body: some View {
         if let label = MeetStore.shared.invitedLabel(meet: meet) {
-            Pill(text: label, fill: Brand.greenSoft, ink: Brand.onGreenSoft)
+            Pill(text: label, fill: Brand.soft, ink: Brand.onSoft)
         }
     }
 }

@@ -19,10 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -75,29 +73,29 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
     Scaffold(
         // The main action stays at the bottom of the screen, within thumb reach, as on the meet page.
         bottomBar = {
-            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+            BottomBar {
                 Column(
                     Modifier.fillMaxWidth().navigationBarsPadding().imePadding().readableWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (tried) problems.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                    Button(
+                    MainButton(
                         onClick = {
                             tried = true
                             MeetStore.create(draft, MeetStore.myName(), MeetStore.myCar(), System.currentTimeMillis())?.let { onCreated(it.id) }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    ) { Text("Create meet", style = MaterialTheme.typography.titleMedium) }
+                    ) { Text("Create meet", fontSize = 16.sp) }
                 }
             }
         },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).readableWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TextButton(onClick = onCancel, modifier = Modifier.padding(top = 8.dp)) { Text("Cancel") }
-            Text("New meet", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("New meet", style = MaterialTheme.typography.headlineMedium)
 
             OutlinedTextField(title, { title = it.take(80) }, label = { Text("Name") }, singleLine = true, isError = tried && title.isBlank(), modifier = Modifier.fillMaxWidth())
 
@@ -138,9 +136,9 @@ fun CreateMeetScreen(onCancel: () -> Unit, onCreated: (String) -> Unit) {
 private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = onMinus, modifier = Modifier.semantics { contentDescription = "$label, less" }) { Text("–") }
+        LineButton(onClick = onMinus, modifier = Modifier.semantics { contentDescription = "$label, less" }) { Text("–") }
         Text(value, style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = onPlus, modifier = Modifier.semantics { contentDescription = "$label, more" }) { Text("+") }
+        LineButton(onClick = onPlus, modifier = Modifier.semantics { contentDescription = "$label, more" }) { Text("+") }
     }
 }
 
@@ -152,7 +150,7 @@ private fun PlacePicker(label: String, chosen: Place?, near: LatLng?, optional: 
         Box {
             androidx.compose.material3.Surface(
                 onClick = { open = true },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                shape = Brand.Control,
                 color = MaterialTheme.colorScheme.surface,
                 // Still to be chosen after Create meet was tapped: outlined in red, as the Name field.
                 border = if (missing) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.error)

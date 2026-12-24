@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
  * own clock. An empty [from] is Karte itself ("Setting off without Dev").
  */
 data class ConvoyCall(val carId: String, val from: String, val text: String, val atEpochMs: Long) {
-    val line: String get() = listOf(emojiFor(text), if (from.isEmpty()) text else "$from: $text").filter { it.isNotEmpty() }.joinToString(" ")
+    val line: String get() = if (from.isEmpty()) text else "$from: $text"
+    val icon: KarteIcon? get() = iconFor(text)
     internal val asksForFuel: Boolean get() = "need fuel" in text.lowercase()
 
     companion object {
@@ -22,14 +23,14 @@ data class ConvoyCall(val carId: String, val from: String, val text: String, val
 
         fun prune(calls: List<ConvoyCall>, now: Long): List<ConvoyCall> = calls.filter { now - it.atEpochMs in 0 until SHOW_MS }
 
-        private fun emojiFor(text: String): String {
+        private fun iconFor(text: String): KarteIcon? {
             val t = text.lowercase()
             return when {
-                "fuel" in t -> "⛽"
-                "need a stop" in t || "need a break" in t -> "☕"
-                "pulled over" in t -> "🅿️"
-                "leaving in" in t || "running late" in t -> GatherCall.EMOJI
-                else -> ""
+                "fuel" in t -> KarteIcon.FUEL
+                "need a stop" in t || "need a break" in t -> KarteIcon.REST
+                "pulled over" in t -> KarteIcon.PULLED_OVER
+                "leaving in" in t || "running late" in t -> KarteIcon.CLOCK
+                else -> null
             }
         }
     }
@@ -52,7 +53,7 @@ enum class DriveNoteKind { SUDDEN_STOP, SLOW_CAR, CALL, SPLIT, REPORT, CAMERA, O
  * One thing to tell the driver. [key] stays the same while it's the same thing (its distance counts
  * down), so the phones buzz and speak once. [spoken] is how it's said aloud, or null when it isn't.
  */
-data class DriveNote(val kind: DriveNoteKind, val text: String, val key: String, val spoken: String?) {
+data class DriveNote(val kind: DriveNoteKind, val text: String, val key: String, val spoken: String?, val icon: KarteIcon? = null) {
     /** A car stopped suddenly ahead: drawn in red, with a stronger buzz, and spoken before anything else. */
     val urgent: Boolean get() = kind == DriveNoteKind.SUDDEN_STOP
 }
@@ -65,10 +66,10 @@ internal object DriveNotes {
     fun of(s: ConvoyState): List<DriveNote> = buildList {
         s.suddenStopAhead?.let {
             val name = shortName(it.stop.from)
-            add(DriveNote(DriveNoteKind.SUDDEN_STOP, it.text, "stop-${it.stop.carId}-${it.stop.atEpochMs}", "Careful. $name stopped suddenly, ${spokenAhead(it.metersAhead)}."))
+            add(DriveNote(DriveNoteKind.SUDDEN_STOP, it.text, "stop-${it.stop.carId}-${it.stop.atEpochMs}", "Careful. $name stopped suddenly, ${spokenAhead(it.metersAhead)}.", KarteIcon.HAZARD))
         }
         s.slowAhead?.let {
-            add(DriveNote(DriveNoteKind.SLOW_CAR, it.text, "slow-${it.car.id}", spokenSlow(it)))
+            add(DriveNote(DriveNoteKind.SLOW_CAR, it.text, "slow-${it.car.id}", spokenSlow(it), KarteIcon.SLOW))
         }
         if (!s.isEnded) {
             s.calls.asReversed().forEach { // the newest first
@@ -77,7 +78,7 @@ internal object DriveNotes {
                 val said = if (it.from.isEmpty()) "${it.text}." else "${shortName(it.from)}: ${it.text}."
                 add(DriveNote(
                     DriveNoteKind.CALL, it.line + station?.let { f -> " · ${f.stop.name} in ${roughDistance(f.metersAhead)}" }.orEmpty(),
-                    "call-${it.carId}-${it.atEpochMs}", said + station?.let { f -> " ${f.stop.name}, ${spokenAhead(f.metersAhead)}." }.orEmpty(),
+                    "call-${it.carId}-${it.atEpochMs}", said + station?.let { f -> " ${f.stop.name}, ${spokenAhead(f.metersAhead)}." }.orEmpty(), it.icon,
                 ))
             }
         }
@@ -86,11 +87,11 @@ internal object DriveNotes {
             s.reportAhead?.let {
                 it.metersAhead to DriveNote(
                     DriveNoteKind.REPORT, it.text, "report-${it.report.kind.name}-${it.report.metersAlongRoute.toLong()}",
-                    "${it.report.kind.label} ${spokenAhead(it.metersAhead)}, reported by ${shortName(it.report.from)}.",
+                    "${it.report.kind.label} ${spokenAhead(it.metersAhead)}, reported by ${shortName(it.report.from)}.", it.report.kind.icon,
                 )
             },
             s.cameraAhead?.let {
-                it.metersAhead to DriveNote(DriveNoteKind.CAMERA, it.text, "camera-${it.camera.metersAlongRoute.toLong()}", "Speed camera ${spokenAhead(it.metersAhead)}.")
+                it.metersAhead to DriveNote(DriveNoteKind.CAMERA, it.text, "camera-${it.camera.metersAlongRoute.toLong()}", "Speed camera ${spokenAhead(it.metersAhead)}.", KarteIcon.CAMERA)
             },
         ).sortedBy { it.first }
         road.filter { it.first <= NEAR_METERS }.forEach { add(it.second) }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -92,7 +91,7 @@ private fun PlaceChooser(title: String, near: LatLng?, optional: Boolean, onPick
                 keyboardActions = KeyboardActions(onSearch = { search() }),
                 modifier = Modifier.weight(1f),
             )
-            Button(onClick = ::search, enabled = PlaceSearch.canSearch(query) && searching == null, modifier = Modifier.heightIn(min = 52.dp)) {
+            MainButton(onClick = ::search, enabled = PlaceSearch.canSearch(query) && searching == null, modifier = Modifier.heightIn(min = 52.dp)) {
                 if (searching != null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Search")
             }
         }

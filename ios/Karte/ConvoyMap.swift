@@ -150,7 +150,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
 
         // Road already driven by every car: faded, so the eye goes to what's ahead.
         let driven = MLNLineStyleLayer(identifier: "karte-driven", source: source["karte-driven"]!)
-        driven.lineColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#5F6368" : "#A7ADB2"))
+        driven.lineColor = NSExpression(forConstantValue: MapInk.ui(DrivingMap.shared.drivenLineColor(dark: dark)))
         driven.lineWidth = NSExpression(forConstantValue: 5)
         driven.lineOpacity = NSExpression(forConstantValue: 0.8)
         MapInk.round(driven)
@@ -175,12 +175,10 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         MapInk.addRouteLayers(style, id: "karte-convoy", source: source["karte-convoy"]!, color: MapInk.route, casing: MapInk.routeCasing, width: 9, glow: glow)
 
         // Your turn-by-turn directions, in blue (your colour), over the convoy route.
-        let directions = MLNLineStyleLayer(identifier: "karte-directions", source: source["karte-directions"]!)
-        directions.lineColor = NSExpression(forConstantValue: MapInk.ui(MapInk.me))
-        directions.lineWidth = NSExpression(forConstantValue: 5)
-        directions.lineOpacity = NSExpression(forConstantValue: 0.9)
-        MapInk.round(directions)
-        style.addLayer(directions)
+        MapInk.addRouteLayers(
+            style, id: "karte-directions", source: source["karte-directions"]!,
+            color: DrivingMap.shared.directionsColor(dark: dark), casing: DrivingMap.shared.directionsCasingColor(dark: dark), width: 5
+        )
 
         style.addLayer(MapInk.markerLayer(id: "karte-markers", source: source["karte-markers"]!))
 
@@ -249,8 +247,8 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         names.textFontSize = NSExpression(forConstantValue: 12)
         names.textVariableAnchor = NSExpression(forConstantValue: ["top", "bottom", "left", "right"])
         names.textRadialOffset = NSExpression(forConstantValue: 1.5)
-        names.textColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#F2F4F2" : "#111417"))
-        names.textHaloColor = NSExpression(forConstantValue: MapInk.ui(dark ? "#111417" : "#FFFFFF"))
+        names.textColor = NSExpression(forConstantValue: MapInk.ui(DrivingMap.shared.nameColor(dark: dark)))
+        names.textHaloColor = NSExpression(forConstantValue: MapInk.ui(DrivingMap.shared.nameHaloColor(dark: dark)))
         names.textHaloWidth = NSExpression(forConstantValue: 1.6)
         names.symbolSortKey = NSExpression(forKeyPath: "rank")
         style.addLayer(names)
@@ -289,7 +287,7 @@ final class ConvoyMapCoordinator: NSObject, MLNMapViewDelegate {
         let calm = DrivingMap.shared.hidesLabels(phase: state.phase)
         if labelsHidden != calm {
             labelsHidden = calm
-            for id in DrivingMap.shared.quietLabelLayers {
+            for id in DrivingMap.shared.quietLabelLayers + DrivingMap.shared.quietLineLayers {
                 style.layer(withIdentifier: id)?.isVisible = !calm
             }
             // The buildings lie flat and fade, as on Waze; back in 3D at the meeting point and the finish.

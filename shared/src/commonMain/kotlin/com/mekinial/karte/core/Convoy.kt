@@ -515,13 +515,16 @@ data class ConvoyState(
             return roadStops.map { RoadStopAhead(it, it.metersAlongRoute - at) }.filter { it.metersAhead > RoadStops.TOO_CLOSE_METERS }
         }
 
-    /** "⛽ Shell 3.2 km  ·  ☕ R&R Pagoh 14.5 km": the next of each, or null when none is known. */
-    val roadStopsLine: String?
+    /** The next petrol station and the next rest stop, nearest first; empty when none is known. */
+    val nextRoadStops: List<RoadStopAhead>
         get() {
             val ahead = roadStopsAhead
-            return RoadStopKind.entries.mapNotNull { kind -> ahead.firstOrNull { it.stop.kind == kind } }
-                .sortedBy { it.metersAhead }.joinToString("  ·  ") { it.text }.ifEmpty { null }
+            return RoadStopKind.entries.mapNotNull { kind -> ahead.firstOrNull { it.stop.kind == kind } }.sortedBy { it.metersAhead }
         }
+
+    /** "Petrol: Shell 3.2 km  ·  Rest stop: R&R Pagoh 14.5 km", in words; null when none is known. */
+    val roadStopsLine: String?
+        get() = nextRoadStops.joinToString("  ·  ") { it.words }.ifEmpty { null }
 
     /**
      * The first petrol station both you and the car that asked for fuel can still turn into, from where

@@ -1,5 +1,6 @@
 package com.mekinial.karte
 
+import com.mekinial.karte.core.RoadStopAhead
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -21,7 +22,7 @@ import kotlin.math.max
 @SuppressLint("ViewConstructor")
 internal class SpeedSignView(context: Context, private val size: Float = 1f, private val showsStop: Boolean = false) : View(context) {
     private var sign: SpeedSign? = null
-    private var stop: String? = null
+    private var stops: List<RoadStopAhead> = emptyList()
     private val dp = context.resources.displayMetrics.density * size
     private val disc = 56 * dp
     private val pillHeight = 44 * dp
@@ -38,14 +39,14 @@ internal class SpeedSignView(context: Context, private val size: Float = 1f, pri
         layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
     }
 
-    fun show(sign: SpeedSign?, stop: String?) {
-        val line = stop.takeIf { showsStop }
-        if (sign == this.sign && line == this.stop) return
-        val sameSize = line == this.stop && (sign == null) == (this.sign == null)
+    fun show(sign: SpeedSign?, next: List<RoadStopAhead>) {
+        val stops = if (showsStop) next else emptyList()
+        if (sign == this.sign && chipText(stops) == chipText(this.stops)) return
+        val sameSize = chipText(stops) == chipText(this.stops) && (sign == null) == (this.sign == null)
         this.sign = sign
-        this.stop = line
+        this.stops = stops
         contentDescription = sign?.spoken
-        visibility = if (sign == null && line == null) GONE else VISIBLE
+        visibility = if (sign == null && stops.isEmpty()) GONE else VISIBLE
         if (!sameSize) requestLayout()
         invalidate()
     }
@@ -63,17 +64,23 @@ internal class SpeedSignView(context: Context, private val size: Float = 1f, pri
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val signWidth = if (sign == null) 0f else disc / 2 + pillWidth + 4 * dp
-        val chipWidth = stop?.let { words.measureText(it) + 28 * dp } ?: 0f
-        val height = (if (sign == null) 0f else disc + 3 * dp) + (if (stop == null) 0f else chipHeight + 3 * dp) + if (sign != null && stop != null) 5 * dp else 0f
+        val chipWidth = chipWidth()
+        val height = (if (sign == null) 0f else disc + 3 * dp) + (if (stops.isEmpty()) 0f else chipHeight + 3 * dp) + if (sign != null && stops.isNotEmpty()) 5 * dp else 0f
         setMeasuredDimension(resolveSize(max(signWidth, chipWidth).toInt() + 2, widthMeasureSpec), resolveSize(height.toInt() + 2, heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
-        stop?.let { line ->
-            box.set(0f, 0f, words.measureText(line) + 28 * dp, chipHeight)
+        if (stops.isNotEmpty()) {
+            box.set(0f, 0f, chipWidth(), chipHeight)
             pill(canvas, INK)
-            words.color = 0xFFFFFFFF.toInt()
-            canvas.drawText(line, 14 * dp, chipHeight / 2 - (words.ascent() + words.descent()) / 2, words)
+            words.color = IVORY
+            var x = EDGE * dp
+            for (s in stops) {
+                s.stop.kind.icon.draw(context, canvas, x + ICON * dp / 2, chipHeight / 2, ICON * dp, IVORY)
+                x += (ICON + BESIDE) * dp
+                canvas.drawText(s.text, x, chipHeight / 2 - (words.ascent() + words.descent()) / 2, words)
+                x += words.measureText(s.text) + BETWEEN * dp
+            }
         }
         val s = sign ?: return
         val top = height - disc - 3 * dp
@@ -99,6 +106,14 @@ internal class SpeedSignView(context: Context, private val size: Float = 1f, pri
         canvas.drawText(s.limitKmh.toString(), disc / 2, middle - (figures.ascent() + figures.descent()) / 2, figures)
     }
 
+    /** What the chip says, to tell whether it changed. */
+    private fun chipText(stops: List<RoadStopAhead>) = stops.map { it.words }
+
+    /** An icon and its words for each stop, with room between them. */
+    private fun chipWidth(): Float =
+        if (stops.isEmpty()) 0f
+        else 2 * EDGE * dp + stops.sumOf { ((ICON + BESIDE) * dp + words.measureText(it.text)).toDouble() }.toFloat() + (stops.size - 1) * BETWEEN * dp
+
     private fun pill(canvas: Canvas, color: Int) {
         val r = box.height() / 2
         box.offset(0f, 1.5f * dp)
@@ -109,7 +124,12 @@ internal class SpeedSignView(context: Context, private val size: Float = 1f, pri
     }
 
     private companion object {
-        const val INK = 0xFF111417.toInt()
+        const val INK = 0xFF121B17.toInt()
+        const val IVORY = 0xFFF0F1EA.toInt()
+        const val EDGE = 12f
+        const val ICON = 18f
+        const val BESIDE = 6f
+        const val BETWEEN = 14f
         const val OVER = 0xFFC62828.toInt()
         const val RING = 0xFFD32F2F.toInt()
     }

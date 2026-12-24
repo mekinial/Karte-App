@@ -3,7 +3,6 @@ package com.mekinial.karte
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,7 +27,7 @@ fun InvitePastDriversButton(meet: Meet) {
     var result by remember(meet.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(
+        LineButton(
             enabled = !sending,
             onClick = {
                 sending = true

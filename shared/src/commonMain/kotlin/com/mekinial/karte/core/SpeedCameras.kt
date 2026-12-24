@@ -13,12 +13,12 @@ data class SpeedCamera(val location: LatLng, val metersAlongRoute: Double, val m
 
 /** What the screens show about the next camera ahead of you. */
 data class CameraAhead(val camera: SpeedCamera, val metersAhead: Double) {
-    /** "📷 Speed camera 400 m ahead · 90 km/h" */
+    /** "Speed camera 400 m ahead · 90 km/h" */
     val text: String
         get() {
             val where = if (metersAhead < 50) "just ahead" else "${formatDistance(rounded)} ahead"
             val limit = camera.maxspeedKmh?.let { " · $it km/h" }.orEmpty()
-            return "📷 Speed camera $where$limit"
+            return "Speed camera $where$limit"
         }
 
     private val rounded: Double get() = if (metersAhead < 1000) (metersAhead / 50).toInt() * 50.0 else metersAhead

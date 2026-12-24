@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -132,7 +131,7 @@ fun RouteShaper(
                 else { problem = null; onVia(via + tapped) }
             },
             onTapPoint = { i -> problem = null; onVia(via.filterIndexed { j, _ -> j != i }) },
-            modifier = Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(16.dp)),
+            modifier = Modifier.fillMaxWidth().height(280.dp).clip(Brand.Control),
         ) }
 
         Text(RouteShaping.summary(draft, line, fetching), style = MaterialTheme.typography.bodyMedium)
@@ -143,11 +142,11 @@ fun RouteShaper(
         // Wraps, so no button is squeezed into two lines.
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (loaded == null) {
-                OutlinedButton(onClick = { onVia(via.dropLast(1)) }, enabled = via.isNotEmpty()) { Text("Undo point") }
+                LineButton(onClick = { onVia(via.dropLast(1)) }, enabled = via.isNotEmpty()) { Text("Undo point") }
                 if (via.isNotEmpty()) TextButton(onClick = { onVia(emptyList()); problem = null }) { Text("Fastest way") }
-                OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Load GPX file") }
+                LineButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Load GPX file") }
             } else {
-                OutlinedButton(onClick = { onLoaded(null) }) { Text("Remove loaded route") }
+                LineButton(onClick = { onLoaded(null) }) { Text("Remove loaded route") }
             }
         }
     }
@@ -223,7 +222,7 @@ private fun ShapingMap(
                         )
                         .withLayer(markerLayer(MARKERS_SOURCE, MARKERS_SOURCE, size = 0.8f)),
                 ) { s ->
-                    addMarkerImages(s, density)
+                    addMarkerImages(context, s, density)
                     style = s
                 }
                 map = m

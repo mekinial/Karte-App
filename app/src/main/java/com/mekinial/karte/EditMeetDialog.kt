@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,18 +42,18 @@ fun EditMeetDialog(meet: Meet, onDone: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(startsAt)), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { startsAt -= 24 * HOUR_MS }) { Text("−1 day") }
-                    OutlinedButton(onClick = { startsAt += 24 * HOUR_MS }) { Text("+1 day") }
+                    LineButton(onClick = { startsAt -= 24 * HOUR_MS }) { Text("−1 day") }
+                    LineButton(onClick = { startsAt += 24 * HOUR_MS }) { Text("+1 day") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { startsAt -= HOUR_MS / 4 }) { Text("−15 min") }
-                    OutlinedButton(onClick = { startsAt += HOUR_MS / 4 }) { Text("+15 min") }
+                    LineButton(onClick = { startsAt -= HOUR_MS / 4 }) { Text("−15 min") }
+                    LineButton(onClick = { startsAt += HOUR_MS / 4 }) { Text("+15 min") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Car limit")
-                    OutlinedButton(onClick = { maxCars-- }) { Text("–") }
+                    LineButton(onClick = { maxCars-- }) { Text("–") }
                     Text("$maxCars")
-                    OutlinedButton(onClick = { maxCars++ }) { Text("+") }
+                    LineButton(onClick = { maxCars++ }) { Text("+") }
                 }
                 OutlinedTextField(notes, { notes = it.take(500) }, label = { Text("Notes for drivers") }, modifier = Modifier.fillMaxWidth())
                 problems.forEach { Text(it, color = MaterialTheme.colorScheme.error) }

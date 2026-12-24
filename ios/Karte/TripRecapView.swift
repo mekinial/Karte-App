@@ -8,6 +8,7 @@ struct TripRecapPicture: View {
     let recap: TripRecap
 
     private static let green = Color(red: 0x2B / 255, green: 0xD4 / 255, blue: 0x6E / 255)
+    private static let ivory = Color(red: 0xED / 255, green: 0xE8 / 255, blue: 0xD8 / 255)
     private static let dark = Color(red: 0x0B / 255, green: 0x3D / 255, blue: 0x1E / 255)
 
     var body: some View {
@@ -17,16 +18,16 @@ struct TripRecapPicture: View {
         let mapW = CGFloat(c.MAP_WIDTH), mapH = CGFloat(c.MAP_HEIGHT)
         ZStack(alignment: .topLeading) {
             LinearGradient(
-                colors: [Color(red: 0x12 / 255, green: 0x4D / 255, blue: 0x2A / 255), Color(red: 0x06 / 255, green: 0x19 / 255, blue: 0x0D / 255)],
+                colors: [Color(red: 0x1B / 255, green: 0x46 / 255, blue: 0x32 / 255), Color(red: 0x0A / 255, green: 0x1A / 255, blue: 0x12 / 255)],
                 startPoint: .top,
                 endPoint: .bottom
             )
             VStack(alignment: .leading, spacing: 14) {
                 Text(recap.title)
-                    .font(.system(size: 66, weight: .bold))
+                    .font(Brand.recap(66))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Self.ivory)
                 Text(recap.dateText)
                     .font(.system(size: 36))
                     .foregroundStyle(.white.opacity(0.7))
@@ -47,24 +48,24 @@ struct TripRecapPicture: View {
                 if let s = recap.start { Self.dot(ctx, s, Self.green) }
                 if let f = recap.finish {
                     Self.dot(ctx, f, .white)
-                    ctx.draw(Text("🏁").font(.system(size: 44)), at: CGPoint(x: CGFloat(f.x) + 46, y: CGFloat(f.y) - 2))
+                    ctx.draw(Text(Image(systemName: KarteIcon.flag.symbol)).font(.system(size: 40)).foregroundColor(Self.ivory), at: CGPoint(x: CGFloat(f.x) + 46, y: CGFloat(f.y) - 2))
                 }
             }
             .frame(width: w, height: h)
 
             VStack(alignment: .leading, spacing: 34) {
                 Text(recap.trip.headline)
-                    .font(.system(size: 44, weight: .bold))
+                    .font(Brand.recap(44))
                     .lineLimit(2)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Self.ivory)
                 HStack(spacing: 20) {
                     ForEach(Array(zip(recap.statValues, recap.statLabels)), id: \.1) { value, label in
                         VStack(spacing: 10) {
                             Text(value)
-                                .font(.system(size: 50, weight: .bold))
+                                .font(Brand.recap(50))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.5)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Self.ivory)
                             Text(label)
                                 .font(.system(size: 28))
                                 .foregroundStyle(.white.opacity(0.7))
@@ -81,7 +82,7 @@ struct TripRecapPicture: View {
                 ForEach(0..<3, id: \.self) { _ in Circle().fill(Self.green).frame(width: 20, height: 20) }
                 Text(TripRecap.companion.FOOTER)
                     .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(Self.green)
+                    .foregroundStyle(Self.ivory)
                     .padding(.leading, 6)
             }
             .offset(x: 92, y: h - 104)
@@ -123,11 +124,11 @@ struct RecapShare: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 96, height: 120)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .clipShape(Brand.control)
                         .accessibilityLabel("Trip recap picture")
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Trip recap").font(.headline)
+                    Text("Trip recap").font(Brand.title(17))
                     Text("A picture of the drive to post or send to the group.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -138,11 +139,10 @@ struct RecapShare: View {
                             message: Text(recap.shareText),
                             preview: SharePreview("Trip recap", image: Image(uiImage: picture))
                         ) {
-                            Text("Share recap").font(.headline).foregroundStyle(Brand.onGreenSoft).frame(minHeight: 30)
+                            Text("Share recap").frame(minHeight: 28)
                         }
                         // Tonal, as on Android: "Back to meets" stays the one filled button on this screen.
-                        .buttonStyle(.borderedProminent)
-                        .tint(Brand.greenSoft)
+                        .buttonStyle(MainButtonStyle(fill: Brand.soft, ink: Brand.onSoft))
                     }
                 }
             }

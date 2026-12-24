@@ -31,6 +31,14 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// What a new driver sees the first time they open Karte.
+    /// Every icon Karte draws (KarteIcon in shared) is one this iOS has: a missing one would just be blank.
+    func testIconsExist() {
+        for symbol in ["mappin", "flag.checkered", "car.fill", "lock.fill", "fuelpump.fill", "cup.and.saucer.fill", "parkingsign", "clock.fill",
+                       "light.beacon.max.fill", "exclamationmark.triangle.fill", "burst.fill", "wrench.and.screwdriver.fill", "camera.fill", "tortoise.fill"] {
+            XCTAssertNotNil(UIImage(systemName: symbol), symbol)
+        }
+    }
+
     func testWelcomeScreen() {
         app.launchEnvironment["KARTE_SHOW_WELCOME"] = "1"
         app.launch()

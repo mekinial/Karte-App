@@ -151,7 +151,7 @@ private fun previewStyle(context: Context, meet: Meet, dark: Boolean, pixelRatio
         .withLayers(*kerbLayers("preview-bends", "preview-bends", 4f).toTypedArray())
         .withLayers(*routeLayers("preview-route", "preview-route", MapColors.ROUTE, MapColors.ROUTE_CASING, 4f).toTypedArray())
         .withLayer(markerLayer("preview-markers", "preview-markers", size = 0.75f))
-    markerImages(pixelRatio).forEach { (name, bmp) -> style.withImage(name, bmp) }
+    markerImages(context, pixelRatio).forEach { (name, bmp) -> style.withImage(name, bmp) }
     return style
 }
 

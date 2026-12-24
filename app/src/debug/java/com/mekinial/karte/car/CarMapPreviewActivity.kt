@@ -218,7 +218,7 @@ class CarMapPreviewActivity : Activity() {
         CarCall.entries.forEachIndexed { i, call ->
             val x = 110f + (i % 4) * 190f
             val y = 90f + (i / 4) * 190f
-            c.drawBitmap(callPicture(call), null, RectF(x - 55, y, x + 55, y + 110), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawBitmap(callPicture(this, call), null, RectF(x - 55, y, x + 55, y + 110), Paint(Paint.FILTER_BITMAP_FLAG))
             c.drawText(call.label, x, y + 145, text(20f, align = Paint.Align.CENTER))
         }
         return out

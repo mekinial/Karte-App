@@ -63,7 +63,7 @@ fun CarLookPicker(
             CarBody.entries.forEach { b ->
                 val selected = b == look.body
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = Brand.Control,
                     color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                     border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     modifier = Modifier

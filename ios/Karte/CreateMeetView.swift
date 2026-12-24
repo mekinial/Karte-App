@@ -33,31 +33,35 @@ struct CreateMeetView: View {
         let problems = draft.problems(nowEpochMs: Self.nowMs())
         // The same sections, in the same order, as Android: When, Route, Cars and notes.
         Form {
-            Section {
-                TextField("Name", text: $title)
-                    .listRowBackground(missing(title.trimmingCharacters(in: .whitespaces).isEmpty))
+            Group {
+                Section {
+                    TextField("Name", text: $title)
+                        .listRowBackground(missing(title.trimmingCharacters(in: .whitespaces).isEmpty))
+                }
+                Section("When") {
+                    DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                }
+                Section("Route") {
+                    PlaceField(label: "Meet at", chosen: $start, near: finish?.location).listRowBackground(missing(start == nil))
+                    PlaceField(label: "Stop on the way (optional)", chosen: $stop, near: (start ?? finish)?.location, optional: true)
+                    PlaceField(label: "Finish", chosen: $finish, near: (stop ?? start)?.location).listRowBackground(missing(finish == nil))
+                    RouteShaperView(start: start, stops: stop.map { [$0] } ?? [], finish: finish, via: $via, loaded: $loaded)
+                }
+                Section("Cars and notes") {
+                    Stepper(
+                        "Car limit: \(maxCars)",
+                        value: $maxCars,
+                        in: Int(MeetDraft.companion.MIN_CARS)...Int(MeetDraft.companion.MAX_CARS)
+                    )
+                    TextField("Notes for drivers", text: $notes, axis: .vertical)
+                        // The same limit as Android and the backend.
+                        .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
+                        .lineLimit(2...5)
+                }
             }
-            Section("When") {
-                DatePicker("Start time", selection: $startsAt, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-            }
-            Section("Route") {
-                PlaceField(label: "Meet at", chosen: $start, near: finish?.location).listRowBackground(missing(start == nil))
-                PlaceField(label: "Stop on the way (optional)", chosen: $stop, near: (start ?? finish)?.location, optional: true)
-                PlaceField(label: "Finish", chosen: $finish, near: (stop ?? start)?.location).listRowBackground(missing(finish == nil))
-                RouteShaperView(start: start, stops: stop.map { [$0] } ?? [], finish: finish, via: $via, loaded: $loaded)
-            }
-            Section("Cars and notes") {
-                Stepper(
-                    "Car limit: \(maxCars)",
-                    value: $maxCars,
-                    in: Int(MeetDraft.companion.MIN_CARS)...Int(MeetDraft.companion.MAX_CARS)
-                )
-                TextField("Notes for drivers", text: $notes, axis: .vertical)
-                    // The same limit as Android and the backend.
-                    .onChange(of: notes) { _, text in if text.count > 500 { notes = String(text.prefix(500)) } }
-                    .lineLimit(2...5)
-            }
+            .listRowBackground(Brand.surface)
         }
+        .onPaper()
         // The main action is pinned at the bottom within thumb reach, as on Android and the meet page.
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
@@ -75,23 +79,23 @@ struct CreateMeetView: View {
                         router.path = [.meet(meet.id)]
                     }
                 } label: {
-                    Text("Create meet").font(.headline).foregroundStyle(Brand.onGreen).frame(maxWidth: .infinity, minHeight: 34)
+                    Text("Create meet").frame(maxWidth: .infinity, minHeight: 34)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(MainButtonStyle())
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
-            .background(.bar)
+            .background(Brand.paper.ignoresSafeArea())
+            .overlay(alignment: .top) { Rectangle().fill(Brand.hairline).frame(height: 1) }
         }
         .navigationTitle("New meet")
     }
 
     /// Tints a row red when it still needs filling in after Create meet was tapped.
-    private func missing(_ isMissing: Bool) -> Color? {
-        tried && isMissing ? Brand.redText.opacity(0.14) : nil
+    private func missing(_ isMissing: Bool) -> some View {
+        Brand.surface.overlay(tried && isMissing ? Brand.redText.opacity(0.14) : .clear)
     }
 
     private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

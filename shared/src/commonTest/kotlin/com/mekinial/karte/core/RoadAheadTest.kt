@@ -163,8 +163,8 @@ class RoadAheadTest {
             stop(RoadStopKind.FUEL, "Shell", 1100.0), stop(RoadStopKind.FUEL, "Esso", 4000.0),
             stop(RoadStopKind.REST, "R&R Pagoh", 5000.0), stop(RoadStopKind.FUEL, "Caltex", 6000.0), stop(RoadStopKind.FUEL, "SPC", 7000.0),
         )
-        assertEquals("⛽ Shell 600 m  ·  ☕ R&R Pagoh 4.5 km", state(500.0, stops = stops).roadStopsLine)
-        assertEquals("⛽ Esso 3.0 km  ·  ☕ R&R Pagoh 4.0 km", state(1000.0, stops = stops).roadStopsLine) // too close to turn in now
+        assertEquals("Petrol: Shell 600 m  ·  Rest stop: R&R Pagoh 4.5 km", state(500.0, stops = stops).roadStopsLine)
+        assertEquals("Petrol: Esso 3.0 km  ·  Rest stop: R&R Pagoh 4.0 km", state(1000.0, stops = stops).roadStopsLine) // too close to turn in now
         assertNull(state(8000.0, stops = stops).roadStopsLine)
         assertNull(state(500.0, stops = stops).copy(phase = ConvoyPhase.GATHERING).roadStopsLine)
         // On the map: only the next few, and not where the convoy is stopping anyway.
@@ -178,11 +178,11 @@ class RoadAheadTest {
         val stops = listOf(stop(RoadStopKind.REST, "R&R Pagoh", 2500.0), stop(RoadStopKind.FUEL, "Shell", 4000.0))
         val s = state(2000.0, stops = stops).copy(calls = listOf(ConvoyCall("dev", "Dev", "Need fuel", 0)))
         val note = s.driveNotes.first { it.kind == DriveNoteKind.CALL }
-        assertEquals("⛽ Dev: Need fuel · Shell in 2.0 km", note.text)
+        assertEquals("Dev: Need fuel · Shell in 2.0 km", note.text)
         assertEquals("Dev: Need fuel. Shell, 2 kilometres ahead.", note.spoken)
         // Any other call, or none known: just what was said.
-        assertEquals("☕ Dev: Need a break", s.copy(calls = listOf(ConvoyCall("dev", "Dev", "Need a break", 0))).driveNotes.first { it.kind == DriveNoteKind.CALL }.text)
-        assertEquals("⛽ Dev: Need fuel", s.copy(roadStops = emptyList()).driveNotes.first { it.kind == DriveNoteKind.CALL }.text)
+        assertEquals("Dev: Need a break", s.copy(calls = listOf(ConvoyCall("dev", "Dev", "Need a break", 0))).driveNotes.first { it.kind == DriveNoteKind.CALL }.text)
+        assertEquals("Dev: Need fuel", s.copy(roadStops = emptyList()).driveNotes.first { it.kind == DriveNoteKind.CALL }.text)
         // The car that asked is in front: a station it has already passed is no use.
         assertNull(s.copy(cars = listOf(Car("me", "You", 2000.0, 70.0), Car("dev", "Dev", 4100.0, 70.0))).fuelFor("dev"))
         assertNotNull(s.fuelFor("dev"))
