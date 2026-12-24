@@ -134,6 +134,27 @@ jobs:
         timeout-minutes: 8
         run: bash .github/scripts/carplay-pictures.sh "$UDID" "$PWD/screenshots"
 
+      # A test that's tried again can hide a crash of the app, so say so, with where it happened.
+      - name: Report crashes of the app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os
+          found = sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/Karte*.ips')))
+          print(len(found), 'crash reports')
+          for path in found[:5]:
+              try:
+                  head, body = open(path).read().split('\n', 1)
+                  crash = json.loads(body)
+                  images = crash.get('usedImages', [])
+                  thread = crash['threads'][crash.get('faultingThread', 0)]
+                  frames = [f"{images[f['imageIndex']].get('name', '?')} {f.get('symbol', '?')}" for f in thread['frames'][:18]]
+                  said = f"{crash.get('captureTime')} {crash.get('exception')} {crash.get('asi', '')} {crash.get('lastExceptionBacktrace', '') and 'exception'}"
+                  print('::warning title=Karte crashed::' + (said + '\n' + '\n'.join(frames)).replace('%', '%25').replace('\n', '%0A')[:3500])
+              except Exception as e:
+                  print(f'::warning title=Karte crashed::{os.path.basename(path)} (unreadable: {e})')
+          PY
+
       - name: Show why the screen tests failed
         if: failure()
         run: |
